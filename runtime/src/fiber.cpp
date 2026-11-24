@@ -46,8 +46,9 @@ void fiber_destroy(Fiber* f) {
 
 }  // namespace ntr
 
-#elif (defined(__ANDROID__) || defined(__APPLE__)) && defined(__aarch64__)
-// Android and macOS (Apple Silicon) have no working makecontext/swapcontext: use our own ARM64 context switch.
+#elif (defined(__ANDROID__) || defined(__SWITCH__) || defined(__APPLE__)) && defined(__aarch64__)
+// Android's, Switch's and macOS (Apple Silicon)'s C libraries have no working makecontext/swapcontext: a small context switch of our own. A suspended fiber's stack
+// holds its callee-saved registers (AAPCS64: x19-x30, d8-d15); its stack pointer is all a Fiber keeps.
 #include <cstdint>
 
 extern "C" void ntr_fiber_swap(void** save_sp, void* new_sp);
