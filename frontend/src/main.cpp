@@ -1525,12 +1525,16 @@ int main(int argc, char** argv) {
     // ---- where settings and saves live: --data-dir, else data\ next to the program (portable.txt), else per user ----
     std::error_code ec;
     if (data_dir.empty()) {
+#ifdef __SWITCH__
+        data_dir = "sdmc:/switch/ph-recomp/data";
+#else
         if (fs::exists(base / "portable.txt", ec)) {
             data_dir = base / "data";
         } else if (char* pref = SDL_GetPrefPath("PH-Recomp", PH_DATA_NAME)) {
             data_dir = pref;
             SDL_free(pref);
         }
+#endif
     }
     // Everything printed from here on also goes to <data>/log.txt (log_file.hpp), for bug reports.
     if (!testing) {
