@@ -35,7 +35,7 @@ option(FFCC_BUILD_GAME "Build the runtime and game executable (needs the melonDS
 
 add_subdirectory(common)
 option(PH_SHELL "Android: a shell APK that builds the game on the phone (recompiler + TinyCC inside, no game)" OFF)
-if(NOT ANDROID)  # (the phone build takes the game's C from a PC build: no recompiler or tools there)
+if(NOT ANDROID AND NOT PH_SWITCH)  # (the phone build takes the game's C from a PC build: no recompiler or tools there; same for Switch, which consumes the host build's recomp_generated/ via PH_GENERATED_DIR instead of building the host recompiler with devkitA64)
   add_subdirectory(recompiler)
   add_subdirectory(tools)
 elseif(PH_SHELL)  # (the shell APK recompiles on the phone)
