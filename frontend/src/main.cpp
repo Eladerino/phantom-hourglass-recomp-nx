@@ -284,6 +284,11 @@ struct Settings {
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     bool frame_time = false;  // log a per-frame time split every 60 frames (a flight toggle, not a menu row)
+    bool interpolate = false;  // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency).
+                               // Smooths motion, does not fix speed — with emulation at ~half speed the scenes
+                               // still arrive slow, just blended. No menu row yet: settings.ini key / --interpolate
+                               // first, row after the flight proves it helps. (Upstream: reachable by nobody —
+                               // no menu row, key, or flag sets VideoSettings.interpolate on any platform.)
 };
 
 Settings load_settings(const fs::path& p) {
@@ -316,6 +321,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "interpolate") s.interp = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "frame_time") s.frame_time = v == "1";
+        else if (k == "interpolate") s.interpolate = v == "1";
     }
     if (std::find(std::begin(kScales), std::end(kScales), s.scale) == std::end(kScales)) s.scale = 4;
     return s;
@@ -345,6 +351,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "interpolate=" << (s.interp ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "frame_time=" << (s.frame_time ? 1 : 0) << "\n";
+    f << "interpolate=" << (s.interpolate ? 1 : 0) << "\n";
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -362,7 +369,9 @@ ntr::VideoSettings video_for(const Settings& s) {
                           : s.textures == 3 ? ntr::TextureSmoothing::Xbr : ntr::TextureSmoothing::Off;
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
-    v.interpolate = s.interp;  // (all renderers: the 3D's matrices are blended before it is drawn)
+    v.interpolate = s.interp;  // (3D at 60 fps: the geometry engine blends scenes; needs no GPU
+                               // renderer — apply_video creates gx::Streams for it regardless of renderer.
+                               // display_rate stays off on Switch: it needs a GL renderer.)
     return v;
 }
 
@@ -1605,6 +1614,8 @@ int main(int argc, char** argv) {
         else if (a == "--gx-check") gx_check_arg = true;
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--frame-time") frame_time_arg = true;
+        else if (a == "--interpolate") interpolate_arg = true;
+        else if (a == "--gx-probe") gx_probe_arg = true;
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--fixes" && has) fixes_arg = std::atoi(argv[++i]);
         else if (a == "--language" && has) {
@@ -1823,12 +1834,16 @@ int main(int argc, char** argv) {
     args.options.gx_check = gx_check_arg;
     args.options.gx_dump_at_frame = gx_dump_arg;
     args.options.frame_time = frame_time_arg || settings.frame_time;
+    args.options.gx_probe = gx_probe_arg;  // (with interpolate: the gx-interp counts in stderr.log)
+    if (interpolate_arg) settings.interp = true;  // (CLI flag wins over settings.ini, like --frame-time)
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),
                  language_name(args.options.language));
     if (args.options.frame_time)
         std::fprintf(stderr, "frame-time: probe on (settings frame_time=1 or --frame-time); one line every 60 frames\n");
+    if (settings.interp)
+        std::fprintf(stderr, "interpolate: 3D scenes blended to 60 fps (one frame of latency; smooths motion, does not fix speed)\n");
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, reinterpret_cast<void*>(&game_thread));
     SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "game");
