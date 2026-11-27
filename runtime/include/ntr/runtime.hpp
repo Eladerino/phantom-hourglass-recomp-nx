@@ -35,6 +35,7 @@ enum class Renderer {
     Software,  // melonDS's software renderer: exact, native 256x192 only
     OpenGL,    // classic OpenGL renderer: 2D and 3D at `scale` x the native resolution (GL 3.2)
     Compute,   // compute-shader renderer: more accurate than OpenGL when upscaled, also at `scale` x (GL 4.3)
+    Deko,      // Phase 0 spike only (build with -DPH_DEKO_SPIKE=ON): deko3d test pattern, 1x, no melonDS rendering
 };
 
 const char* renderer_name(Renderer r);

@@ -19,6 +19,9 @@
 #include "GPU_OpenGL.h"
 #endif
 #include "GPU_Soft.h"
+#ifdef PH_DEKO_SPIKE
+#include "deko_renderer.hpp"
+#endif
 #include "NDSCart.h"
 #include "SPU.h"
 #include "gx_hook.hpp"
@@ -1158,6 +1161,16 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::NDS& n = *nds;
     s.scale = std::clamp(s.scale, 1, 16);
 #ifdef __SWITCH__
+#ifdef PH_DEKO_SPIKE
+    // (Spike only: force the deko3d renderer regardless of settings. Reversible by rebuilding without
+    // PH_DEKO_SPIKE; the menu and settings are untouched. This replaces the software-force below for
+    // spike builds. NOTE: the plan's `#ifdef PH_SWITCH` guard is wrong here — PH_SWITCH is a CMake
+    // cache variable, never a C++ define in this fork (no add_compile_definitions for it anywhere);
+    // __SWITCH__ is the compiler-defined Switch guard, and PH_DEKO_SPIKE is the real build define,
+    // set by runtime/CMakeLists.txt only when PH_SWITCH is on.)
+    s.renderer = Renderer::Deko;
+    log("video: deko3d spike build: using DekoRenderer\n");
+#else
     // (Switch: the OpenGL renderers are not built — no dynamic loading under libnx — so the software renderer
     // is the only one. Forcing it here keeps the GL paths below, and their glad/GLRenderer references, out of
     // the Switch link entirely.)
@@ -1165,6 +1178,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
         log("video: Switch build: the software renderer only, using it\n");
         s.renderer = Renderer::Software;
     }
+#endif
 #else
     if (s.renderer != Renderer::Software && !glEnable) {
         log("video: no OpenGL context, using the software renderer\n");
@@ -1179,7 +1193,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 #ifndef __SWITCH__  // (FfccComputeOutputWidth lives in GPU3D_Compute.cpp, not built on Switch)
     if (s.renderer != Renderer::Compute) melonDS::FfccComputeOutputWidth = 0;
 #endif
-    if (s.renderer == Renderer::Software) s.wide_extra = 0;
+    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.wide_extra = 0;
     s.wide_extra = std::clamp(s.wide_extra, 0, 256);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
@@ -1194,6 +1208,10 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra) {
         if (s.renderer == Renderer::Software)
             n.SetRenderer(std::make_unique<melonDS::SoftRenderer>(n));
+#ifdef PH_DEKO_SPIKE
+        else if (s.renderer == Renderer::Deko)
+            n.SetRenderer(std::make_unique<DekoRenderer>(n));
+#endif
 #ifndef __SWITCH__
         else
             n.SetRenderer(std::make_unique<melonDS::GLRenderer>(n, s.renderer == Renderer::Compute));
@@ -1202,12 +1220,21 @@ void RuntimeImpl::apply_video(VideoSettings s) {
             s.renderer = Renderer::Software;
         }
 #endif
+#ifdef PH_DEKO_SPIKE
+        // (The core's SetRenderer falls back to SoftRenderer on its own if DekoRenderer::Init()
+        // fails (melonDS GPU.cpp SetRenderer), but it does not tell apply_video — the same check
+        // the GL path above already has, so the menu/settings never claim Deko while software runs.)
+        if (s.renderer == Renderer::Deko && dynamic_cast<DekoRenderer*>(&n.GetRenderer()) == nullptr) {
+            log("video: the deko3d renderer failed to start, using the software renderer\n");
+            s.renderer = Renderer::Software;
+        }
+#endif
     }
     melonDS::RendererSettings rs{s.scale, s.threaded, s.hires_coordinates, s.better_polygons};
     n.GetRenderer().SetRenderSettings(rs);
     int current = 0, count = 0;
     while (n.GetRenderer().NeedsShaderCompile()) n.GetRenderer().ShaderCompileStep(current, count);
-    if (s.renderer == Renderer::Software) s.scale = 1;
+    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.scale = 1;
     s.display_rate = s.display_rate && s.interpolate && s.renderer != Renderer::Software;
     if (s.interpolate && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
     if (gx_) {
@@ -1241,6 +1268,7 @@ const char* renderer_name(Renderer r) {
     case Renderer::Software: return "software";
     case Renderer::OpenGL: return "OpenGL";
     case Renderer::Compute: return "compute";
+    case Renderer::Deko: return "deko3d";
     }
     return "?";
 }
