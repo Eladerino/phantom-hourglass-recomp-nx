@@ -121,6 +121,8 @@ struct RuntimeOptions {
     bool fps_probe = false;    // log how often the game makes a new 3D frame, display capture and 3D screen use
     bool frame_time = false;   // log a per-frame time split (ARM9 / 3D / system / present / audio) every 60 frames
     bool gx_probe = false;     // log how well each 3D scene's GX command stream matches the previous one
+    bool arm7_pc = false;      // log where the ARM7 executes (per region) and ARM9 bypass stores into ARM7 code
+                               // every 60 frames (arm7_pc_probe.hpp; interpreter builds only)
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt
     bool frame_hash = false;   // Frame::state_hash (a few hundred microseconds a frame)

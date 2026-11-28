@@ -10,7 +10,9 @@
 #include <vector>
 
 #include "NDS.h"
+#include "arm7_pc_probe.hpp"
 #include "fiber.hpp"
+#include "ft_clock.hpp"
 #include "gl_between.hpp"
 #include "input_latch.hpp"
 #include "gx_stream.hpp"
@@ -146,12 +148,19 @@ private:
     const NtrFuncEntry* lookup(u32 target);
     bool overlay_resident(const NtrOverlayInfo& ov);
     void map_pages();
+    // --arm7-pc probe (arm7_pc_probe.hpp): the JumpTo hook melonDS calls, and the write_pages_ un-mapping that sends
+    // ARM9 stores into ARM7 code pages down the slow path, where the probe sees them.
+    static void arm7pc_jump_hook(void* context, u32 r15, u32 to);
+    void arm7pc_apply_watch();
+    void arm7pc_unmap(u32 page);
     void sync_after_io(u32 addr);
     void advance();
     void end_frame();
     void apply_video(VideoSettings settings);
     void report_perf();
     void report_frame_time();
+    void track_event_frame();
+    void calibrate_probe_clock();
     void trace_cart_write(u32 addr, u32 value, u32 size);
     bool irq_pending() const;
     void take_irq();
@@ -179,6 +188,7 @@ private:
     std::unordered_set<u32> resume_pcs_;  // where loaded states' threads resume (on the interpreter)
 
     std::vector<uint8_t*> read_pages_, write_pages_;
+    std::unique_ptr<Arm7PcProbe> arm7pc_;  // --arm7-pc (null when off)
     std::unordered_map<u32, std::vector<const NtrFuncEntry*>> functions_;
     std::vector<const NtrOverlayInfo*> overlays_by_id_;
     std::vector<const NtrOverlayInfo*> interpreted_;
@@ -238,8 +248,10 @@ private:
     // --frame-time: per-frame host-time split, summarised every 60 frames (report_frame_time). All seconds in the
     // current 60-frame window; the counts say how many timed segments the window held (advance segments: one
     // per advance() call, plus one more per frame boundary inside it; gpu3d: one per GPU3D.Run() call; the sys
-    // sub-buckets count their own sections), so the timer overhead itself is auditable (one steady_clock read
-    // per section boundary — the chain in advance() — ~20-50 ns each on Switch).
+    // sub-buckets count their own sections), so the timer overhead itself is auditable (one clock read per
+    // section boundary — the chain in advance() — plus two per fired event; the per-read cost is measured once
+    // at boot by calibrate_probe_clock() and the window's read count is logged, so the overhead can be
+    // subtracted instead of assumed).
     // emu: perf_mark_ to end_frame, the same interval --perf reports. advance: time inside advance(), excluding the
     // end_frame() call it makes (the host callbacks and the pace wait are not emulation). gpu3d: time inside
     // GPU3D.Run() (the 3D engine step: GX FIFO plus the software rasterization when a frame completes). audio: the
@@ -255,13 +267,25 @@ private:
     // firings (StartHBlank's DrawScanline/DrawSprites, StartScanline, FinishFrame) the same way. evt: every other
     // fired event (RTC, Wifi, display FIFO, cart transfers, SPI, Div, Sqrt, DSi). other: advance minus every
     // timed section — the GXStall bookkeeping, NextTarget, the loop/if overhead and the clock granularity.
-    double ft_emu_s_ = 0, ft_advance_s_ = 0, ft_gpu3d_s_ = 0, ft_audio_s_ = 0, ft_present_s_ = 0, ft_max_emu_s_ = 0;
-    double ft_arm7_s_ = 0, ft_dma_s_ = 0, ft_tmr_s_ = 0, ft_runsys_s_ = 0, ft_spu_s_ = 0, ft_gpu2d_s_ = 0,
-           ft_evt_s_ = 0, ft_other_s_ = 0;
+    // (the advance() chain and the per-event timers accumulate raw clock ticks, ftclock::kHz per second, and
+    // are converted to seconds once per window in report_frame_time: the hot path is a counter read and two
+    // integer adds, with no call into the C library and no floating-point divide per section.)
+    double ft_emu_s_ = 0, ft_audio_s_ = 0, ft_present_s_ = 0, ft_max_emu_s_ = 0;
+    u64 ft_advance_t_ = 0, ft_gpu3d_t_ = 0;
+    u64 ft_arm7_t_ = 0, ft_dma_t_ = 0, ft_tmr_t_ = 0, ft_runsys_t_ = 0, ft_spu_t_ = 0, ft_gpu2d_t_ = 0, ft_evt_t_ = 0,
+        ft_other_t_ = 0;
     u64 ft_advance_calls_ = 0, ft_gpu3d_calls_ = 0;
     u64 ft_arm7_calls_ = 0, ft_dma_calls_ = 0, ft_tmr_calls_ = 0, ft_runsys_calls_ = 0, ft_ev_calls_ = 0;
     std::chrono::steady_clock::time_point ft_window_start_{};
+    double ft_tick_ns_ = 0;  // measured at boot by calibrate_probe_clock(): one probe tick (read + accumulate)
     bool ft_header_logged_ = false;
+    // --frame-time event split: per-frame firings by event id and handler, from the cumulative FfccEventCalls /
+    // FfccEventFuncCalls (melonDS NDS.cpp patch). evf_prev_* are the counts at the last frame boundary (zeroed with
+    // the arrays every 60 frames); evf_peak_* is the window's busiest frame, logged with the 60-frame line.
+    u64 evf_prev_[melonDS::Event_MAX][melonDS::MaxEventFunctions] = {};
+    u64 evf_peak_[melonDS::Event_MAX][melonDS::MaxEventFunctions] = {};
+    u64 evf_peak_total_ = 0, evf_peak_frame_ = 0, evf_min_total_ = ~u64(0);
+    unsigned evf_burst_lines_ = 0;
 
     // GX command streams: frame interpolation, --gx-probe, --gx-check.
     std::unique_ptr<gx::Streams> gx_;

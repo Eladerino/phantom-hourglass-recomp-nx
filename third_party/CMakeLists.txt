@@ -234,7 +234,8 @@ ffcc_patch(gpu_src GPU.cpp "void GPU::SyncAllVRAMCaptures()\n{\n"
 ffcc_write_patched(gpu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp)
 
 # NDS.cpp: frame-time probe, the sys split (runtime/src/runtime.cpp). RunSystem fires the scheduler's events; the
-# patched loop times each firing by event id into FfccEventTime/FfccEventCalls (seconds, since boot), read-and-reset
+# patched loop times each firing by event id into FfccEventTicks/FfccEventCalls (raw clock ticks, since boot; the
+# runtime's ftclock::kHz per second — runtime/src/ft_clock.hpp, whose read FfccTick below must match), read-and-reset
 # by the runtime every 60 frames. The flag gates the clock reads, so the probe costs nothing when it is off.
 # Declared in runtime/src/runtime.cpp; set from RuntimeOptions::frame_time at construction. The two dispatch
 # anchors have no leading spaces, so they land on BOTH dispatch sites — RunSystem and RunSystemSleep (one if
@@ -245,13 +246,13 @@ ffcc_write_patched(gpu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp)
 file(READ ${MS}/NDS.cpp nds_src)
 string(REPLACE "\r\n" "\n" nds_src "${nds_src}")
 ffcc_patch(nds_src NDS.cpp "#include \"NDS.h\"\n"
-  "#include \"NDS.h\"\n#include <chrono> // ffcc patch: steady_clock for the frame-time event timers\n")
+  "#include \"NDS.h\"\n#include <chrono> // ffcc patch: the frame-time event timers' clock (FfccTick)\n")
 ffcc_patch(nds_src NDS.cpp "namespace melonDS\n{\n"
-  "namespace melonDS\n{\n\n// ffcc patch (frame-time probe): per-event host time inside RunSystem, read by the runtime.\n// FfccFrameTimeEvents gates the clock reads (set by the runtime from RuntimeOptions::frame_time); the arrays\n// accumulate seconds per event id since boot (Event_MAX ids) and are read-and-reset by the runtime every 60\n// frames. When the probe is off the arrays stay zero.\nbool FfccFrameTimeEvents = false;\ndouble FfccEventTime[Event_MAX] = {};\nu64 FfccEventCalls[Event_MAX] = {};\n")
+  "namespace melonDS\n{\n\n// ffcc patch (frame-time probe): per-event host time inside RunSystem, read by the runtime.\n// FfccFrameTimeEvents gates the clock reads (set by the runtime from RuntimeOptions::frame_time); the arrays\n// accumulate seconds per event id since boot (Event_MAX ids) and are read-and-reset by the runtime every 60\n// frames. When the probe is off the arrays stay zero. Raw clock ticks, not seconds: on Switch one CNTPCT_EL0 read\n// (19.2 MHz) instead of steady_clock::now()'s three-call libnx clock_gettime path and a double divide per event;\n// elsewhere steady_clock nanoseconds. Must match ntr::ftclock::now() in the runtime (runtime/src/ft_clock.hpp).\nbool FfccFrameTimeEvents = false;\nu64 FfccEventTicks[Event_MAX] = {};\nu64 FfccEventCalls[Event_MAX] = {};\n// ffcc patch (event split): firings per event id AND handler (FuncID), so Event_LCD splits into\n// StartHBlank/StartScanline/FinishFrame and the cart events into receive/send/end. Same gate, same reset.\nu64 FfccEventFuncCalls[Event_MAX][MaxEventFunctions] = {};\nstatic inline u64 FfccTick()\n{\n#if defined(__SWITCH__)\n    u64 t;\n    __asm__ __volatile__(\"mrs %0, cntpct_el0\" : \"=r\"(t) : : \"memory\");\n    return t;\n#else\n    return u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());\n#endif\n}\n")
 ffcc_patch(nds_src NDS.cpp "EventFunc func = evt.Funcs[evt.FuncID];\n"
-  "EventFunc func = evt.Funcs[evt.FuncID];\n\n                // ffcc patch (frame-time probe): time each fired event by id.\n                std::chrono::steady_clock::time_point ev_t0;\n                if (FfccFrameTimeEvents) ev_t0 = std::chrono::steady_clock::now();\n")
+  "EventFunc func = evt.Funcs[evt.FuncID];\n\n                // ffcc patch (frame-time probe): time each fired event by id.\n                u64 ev_t0 = 0;\n                if (FfccFrameTimeEvents) ev_t0 = FfccTick();\n                const u32 ev_fid = evt.FuncID; // (event split: the handler may reschedule and overwrite FuncID)\n")
 ffcc_patch(nds_src NDS.cpp "func(evt.That, evt.Param);\n"
-  "func(evt.That, evt.Param);\n                if (FfccFrameTimeEvents)\n                {\n                    FfccEventTime[i] += std::chrono::duration<double>(std::chrono::steady_clock::now() - ev_t0).count();\n                    FfccEventCalls[i]++;\n                }\n")
+  "func(evt.That, evt.Param);\n                if (FfccFrameTimeEvents)\n                {\n                    FfccEventTicks[i] += FfccTick() - ev_t0;\n                    FfccEventCalls[i]++;\n                    FfccEventFuncCalls[i][ev_fid]++;\n                }\n")
 # (exactly two dispatch sites: RunSystem and RunSystemSleep. Any other count means the anchors matched
 # something unexpected — fail the configure rather than ship a half-patched scheduler.)
 set(_ft_n 0)
@@ -270,6 +271,24 @@ if(NOT _ft_n EQUAL 2)
   message(FATAL_ERROR "NDS.cpp frame-time patch applied ${_ft_n} times, want 2 (RunSystem + RunSystemSleep)")
 endif()
 ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
+
+# ARM.cpp: the --arm7-pc probe (runtime/src/arm7_pc_probe.hpp). ARMv4::JumpTo (the ARM7's; ARMv5::JumpTo is the
+# ARM9's and stays as it is) calls FfccArm7JumpHook with R[15] before the jump and the final target (bit 0 = Thumb,
+# after the restorecpsr fix-up). Every ARM7 control transfer on the interpreter goes through JumpTo, so the runtime
+# sees each straight-line run exactly. Null when the probe is off: one load and compare per ARM7 jump. The anchor
+# includes the ARMv4 signature, so it cannot land in ARMv5::JumpTo (same body); the count check makes sure.
+file(READ ${MS}/ARM.cpp arm_src)
+string(REPLACE "\r\n" "\n" arm_src "${arm_src}")
+ffcc_patch(arm_src ARM.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\n// ffcc patch (arm7-pc probe): set by the runtime (RuntimeOptions::arm7_pc), null when off.\nvoid (*FfccArm7JumpHook)(void* context, u32 r15, u32 to) = nullptr;\nvoid* FfccArm7JumpHookContext = nullptr;\n")
+ffcc_patch(arm_src ARM.cpp "void ARMv4::JumpTo(u32 addr, bool restorecpsr)\n{\n    if (restorecpsr)\n    {\n        RestoreCPSR();\n\n        if (CPSR & 0x20)    addr |= 0x1;\n        else                addr &= ~0x1;\n    }\n"
+  "void ARMv4::JumpTo(u32 addr, bool restorecpsr)\n{\n    if (restorecpsr)\n    {\n        RestoreCPSR();\n\n        if (CPSR & 0x20)    addr |= 0x1;\n        else                addr &= ~0x1;\n    }\n\n    if (FfccArm7JumpHook) FfccArm7JumpHook(FfccArm7JumpHookContext, R[15], addr); // ffcc patch (arm7-pc probe)\n")
+string(REGEX MATCHALL "ffcc patch \\(arm7-pc probe\\)" _a7_hits "${arm_src}")
+list(LENGTH _a7_hits _a7_n)
+if(NOT _a7_n EQUAL 2)
+  message(FATAL_ERROR "ARM.cpp arm7-pc patch applied ${_a7_n} times, want 2 (the hook variable + ARMv4::JumpTo)")
+endif()
+ffcc_write_patched(arm_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp)
 
 set(melonDS_HOMEPAGE_URL "https://melonds.kuribo64.net")
 set(melonDS_VERSION "1.1")
@@ -370,7 +389,7 @@ if(PH_SWITCH AND PH_ARM7_JIT)
 endif()
 
 add_library(melonds_core STATIC
-  ${MS}/ARCodeFile.cpp ${MS}/ARDatabaseDAT.cpp ${MS}/AREngine.cpp ${MS}/ARM.cpp ${MS}/ARMInterpreter.cpp
+  ${MS}/ARCodeFile.cpp ${MS}/ARDatabaseDAT.cpp ${MS}/AREngine.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp ${MS}/ARMInterpreter.cpp
   ${MS}/ARMInterpreter_ALU.cpp ${MS}/ARMInterpreter_Branch.cpp ${MS}/ARMInterpreter_LoadStore.cpp ${MS}/CP15.cpp
   ${MS}/CRC32.cpp ${MS}/DMA.cpp ${MS}/DMA_Timings.cpp ${MS}/DSi.cpp ${MS}/DSi_AES.cpp ${MS}/DSi_Camera.cpp
   ${MS}/DSi_DSP.cpp ${MS}/DSi_I2C.cpp ${MS}/DSi_I2S.cpp ${MS}/DSi_NAND.cpp ${MS}/DSi_NDMA.cpp ${MS}/DSi_NWifi.cpp
