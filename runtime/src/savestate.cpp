@@ -294,6 +294,7 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     cpu.cycles = int64_t(nds->ARM9Timestamp);
     cpu.next_event = 0;
     map_pages();
+    if (arm7pc_) arm7pc_->invalidate_run();  // (--arm7-pc: the ARM7's PC moved without a JumpTo)
     for (const auto& [ctx, slot_value] : fixups) {
         ntr_wr32(&cpu, ctx + kCtxPcPlus4, slot_value);
         resume_pcs_.insert(slot_value - 4);

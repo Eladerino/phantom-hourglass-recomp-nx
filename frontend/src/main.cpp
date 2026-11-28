@@ -291,6 +291,10 @@ struct Settings {
                                // no menu row, key, or flag sets VideoSettings.interpolate on any platform.)
     bool gx_probe = false;     // log the gx-probe scene-match stats and the gx-interp counts every 60 frames
                                // (a flight toggle, not a menu row; the gx-interp line needs interpolate on too).
+    bool trace_files = false;  // log "frame N: cart read <offset> <file>" each time the cart read moves to another
+                               // ROM file (a flight toggle, not a menu row: names the file behind an event burst).
+    bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
+                               // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
 };
 
 Settings load_settings(const fs::path& p) {
@@ -325,6 +329,8 @@ Settings load_settings(const fs::path& p) {
         else if (k == "frame_time") s.frame_time = v == "1";
         else if (k == "interpolate") s.interpolate = v == "1";
         else if (k == "gx_probe") s.gx_probe = v == "1";
+        else if (k == "trace_files") s.trace_files = v == "1";
+        else if (k == "arm7_pc") s.arm7_pc = v == "1";
     }
     if (std::find(std::begin(kScales), std::end(kScales), s.scale) == std::end(kScales)) s.scale = 4;
     return s;
@@ -356,6 +362,8 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "frame_time=" << (s.frame_time ? 1 : 0) << "\n";
     f << "interpolate=" << (s.interpolate ? 1 : 0) << "\n";
     f << "gx_probe=" << (s.gx_probe ? 1 : 0) << "\n";
+    f << "trace_files=" << (s.trace_files ? 1 : 0) << "\n";
+    f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -1624,7 +1632,7 @@ int main(int argc, char** argv) {
     uint64_t exit_after = 0;
     bool fullscreen_arg = false, unpaced = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false;
     bool fps_probe_arg = false, hd_text_arg = false, frame_time_arg = false, setup_arg = false, no_launcher_arg = false;
-    bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false;
+    bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false, arm7_pc_arg = false;
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2;
@@ -1652,6 +1660,7 @@ int main(int argc, char** argv) {
         else if (a == "--frame-time") frame_time_arg = true;
         else if (a == "--interpolate") interpolate_arg = true;
         else if (a == "--gx-probe") gx_probe_arg = true;
+        else if (a == "--arm7-pc") arm7_pc_arg = true;
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--fixes" && has) fixes_arg = std::atoi(argv[++i]);
         else if (a == "--language" && has) {
@@ -1871,6 +1880,8 @@ int main(int argc, char** argv) {
     args.options.frame_time = frame_time_arg || settings.frame_time;
     args.options.gx_probe = gx_probe_arg || settings.gx_probe;  // (with interpolate: the gx-interp counts in stderr.log)
     if (interpolate_arg) settings.interp = true;  // (CLI flag wins over settings.ini, like --frame-time)
+    args.options.trace_files = settings.trace_files;  // (cart file trace: settings.ini only)
+    args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),
