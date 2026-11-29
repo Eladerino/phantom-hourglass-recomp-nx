@@ -17,7 +17,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#else
+#elif !defined(__SWITCH__)
 #include <sys/utsname.h>
 #endif
 
@@ -57,6 +57,9 @@ std::string os_name() {
     char text[96];
     std::snprintf(text, sizeof text, "Windows %lu.%lu build %lu", v.major, v.minor, v.build);
     return text;
+#elif defined(__SWITCH__)
+    // (newlib has no <sys/utsname.h>, so there is no uname() to call: SDL's platform string is the whole answer)
+    return SDL_GetPlatform();
 #else
     utsname u{};
     if (uname(&u) != 0) return SDL_GetPlatform();
