@@ -2755,8 +2755,6 @@ int main(int argc, char** argv) {
         } else {
             views = ph::compute_views(float(win_pw), float(win_ph), settings.layout, settings.stretch, wide_extra, wide_layer);
         }
-        if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
-            on_touch = true, touch_rect = views.bottom;
 #ifdef __SWITCH__
         if (phasej_finger_pending) {  // Phase J: the deferred finger log (see the event handler above).
             phasej_finger_pending = false;
@@ -2794,6 +2792,13 @@ int main(int argc, char** argv) {
             my = views.bottom.y + atap_y / 192.0f * views.bottom.h;
         }
 #endif
+        // The gate MUST run after the cursor/A-tap blocks above: they are stylus sources too, and
+        // they set down/mx/my. Upstream's dual-display refactor (8dedb53) put this gate before them,
+        // so on Switch -- no mouse, no finger -- on_touch was decided false before the tap existed and
+        // the game never saw a cursor tap or an A-tap (rebased-build flight, Part 9). Restores the
+        // pre-rebase order, where the touching test ran after all down/mx/my sources.
+        if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
+            on_touch = true, touch_rect = views.bottom;
         bool touching = false;
         if (on_touch) {
             touching = true;
