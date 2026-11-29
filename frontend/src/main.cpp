@@ -284,11 +284,6 @@ struct Settings {
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     bool frame_time = false;  // log a per-frame time split every 60 frames (a flight toggle, not a menu row)
-    bool interpolate = false;  // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency).
-                               // Smooths motion, does not fix speed — with emulation at ~half speed the scenes
-                               // still arrive slow, just blended. No menu row yet: settings.ini key / --interpolate
-                               // first, row after the flight proves it helps. (Upstream: reachable by nobody —
-                               // no menu row, key, or flag sets VideoSettings.interpolate on any platform.)
     bool gx_probe = false;     // log the gx-probe scene-match stats and the gx-interp counts every 60 frames
                                // (a flight toggle, not a menu row; the gx-interp line needs interpolate on too).
     bool trace_files = false;  // log "frame N: cart read <offset> <file>" each time the cart read moves to another
@@ -328,8 +323,6 @@ Settings load_settings(const fs::path& p) {
         else if (k == "hd_text") s.hd_text = v == "1";
         else if (k == "interpolate") s.interp = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
-        else if (k == "frame_time") s.frame_time = v == "1";
-        else if (k == "interpolate") s.interpolate = v == "1";
         else if (k == "gx_probe") s.gx_probe = v == "1";
         else if (k == "trace_files") s.trace_files = v == "1";
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
@@ -363,7 +356,6 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "interpolate=" << (s.interp ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "frame_time=" << (s.frame_time ? 1 : 0) << "\n";
-    f << "interpolate=" << (s.interpolate ? 1 : 0) << "\n";
     f << "gx_probe=" << (s.gx_probe ? 1 : 0) << "\n";
     f << "trace_files=" << (s.trace_files ? 1 : 0) << "\n";
     f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
@@ -1662,8 +1654,6 @@ int main(int argc, char** argv) {
         else if (a == "--gx-check") gx_check_arg = true;
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--frame-time") frame_time_arg = true;
-        else if (a == "--interpolate") interpolate_arg = true;
-        else if (a == "--gx-probe") gx_probe_arg = true;
         else if (a == "--arm7-pc") arm7_pc_arg = true;
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--fixes" && has) fixes_arg = std::atoi(argv[++i]);
@@ -1883,7 +1873,6 @@ int main(int argc, char** argv) {
     args.options.gx_dump_at_frame = gx_dump_arg;
     args.options.frame_time = frame_time_arg || settings.frame_time;
     args.options.gx_probe = gx_probe_arg || settings.gx_probe;  // (with interpolate: the gx-interp counts in stderr.log)
-    if (interpolate_arg) settings.interp = true;  // (CLI flag wins over settings.ini, like --frame-time)
     args.options.trace_files = settings.trace_files;  // (cart file trace: settings.ini only)
     args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
     args.options.video = video_for(settings);
@@ -2006,6 +1995,7 @@ int main(int argc, char** argv) {
     auto menu_done = [&](const ph::MenuState& ms, ph::MenuResult r) {
         const bool video = ms.gpu != settings.gpu || ms.compute != settings.compute || ms.scale != settings.scale ||
                            ms.wide != settings.wide ||
+                           ms.textures != settings.textures || ms.fixes != settings.fixes ||
                            ms.textures != settings.textures || ms.fixes != settings.fixes ||
                            ms.interp != settings.interp;
         const bool lang_changed = ms.language != settings.language;
