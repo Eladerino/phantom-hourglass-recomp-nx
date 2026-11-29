@@ -101,7 +101,7 @@ endforeach()
 
 # 3. Localize.
 execute_process(
-  COMMAND ${OBJCOPY} --localize-symbols="${LOCALIZE_FILE}" "${MERGED}"
+  COMMAND ${OBJCOPY} --localize-symbols=${LOCALIZE_FILE} "${MERGED}"
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "localize-uam: objcopy failed:\n${err}")
