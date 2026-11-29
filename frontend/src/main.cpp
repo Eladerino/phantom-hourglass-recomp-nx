@@ -277,9 +277,9 @@ struct Settings {
     bool frame_time = false;  // log a per-frame time split every 60 frames (a flight toggle, not a menu row)
     bool interpolate = false;  // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency).
                                // Smooths motion, does not fix speed — with emulation at ~half speed the scenes
-                               // still arrive slow, just blended. No menu row yet: settings.ini key / --interpolate
-                               // first, row after the flight proves it helps. (Upstream: reachable by nobody —
-                               // no menu row, key, or flag sets VideoSettings.interpolate on any platform.)
+                               // still arrive slow, just blended. Menu row: Graphics category, "3D 60 fps".
+                               // (Upstream: reachable by nobody — no menu row, key, or flag sets
+                               // VideoSettings.interpolate on any platform.)
     bool gx_probe = false;     // log the gx-probe scene-match stats and the gx-interp counts every 60 frames
                                // (a flight toggle, not a menu row; the gx-interp line needs interpolate on too).
     bool trace_files = false;  // log "frame N: cart read <offset> <file>" each time the cart read moves to another
@@ -1965,6 +1965,7 @@ int main(int argc, char** argv) {
         ms.language = settings.language;
         ms.europe = is_europe;
         ms.hd_text = settings.hd_text;
+        ms.interpolate = settings.interpolate;
         ms.unpaced = ph::pad::unpaced.load();
         if (menu.page == 2) ms.achievements = shared.achievements.snapshot();
         return ms;
@@ -1972,7 +1973,8 @@ int main(int argc, char** argv) {
     auto menu_done = [&](const ph::MenuState& ms, ph::MenuResult r) {
         const bool video = ms.gpu != settings.gpu || ms.compute != settings.compute || ms.scale != settings.scale ||
                            ms.wide != settings.wide ||
-                           ms.textures != settings.textures || ms.fixes != settings.fixes;
+                           ms.textures != settings.textures || ms.fixes != settings.fixes ||
+                           ms.interpolate != settings.interpolate;
         const bool lang_changed = ms.language != settings.language;
         if (r == ph::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
@@ -1982,6 +1984,7 @@ int main(int argc, char** argv) {
         settings.wide = ms.wide;
         settings.textures = ms.textures;
         settings.fixes = ms.fixes;
+        settings.interpolate = ms.interpolate;
         settings.compute = ms.compute;
         settings.language = ms.language;
         ph::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)

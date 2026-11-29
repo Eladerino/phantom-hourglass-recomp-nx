@@ -27,7 +27,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kPicture, kHdText, kSize, kWide, kFps, kFullscreen, kStick, kLanguage,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kPicture, kHdText, kSize, kWide, kInterpolate, kFps, kFullscreen, kStick, kLanguage,
              kDev, kContinue, kReport, kQuit, kRowCount };
 constexpr int kScales[] = {2, 4, 6, 8};
 constexpr int kUsaLanguages[] = {-1, 1, 2, 5};        // Auto, English, French, Spanish (AZEE)
@@ -40,7 +40,7 @@ const char* const kCategoryNames[kCategories] = {"Display", "Graphics", "Game", 
 int row_category(int row) {
     switch (row) {
         case kScreen: case kPicture: case kHdText: case kSize: case kFps: case kFullscreen: return 0;
-        case kRenderer: case kResolution: case kTextures: case kFixes: case kWide: return 1;
+        case kRenderer: case kResolution: case kTextures: case kFixes: case kWide: case kInterpolate: return 1;
         case kStick: case kLanguage: return 2;
         case kDev: return 3;
         default: return -1;
@@ -126,6 +126,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
 #else
     r[kWide] = {"Widescreen (test)", {"4:3", "16:9"}, s.wide && s.gpu ? 1 : 0, {true, s.gpu}, {}, {}};
 #endif
+    // (3D 60 fps: blend the game's 30 Hz scenes. It smooths motion, it does not fix speed.)
+    r[kInterpolate] = {"3D 60 fps", {"Off", "On"}, s.interpolate ? 1 : 0, {true, true}, {}, {}};
     r[kFps] = {"FPS counter", {"Off", "Top L", "Top R", "Bot L", "Bot R"}, s.fps ? s.fps_corner + 1 : 0,
                {true, true, true, true, true}, {}, {}};
     r[kFullscreen] = {"Fullscreen", {"Off", "On"}, s.fullscreen ? 1 : 0, {true, true}, {}, {}};
@@ -256,6 +258,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             if (choice == 1 && !s.gpu) return MenuResult::None;
             s.wide = choice == 1;
             break;
+        case kInterpolate: s.interpolate = choice == 1; break;
         case kFps:
             s.fps = choice != 0;
             if (choice) s.fps_corner = choice - 1;
