@@ -1013,6 +1013,7 @@ private:
             ms.language = view.language;
             ms.europe = s_.europe;
             ms.hd_text = view.hd_text;
+            ms.interpolate = view.interpolate;
             ms.unpaced = ph::pad::unpaced.load();
             if (page == 2) ms.achievements = s_.achievements.snapshot();
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
