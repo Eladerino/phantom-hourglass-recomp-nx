@@ -132,18 +132,43 @@ endif()
 # longer collide with EGL's groups at the final link (see the header
 # comment). objcopy clears the SHF_GROUP flag on the member sections and
 # keeps them as ordinary sections — the vtables themselves survive; step 5
-# verifies both facts. Count the vtable/typeinfo symbols in the localize
-# list first: they must all still be present as locals after the strip.
+# verifies both facts.
+#
+# Count the vtables/typeinfos to survive by running nm on the merged
+# object AFTER localization, with the same `d _ZTV` / `d _ZTI` filter step
+# 5c uses on the output archive. The count must come from the merged
+# object, NOT from the localize list: the list holds only symbols that
+# were global before localization (145 _ZTV / 158 _ZTI on the real
+# archive), while the merged object also holds vtables/typeinfos that were
+# already local before localization (71 _ZTV / 71 _ZTI) — nm -g never
+# lists those, so a list-based before-count is 71 short of the population
+# 5c counts (216 _ZTV / 229 _ZTI), and the comparison can never pass
+# (rebuild-3 failed exactly this way: "145 before, 216 after"). Counting
+# the same population both sides — all local `d` symbols in the merged
+# object, before the strip vs after — makes the check a real survival
+# test. A zero before-count would pass vacuously, so it is a failure.
+execute_process(
+  COMMAND ${NM} "${MERGED}"
+  OUTPUT_VARIABLE nm_merged RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "localize-uam: nm (merged object) failed:\n${err}")
+endif()
+string(REPLACE "\n" ";" nm_merged_lines "${nm_merged}")
 set(n_vt_before 0)
 set(n_ti_before 0)
-foreach(s IN LISTS LOCALIZE_SYMS)
-  if(s MATCHES "^_ZTV")
+foreach(line IN LISTS nm_merged_lines)
+  string(REGEX MATCH "^[0-9a-fA-F]+ +d +_ZTV" vt_match "${line}")
+  if(vt_match)
     math(EXPR n_vt_before "${n_vt_before} + 1")
   endif()
-  if(s MATCHES "^_ZTI")
+  string(REGEX MATCH "^[0-9a-fA-F]+ +d +_ZTI" ti_match "${line}")
+  if(ti_match)
     math(EXPR n_ti_before "${n_ti_before} + 1")
   endif()
 endforeach()
+if(n_vt_before EQUAL 0 OR n_ti_before EQUAL 0)
+  message(FATAL_ERROR "localize-uam: no vtables/typeinfos found in merged object (vtables ${n_vt_before}, typeinfos ${n_ti_before}) — refusing a vacuous survival check")
+endif()
 message(STATUS "localize-uam: stripping COMDAT groups (${n_vt_before} vtables, ${n_ti_before} typeinfos to survive)")
 execute_process(
   COMMAND ${OBJCOPY} --remove-section .group "${MERGED}"
@@ -205,7 +230,8 @@ endif()
 
 # 5c. Verify the strip did not drop the vtables/typeinfos with their groups:
 # the local _ZTV/_ZTI counts in the output must equal the counts in the
-# localize list (captured before the strip in step 3b).
+# merged object after localization (captured before the strip in step 3b,
+# with the identical nm filter) — same population both sides.
 execute_process(
   COMMAND ${NM} "${OUTPUT}"
   OUTPUT_VARIABLE nm_all RESULT_VARIABLE rc ERROR_VARIABLE err)
