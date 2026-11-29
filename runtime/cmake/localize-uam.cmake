@@ -11,15 +11,36 @@
 #
 # Fix: partial-link the whole archive into one relocatable object
 # (ld -r --whole-archive), localize EVERY global symbol except the uam API,
-# and re-archive. The ld -r step is load-bearing and is what a plain
-# `objcopy --localize-symbol` on the archive gets wrong: localizing a symbol
-# in one object leaves cross-object references to it undefined (link error)
-# or, worse, silently bound to libEGL's copy (wrong Mesa at runtime) — both
-# demonstrated on the host. After ld -r, all intra-uam references are
-# resolved inside the merged object, so localizing is safe. Localizing
-# everything (not just the 545 colliding symbols) also covers the 1,242
-# weak symbols (vtables/typeinfo/inlines) that would otherwise be silently
-# shared with EGL's copy.
+# strip the COMDAT group sections so the localized vtables no longer collide
+# with EGL's groups at the final link, and re-archive. The ld -r step is
+# load-bearing and is what a plain `objcopy --localize-symbol` on the archive
+# gets wrong: localizing a symbol in one object leaves cross-object
+# references to it undefined (link error) or, worse, silently bound to
+# libEGL's copy (wrong Mesa at runtime) — both demonstrated on the host.
+# After ld -r, all intra-uam references are resolved inside the merged
+# object, so localizing is safe. Localizing everything (not just the 545
+# colliding symbols) also covers the 1,242 weak symbols (vtables/typeinfo/
+# inlines) that would otherwise be silently shared with EGL's copy.
+#
+# COMDAT step (rebuild-2, 2026-11-29): localizing alone is NOT enough.
+# The merged object still carries uamlib's vtable sections in COMDAT groups
+# (696 of them, e.g. group [_ZTV5ir_if]) with signatures IDENTICAL to EGL's
+# groups. The linker keeps merged.o's (first) group and discards EGL's
+# duplicate, but merged.o's copy is LOCAL after objcopy, so EGL's own
+# references to those vtables (216 undefined-reference lines, 39 distinct
+# symbols, ALL vtables) have no visible definition. Only vtables fail:
+# vtables/typeinfo are COMDAT-grouped, while regular symbols resolve
+# normally — which is also why the first spike build (global copies) linked
+# fine. The fix is to strip the .group sections from the merged object
+# after localizing: with no groups on uam's side there is nothing for the
+# linker to dedup against, EGL's groups survive, and each side keeps its own
+# vtable. The member sections survive the strip (verified on the host:
+# objcopy clears their SHF_GROUP flag and keeps them as ordinary sections),
+# and the strip is verified by the checks in step 5 below. Host-proven
+# (spikes/comdat-fix/host-proof/, exps C1–C5): the strip links clean with
+# each side using its own vtable (42/99) including virtual dispatch and
+# dynamic_cast; the rename-group-signatures variant also links clean and is
+# the documented fallback if the strip ever fails on the target toolchain.
 #
 # Keep-list (verified from the built archive with nm): the only symbols the
 # rest of the build references (runtime/src/uam_c.cpp):
@@ -31,13 +52,13 @@
 # of anything it needs from EGL.
 #
 # Usage (invoked from runtime/CMakeLists.txt, spike builds only):
-#   cmake -DLD=<ld> -DOBJCOPY=<objcopy> -DAR=<ar> -DNM=<nm>
+#   cmake -DLD=<ld> -DOBJCOPY=<objcopy> -DAR=<ar> -DNM=<nm> -DREADELF=<readelf>
 #         -DINPUT=<libuamlib.a> -DOUTPUT=<libuamlib-local.a>
 #         -P runtime/cmake/localize-uam.cmake
 
 cmake_minimum_required(VERSION 3.20)
 
-foreach(var LD OBJCOPY AR NM INPUT OUTPUT)
+foreach(var LD OBJCOPY AR NM READELF INPUT OUTPUT)
   if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
     message(FATAL_ERROR "localize-uam: -D${var}= is required")
   endif()
@@ -107,6 +128,30 @@ if(NOT rc EQUAL 0)
   message(FATAL_ERROR "localize-uam: objcopy failed:\n${err}")
 endif()
 
+# 3b. COMDAT fix: strip the group sections so the localized vtables no
+# longer collide with EGL's groups at the final link (see the header
+# comment). objcopy clears the SHF_GROUP flag on the member sections and
+# keeps them as ordinary sections — the vtables themselves survive; step 5
+# verifies both facts. Count the vtable/typeinfo symbols in the localize
+# list first: they must all still be present as locals after the strip.
+set(n_vt_before 0)
+set(n_ti_before 0)
+foreach(s IN LISTS LOCALIZE_SYMS)
+  if(s MATCHES "^_ZTV")
+    math(EXPR n_vt_before "${n_vt_before} + 1")
+  endif()
+  if(s MATCHES "^_ZTI")
+    math(EXPR n_ti_before "${n_ti_before} + 1")
+  endif()
+endforeach()
+message(STATUS "localize-uam: stripping COMDAT groups (${n_vt_before} vtables, ${n_ti_before} typeinfos to survive)")
+execute_process(
+  COMMAND ${OBJCOPY} --remove-section .group "${MERGED}"
+  RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "localize-uam: objcopy --remove-section .group failed:\n${err}")
+endif()
+
 # 4. Re-archive (single merged object; `ar s` writes the index).
 execute_process(
   COMMAND ${AR} rcs "${OUTPUT}" "${MERGED}"
@@ -137,4 +182,53 @@ endforeach()
 if(NOT final_globals EQUAL n_api)
   message(FATAL_ERROR "localize-uam: expected exactly ${n_api} global symbol(s) in ${OUTPUT}, found ${final_globals}")
 endif()
-message(STATUS "localize-uam: ${OUTPUT} OK (${n_localize} symbols localized, API global)")
+
+# 5b. Verify the COMDAT fix: no group sections may survive in the output.
+# Any remaining group whose signature collides with EGL's would reproduce
+# the rebuild-2 link failure (216 undefined vtable references).
+execute_process(
+  COMMAND ${READELF} -g "${OUTPUT}"
+  OUTPUT_VARIABLE readelf_out RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "localize-uam: readelf failed:\n${err}")
+endif()
+string(REPLACE "\n" ";" readelf_lines "${readelf_out}")
+set(n_groups 0)
+foreach(line IN LISTS readelf_lines)
+  if(line MATCHES "COMDAT group")
+    math(EXPR n_groups "${n_groups} + 1")
+  endif()
+endforeach()
+if(NOT n_groups EQUAL 0)
+  message(FATAL_ERROR "localize-uam: ${n_groups} COMDAT group(s) survive in ${OUTPUT} (want 0)")
+endif()
+
+# 5c. Verify the strip did not drop the vtables/typeinfos with their groups:
+# the local _ZTV/_ZTI counts in the output must equal the counts in the
+# localize list (captured before the strip in step 3b).
+execute_process(
+  COMMAND ${NM} "${OUTPUT}"
+  OUTPUT_VARIABLE nm_all RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "localize-uam: nm (all symbols) failed:\n${err}")
+endif()
+string(REPLACE "\n" ";" nm_all_lines "${nm_all}")
+set(n_vt_after 0)
+set(n_ti_after 0)
+foreach(line IN LISTS nm_all_lines)
+  string(REGEX MATCH "^[0-9a-fA-F]+ +d +_ZTV" vt_match "${line}")
+  if(vt_match)
+    math(EXPR n_vt_after "${n_vt_after} + 1")
+  endif()
+  string(REGEX MATCH "^[0-9a-fA-F]+ +d +_ZTI" ti_match "${line}")
+  if(ti_match)
+    math(EXPR n_ti_after "${n_ti_after} + 1")
+  endif()
+endforeach()
+if(NOT n_vt_after EQUAL n_vt_before)
+  message(FATAL_ERROR "localize-uam: vtable count changed across the group strip: ${n_vt_before} before, ${n_vt_after} after")
+endif()
+if(NOT n_ti_after EQUAL n_ti_before)
+  message(FATAL_ERROR "localize-uam: typeinfo count changed across the group strip: ${n_ti_before} before, ${n_ti_after} after")
+endif()
+message(STATUS "localize-uam: ${OUTPUT} OK (${n_localize} symbols localized, API global, 0 COMDAT groups, ${n_vt_after} vtables + ${n_ti_after} typeinfos intact)")
