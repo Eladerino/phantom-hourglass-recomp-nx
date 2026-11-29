@@ -286,6 +286,8 @@ struct Settings {
                                // ROM file (a flight toggle, not a menu row: names the file behind an event burst).
     bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
                                // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
+    bool gyro = true;          // aim the touch cursor with the controller gyro while it is on (a flight toggle,
+                               // not a menu row: 0 forces stick-only; the sensor is read only while cursor_active).
 };
 
 Settings load_settings(const fs::path& p) {
@@ -320,6 +322,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "gx_probe") s.gx_probe = v == "1";
         else if (k == "trace_files") s.trace_files = v == "1";
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
+        else if (k == "gyro") s.gyro = v == "1";
     }
     if (std::find(std::begin(kScales), std::end(kScales), s.scale) == std::end(kScales)) s.scale = 4;
     return s;
@@ -351,6 +354,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "gx_probe=" << (s.gx_probe ? 1 : 0) << "\n";
     f << "trace_files=" << (s.trace_files ? 1 : 0) << "\n";
     f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
+    f << "gyro=" << (s.gyro ? 1 : 0) << "\n";
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -2036,7 +2040,8 @@ int main(int argc, char** argv) {
     bool prev_finger_down = false;  // (tap edge for menu clicks below)
 #ifdef __SWITCH__
     // The gamepad touch cursor: L3 toggles it (the event handler below); the left stick moves it and A taps
-    // at it. Position in DS pixels, centre by default, kept across toggles. cursor_tap_until is the ms
+    // at it. Position in DS pixels, centre by default; L3 toggle-ON and R3 recentre it (the gyro cursor
+    // drifts by integration, so the position is NOT kept across toggles any more). cursor_tap_until is the ms
     // timestamp a tap stays asserted until — a TIME hold, not a frame count (the frontend loop spins at
     // ~400 Hz, so the old 3-frame minimum was ~7 ms, not ~50 ms, and the game reads touch once per
     // emulated frame). cursor_last_ticks is the previous frontend iteration, for the time-based rate.
@@ -2044,6 +2049,24 @@ int main(int argc, char** argv) {
     float cursor_x = 128.0f, cursor_y = 96.0f;
     uint32_t cursor_tap_until = 0;
     uint32_t cursor_last_ticks = 0;
+    // Gyro cursor (design record spikes/gyro-cursor/GYRO-CURSOR-DESIGN-20261129.md): direct libnx sixaxis
+    // read — SDL's Switch driver cannot do this (its SetSensorsEnabled is a stub returning
+    // SDL_Unsupported() at the pinned SDL). Same shared-memory LIFO pattern as the touch poll below: no
+    // hidScanInput, no SDL involvement. Relative integration, Galaxy-style, additive to the stick cursor,
+    // cursor-on only. Axis mapping is TBD ON HARDWARE (record §2.1): which angular_velocity component is
+    // yaw (screen X) and which is pitch (screen Y), and the sign of each — the per-frame code below uses
+    // the first guess (.y yaw, .x pitch) and logs the raw rates so the flight can settle it.
+    HidSixAxisSensorHandle gyro_handle{};
+    bool gyro_available = false;  // handles taken for this pad (gamepad-add); false = stick-only
+    bool gyro_started = false;    // sensor started (first cursor-on); left running across toggle-off
+    float gyro_bias_x = 0.0f, gyro_bias_y = 0.0f;  // rad/s, rest-learned (§2.2)
+    float gyro_rest_sum_x = 0.0f, gyro_rest_sum_y = 0.0f;  // raw-rate sums while resting, for the bias mean
+    int gyro_rest_n = 0;                                  // samples in the current rest run
+    uint32_t gyro_rest_since = 0;  // ms the rates have spent inside the dead zone
+    int gyro_skip = 0;             // samples to ignore after sensor start / recenter (first-sample jump)
+    uint32_t gyro_last_log = 0;    // ms of the last [gyro] rates line
+    constexpr float kGyroSens = 400.0f;  // px per radian of rotation (starting value, flight-tuned)
+    constexpr float kGyroDead = 0.03f;   // rad/s dead zone (MEMS noise floor is order 0.01-0.02)
     // A-tap interact (an A press is also a stylus tap in front of Link): the latched direction Link last
     // walked — the stick's direction is the movement direction by construction (touch_for holds the stylus
     // at Link + stick direction * r and the game walks Link toward it), so it is also the direction he
@@ -2120,7 +2143,51 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case SDL_EVENT_GAMEPAD_ADDED:
-                    if (!pad) pad = SDL_OpenGamepad(e.gdevice.which);
+                    if (!pad) {
+                        pad = SDL_OpenGamepad(e.gdevice.which);
+#ifdef __SWITCH__
+                        // Gyro cursor: take the sixaxis handles for this pad's Npad id/style. The fork
+                        // drives one pad (the first added); its Npad id is No1 for a docked/wireless pad,
+                        // Handheld in handheld mode. The style comes from hidGetNpadStyleSet (a
+                        // shared-memory read, the same call SDL's driver makes). JoyDual takes two
+                        // handles; the right one (index 1) is the aiming hand, Galaxy-style. On failure
+                        // gyro_available stays false and the stick cursor works exactly as today. The
+                        // sensor starts on first cursor-on, not here.
+                        {
+                            HidNpadIdType gyro_id = HidNpadIdType_No1;
+                            u32 gyro_styles = hidGetNpadStyleSet(HidNpadIdType_No1);
+                            if (gyro_styles == 0) {
+                                gyro_styles = hidGetNpadStyleSet(HidNpadIdType_Handheld);
+                                if (gyro_styles != 0) gyro_id = HidNpadIdType_Handheld;
+                            }
+                            HidNpadStyleTag gyro_style = HidNpadStyleTag_NpadFullKey;
+                            s32 gyro_want = 1;
+                            bool gyro_have_style = false;
+                            if (gyro_styles & HidNpadStyleTag_NpadFullKey) {
+                                gyro_style = HidNpadStyleTag_NpadFullKey; gyro_have_style = true;
+                            } else if (gyro_styles & HidNpadStyleTag_NpadJoyDual) {
+                                gyro_style = HidNpadStyleTag_NpadJoyDual; gyro_want = 2; gyro_have_style = true;
+                            } else if (gyro_styles & HidNpadStyleTag_NpadJoyLeft) {
+                                gyro_style = HidNpadStyleTag_NpadJoyLeft; gyro_have_style = true;
+                            } else if (gyro_styles & HidNpadStyleTag_NpadJoyRight) {
+                                gyro_style = HidNpadStyleTag_NpadJoyRight; gyro_have_style = true;
+                            } else if (gyro_styles & HidNpadStyleTag_NpadHandheld) {
+                                gyro_style = HidNpadStyleTag_NpadHandheld; gyro_have_style = true;
+                            }
+                            HidSixAxisSensorHandle gyro_handles[2]{};
+                            if (gyro_have_style &&
+                                R_SUCCEEDED(hidGetSixAxisSensorHandles(gyro_handles, gyro_want, gyro_id, gyro_style))) {
+                                gyro_handle = gyro_handles[gyro_want == 2 ? 1 : 0];
+                                gyro_available = true;
+                                std::fprintf(stderr, "[gyro] handles ok: id=%d style=0x%x handles=%d\n",
+                                             (int)gyro_id, (unsigned)gyro_style, (int)gyro_want);
+                            } else {
+                                std::fprintf(stderr, "[gyro] no sixaxis handles (styles=0x%x): stick-only\n",
+                                             (unsigned)gyro_styles);
+                            }
+                        }
+#endif
+                    }
 #ifdef __SWITCH__
                     phasej_log_gamepad(pad, "gamepad added");
 #endif
@@ -2134,6 +2201,11 @@ int main(int argc, char** argv) {
                         SDL_CloseGamepad(pad), pad = nullptr;
                         open_first_pad();  // another pad still connected takes over
 #ifdef __SWITCH__
+                        // Gyro cursor: stop the sensor and forget the handles, next to the existing
+                        // cursor-off on pad loss.
+                        if (gyro_started) hidStopSixAxisSensor(gyro_handle);
+                        gyro_available = gyro_started = false;
+                        gyro_handle = {};
                         // The pad the cursor belonged to is gone: turn the cursor off, or it would sit
                         // visible with no input left to move it or toggle it off.
                         cursor_on = false;
@@ -2168,8 +2240,38 @@ int main(int argc, char** argv) {
                     if (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK && !menu.open) {
                         cursor_on = !cursor_on;
                         cursor_tap_until = 0;
+                        // Gyro cursor: toggle-ON recentres (the cursor drifts by integration, so it
+                        // must start at centre) and starts the sensor on first use. Toggle-OFF leaves
+                        // the sensor running — the stop cost is measured in the spike before deciding
+                        // stop-on-off. The bias tracker restarts from zero either way.
+                        if (cursor_on) {
+                            cursor_x = 128.0f; cursor_y = 96.0f;
+                            gyro_bias_x = gyro_bias_y = 0.0f;
+                            gyro_rest_sum_x = gyro_rest_sum_y = 0.0f; gyro_rest_n = 0;
+                            gyro_rest_since = SDL_GetTicks();
+                            gyro_skip = 5;  // ignore the first samples after start (stale/jumpy)
+                            if (settings.gyro && gyro_available && !gyro_started) {
+                                gyro_started = R_SUCCEEDED(hidStartSixAxisSensor(gyro_handle));
+                                std::fprintf(stderr, "[gyro] sensor %s\n", gyro_started ? "started" : "start FAILED");
+                            }
+                        }
                         std::fprintf(stderr, "[phasej] touch cursor %s at %d,%d\n", cursor_on ? "on" : "off",
                                      (int)cursor_x, (int)cursor_y);
+                        break;
+                    }
+                    // Gyro recenter (design record §3): R3 down-edge recentres while the cursor is on,
+                    // BEFORE the cursor-on swallow below (which is where R3 would otherwise die
+                    // silently). R3 is dead in this state today — the mic blow is gated on
+                    // !cursor_active — so this takes nothing away: cursor off still blows the mic, menu
+                    // open still saves a state. Down edge, not hold, so it cannot double-fire with the
+                    // hold-based blow.
+                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK && cursor_on && !menu.open) {
+                        cursor_x = 128.0f; cursor_y = 96.0f;
+                        gyro_bias_x = gyro_bias_y = 0.0f;
+                        gyro_rest_sum_x = gyro_rest_sum_y = 0.0f; gyro_rest_n = 0;
+                        gyro_rest_since = SDL_GetTicks();
+                        gyro_skip = 5;
+                        std::fprintf(stderr, "[gyro] recenter at %d,%d\n", (int)cursor_x, (int)cursor_y);
                         break;
                     }
                     // While the cursor is on, the pad is a mouse, not a controller: no button down reaches
@@ -2343,6 +2445,55 @@ int main(int argc, char** argv) {
                 // moved the cursor down, title and in-game). Reverted here; the time-based step and
                 // the 100 ms tap hold from 074cef6 are kept.
                 cursor_y = std::clamp(cursor_y + cy * step, 0.0f, 191.0f);
+            }
+            // Gyro cursor: relative integration, additive after the stick delta (design record §2.4).
+            // Same cursor_dt, same clamp, same publish below. Reads the newest sample only (count 1);
+            // the state carries delta_time so the flight can log the observed sample rate. TBD ON
+            // HARDWARE (record §2.1): which angular_velocity component is yaw (screen X) and which is
+            // pitch (screen Y), and the sign of each. First guess to test: yaw = .y, pitch = .x.
+            if (settings.gyro && gyro_available && gyro_started) {
+                HidSixAxisSensorState st{};
+                if (hidGetSixAxisSensorStates(gyro_handle, &st, 1) == 1 &&
+                    (st.attributes & HidSixAxisSensorAttribute_IsConnected)) {
+                    if (gyro_skip > 0) {
+                        gyro_skip--;  // first samples after start/recenter: stale or jumpy, ignore
+                    } else {
+                        const float gx = st.angular_velocity.y;  // yaw   -> screen X (TBD)
+                        const float gy = st.angular_velocity.x;  // pitch -> screen Y (TBD)
+                        // Bias tracker: while the raw rates sit inside the dead zone, average them;
+                        // after 1 s of continuous rest the mean becomes the bias. This eats the slow
+                        // bias wander a fixed dead zone cannot (bias can exceed 0.03 rad/s as the
+                        // sensor warms up). Any rate outside the zone restarts the rest run.
+                        if (std::fabs(gx) < kGyroDead && std::fabs(gy) < kGyroDead) {
+                            gyro_rest_sum_x += gx; gyro_rest_sum_y += gy; gyro_rest_n++;
+                            if (cursor_now - gyro_rest_since >= 1000 && gyro_rest_n > 0) {
+                                gyro_bias_x = gyro_rest_sum_x / gyro_rest_n;
+                                gyro_bias_y = gyro_rest_sum_y / gyro_rest_n;
+                                gyro_rest_sum_x = gyro_rest_sum_y = 0.0f; gyro_rest_n = 0;
+                                gyro_rest_since = cursor_now;
+                            }
+                        } else {
+                            gyro_rest_sum_x = gyro_rest_sum_y = 0.0f; gyro_rest_n = 0;
+                            gyro_rest_since = cursor_now;
+                        }
+                        auto gyro_dead = [](float r) {
+                            if (std::fabs(r) < kGyroDead) return 0.0f;
+                            return r - std::copysign(kGyroDead, r);
+                        };
+                        const float rx = gyro_dead(gx - gyro_bias_x);
+                        const float ry = gyro_dead(gy - gyro_bias_y);
+                        cursor_x = std::clamp(cursor_x + rx * kGyroSens * cursor_dt, 0.0f, 255.0f);
+                        cursor_y = std::clamp(cursor_y + ry * kGyroSens * cursor_dt, 0.0f, 191.0f);
+                    }
+                    // Raw rates ~1/s while active, so the flight can verify axes, signs, sample rate
+                    // (delta_time) and drift from the log before trusting any viewed capture.
+                    if (cursor_now - gyro_last_log >= 1000) {
+                        gyro_last_log = cursor_now;
+                        std::fprintf(stderr, "[gyro] rates raw x=%.3f y=%.3f z=%.3f dt=%llu cur=%d,%d\n",
+                                     st.angular_velocity.x, st.angular_velocity.y, st.angular_velocity.z,
+                                     (unsigned long long)st.delta_time, (int)cursor_x, (int)cursor_y);
+                    }
+                }
             }
             // A tap is a TIME hold, not a frame count. The old code held a tap for 3 frontend frames,
             // MPH-nx's minimum — but the frontend loop spins at ~400 Hz, so 3 frames was ~7 ms, not the
