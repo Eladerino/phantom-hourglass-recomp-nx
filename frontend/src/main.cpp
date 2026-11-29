@@ -1909,6 +1909,72 @@ int main(int argc, char** argv) {
 
     // ---- main loop: events, input, the menu, saving (and on Android, drawing) ----
     SDL_Gamepad* pad = nullptr;
+#ifdef __SWITCH__
+    // Gyro cursor state lives up here, before open_first_pad: the pad opened at startup never sent a
+    // GAMEPAD_ADDED event, so its sixaxis handles must be taken from open_first_pad() too (rebased-build
+    // flight, Part 9: 0 [gyro] rates lines — the handler-only code never ran for the startup pad).
+    // Gyro cursor (design record spikes/gyro-cursor/GYRO-CURSOR-DESIGN-20261129.md): direct libnx sixaxis
+    // read — SDL's Switch driver cannot do this (its SetSensorsEnabled is a stub returning
+    // SDL_Unsupported() at the pinned SDL). Same shared-memory LIFO pattern as the touch poll below: no
+    // hidScanInput, no SDL involvement. Relative integration, Galaxy-style, additive to the stick cursor,
+    // cursor-on only. Axis mapping is TBD ON HARDWARE (record §2.1): which angular_velocity component is
+    // yaw (screen X) and which is pitch (screen Y), and the sign of each — the per-frame code below uses
+    // the first guess (.y yaw, .x pitch) and logs the raw rates so the flight can settle it.
+    HidSixAxisSensorHandle gyro_handle{};
+    bool gyro_available = false;  // handles taken for this pad (startup pad or gamepad-add); false = stick-only
+    bool gyro_started = false;    // sensor started (first cursor-on); left running across toggle-off
+    float gyro_bias_x = 0.0f, gyro_bias_y = 0.0f;  // rad/s, rest-learned (§2.2)
+    float gyro_rest_sum_x = 0.0f, gyro_rest_sum_y = 0.0f;  // raw-rate sums while resting, for the bias mean
+    int gyro_rest_n = 0;                                  // samples in the current rest run
+    uint32_t gyro_rest_since = 0;  // ms the rates have spent inside the dead zone
+    int gyro_skip = 0;             // samples to ignore after sensor start / recenter (first-sample jump)
+    uint32_t gyro_last_log = 0;    // ms of the last [gyro] rates line
+    constexpr float kGyroSens = 400.0f;  // px per radian of rotation (starting value, flight-tuned)
+    constexpr float kGyroDead = 0.03f;   // rad/s dead zone (MEMS noise floor is order 0.01-0.02)
+    // Takes the sixaxis handles for the currently open pad. Called from open_first_pad() (the startup
+    // pad, which never sends GAMEPAD_ADDED) and from the GAMEPAD_ADDED handler (a pad added later);
+    // idempotent — a second call with handles already taken is a no-op. The sensor itself still starts
+    // on first cursor-on, not here.
+    auto take_gyro_handles = [&] {
+        if (gyro_available) return;
+        // The fork drives one pad (the first added); its Npad id is No1 for a docked/wireless pad,
+        // Handheld in handheld mode. The style comes from hidGetNpadStyleSet (a shared-memory read,
+        // the same call SDL's driver makes). JoyDual takes two handles; the right one (index 1) is the
+        // aiming hand, Galaxy-style. On failure gyro_available stays false and the stick cursor works
+        // exactly as today.
+        HidNpadIdType gyro_id = HidNpadIdType_No1;
+        u32 gyro_styles = hidGetNpadStyleSet(HidNpadIdType_No1);
+        if (gyro_styles == 0) {
+            gyro_styles = hidGetNpadStyleSet(HidNpadIdType_Handheld);
+            if (gyro_styles != 0) gyro_id = HidNpadIdType_Handheld;
+        }
+        HidNpadStyleTag gyro_style = HidNpadStyleTag_NpadFullKey;
+        s32 gyro_want = 1;
+        bool gyro_have_style = false;
+        if (gyro_styles & HidNpadStyleTag_NpadFullKey) {
+            gyro_style = HidNpadStyleTag_NpadFullKey; gyro_have_style = true;
+        } else if (gyro_styles & HidNpadStyleTag_NpadJoyDual) {
+            gyro_style = HidNpadStyleTag_NpadJoyDual; gyro_want = 2; gyro_have_style = true;
+        } else if (gyro_styles & HidNpadStyleTag_NpadJoyLeft) {
+            gyro_style = HidNpadStyleTag_NpadJoyLeft; gyro_have_style = true;
+        } else if (gyro_styles & HidNpadStyleTag_NpadJoyRight) {
+            gyro_style = HidNpadStyleTag_NpadJoyRight; gyro_have_style = true;
+        } else if (gyro_styles & HidNpadStyleTag_NpadHandheld) {
+            gyro_style = HidNpadStyleTag_NpadHandheld; gyro_have_style = true;
+        }
+        HidSixAxisSensorHandle gyro_handles[2]{};
+        if (gyro_have_style &&
+            R_SUCCEEDED(hidGetSixAxisSensorHandles(gyro_handles, gyro_want, gyro_id, gyro_style))) {
+            gyro_handle = gyro_handles[gyro_want == 2 ? 1 : 0];
+            gyro_available = true;
+            std::fprintf(stderr, "[gyro] handles ok: id=%d style=0x%x handles=%d\n",
+                         (int)gyro_id, (unsigned)gyro_style, (int)gyro_want);
+        } else {
+            std::fprintf(stderr, "[gyro] no sixaxis handles (styles=0x%x): stick-only\n",
+                         (unsigned)gyro_styles);
+        }
+    };
+#endif
     // Opens the first connected pad. Called at the start too: a pad that was already plugged in sent its "added"
     // event before this loop ran (on PC the launcher, which runs first, took it and closed its pads), so waiting
     // for that event left the pad dead until it was reconnected.
@@ -1918,6 +1984,9 @@ int main(int argc, char** argv) {
             if (count > 0) pad = SDL_OpenGamepad(ids[0]);
             SDL_free(ids);
         }
+#ifdef __SWITCH__
+        if (pad) take_gyro_handles();  // the startup pad never sends GAMEPAD_ADDED (see above)
+#endif
     };
     open_first_pad();
     auto flush_save = [&] {
@@ -2076,24 +2145,6 @@ int main(int argc, char** argv) {
     float cursor_x = 128.0f, cursor_y = 96.0f;
     uint32_t cursor_tap_until = 0;
     uint32_t cursor_last_ticks = 0;
-    // Gyro cursor (design record spikes/gyro-cursor/GYRO-CURSOR-DESIGN-20261129.md): direct libnx sixaxis
-    // read — SDL's Switch driver cannot do this (its SetSensorsEnabled is a stub returning
-    // SDL_Unsupported() at the pinned SDL). Same shared-memory LIFO pattern as the touch poll below: no
-    // hidScanInput, no SDL involvement. Relative integration, Galaxy-style, additive to the stick cursor,
-    // cursor-on only. Axis mapping is TBD ON HARDWARE (record §2.1): which angular_velocity component is
-    // yaw (screen X) and which is pitch (screen Y), and the sign of each — the per-frame code below uses
-    // the first guess (.y yaw, .x pitch) and logs the raw rates so the flight can settle it.
-    HidSixAxisSensorHandle gyro_handle{};
-    bool gyro_available = false;  // handles taken for this pad (gamepad-add); false = stick-only
-    bool gyro_started = false;    // sensor started (first cursor-on); left running across toggle-off
-    float gyro_bias_x = 0.0f, gyro_bias_y = 0.0f;  // rad/s, rest-learned (§2.2)
-    float gyro_rest_sum_x = 0.0f, gyro_rest_sum_y = 0.0f;  // raw-rate sums while resting, for the bias mean
-    int gyro_rest_n = 0;                                  // samples in the current rest run
-    uint32_t gyro_rest_since = 0;  // ms the rates have spent inside the dead zone
-    int gyro_skip = 0;             // samples to ignore after sensor start / recenter (first-sample jump)
-    uint32_t gyro_last_log = 0;    // ms of the last [gyro] rates line
-    constexpr float kGyroSens = 400.0f;  // px per radian of rotation (starting value, flight-tuned)
-    constexpr float kGyroDead = 0.03f;   // rad/s dead zone (MEMS noise floor is order 0.01-0.02)
     // A-tap interact (an A press is also a stylus tap in front of Link): the latched direction Link last
     // walked — the stick's direction is the movement direction by construction (touch_for holds the stylus
     // at Link + stick direction * r and the game walks Link toward it), so it is also the direction he
@@ -2173,46 +2224,7 @@ int main(int argc, char** argv) {
                     if (!pad) {
                         pad = SDL_OpenGamepad(e.gdevice.which);
 #ifdef __SWITCH__
-                        // Gyro cursor: take the sixaxis handles for this pad's Npad id/style. The fork
-                        // drives one pad (the first added); its Npad id is No1 for a docked/wireless pad,
-                        // Handheld in handheld mode. The style comes from hidGetNpadStyleSet (a
-                        // shared-memory read, the same call SDL's driver makes). JoyDual takes two
-                        // handles; the right one (index 1) is the aiming hand, Galaxy-style. On failure
-                        // gyro_available stays false and the stick cursor works exactly as today. The
-                        // sensor starts on first cursor-on, not here.
-                        {
-                            HidNpadIdType gyro_id = HidNpadIdType_No1;
-                            u32 gyro_styles = hidGetNpadStyleSet(HidNpadIdType_No1);
-                            if (gyro_styles == 0) {
-                                gyro_styles = hidGetNpadStyleSet(HidNpadIdType_Handheld);
-                                if (gyro_styles != 0) gyro_id = HidNpadIdType_Handheld;
-                            }
-                            HidNpadStyleTag gyro_style = HidNpadStyleTag_NpadFullKey;
-                            s32 gyro_want = 1;
-                            bool gyro_have_style = false;
-                            if (gyro_styles & HidNpadStyleTag_NpadFullKey) {
-                                gyro_style = HidNpadStyleTag_NpadFullKey; gyro_have_style = true;
-                            } else if (gyro_styles & HidNpadStyleTag_NpadJoyDual) {
-                                gyro_style = HidNpadStyleTag_NpadJoyDual; gyro_want = 2; gyro_have_style = true;
-                            } else if (gyro_styles & HidNpadStyleTag_NpadJoyLeft) {
-                                gyro_style = HidNpadStyleTag_NpadJoyLeft; gyro_have_style = true;
-                            } else if (gyro_styles & HidNpadStyleTag_NpadJoyRight) {
-                                gyro_style = HidNpadStyleTag_NpadJoyRight; gyro_have_style = true;
-                            } else if (gyro_styles & HidNpadStyleTag_NpadHandheld) {
-                                gyro_style = HidNpadStyleTag_NpadHandheld; gyro_have_style = true;
-                            }
-                            HidSixAxisSensorHandle gyro_handles[2]{};
-                            if (gyro_have_style &&
-                                R_SUCCEEDED(hidGetSixAxisSensorHandles(gyro_handles, gyro_want, gyro_id, gyro_style))) {
-                                gyro_handle = gyro_handles[gyro_want == 2 ? 1 : 0];
-                                gyro_available = true;
-                                std::fprintf(stderr, "[gyro] handles ok: id=%d style=0x%x handles=%d\n",
-                                             (int)gyro_id, (unsigned)gyro_style, (int)gyro_want);
-                            } else {
-                                std::fprintf(stderr, "[gyro] no sixaxis handles (styles=0x%x): stick-only\n",
-                                             (unsigned)gyro_styles);
-                            }
-                        }
+                        take_gyro_handles();  // (helper above; the sensor still starts on first cursor-on)
 #endif
                     }
 #ifdef __SWITCH__
@@ -2226,10 +2238,11 @@ int main(int argc, char** argv) {
 #endif
                     if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) {
                         SDL_CloseGamepad(pad), pad = nullptr;
-                        open_first_pad();  // another pad still connected takes over
 #ifdef __SWITCH__
                         // Gyro cursor: stop the sensor and forget the handles, next to the existing
-                        // cursor-off on pad loss.
+                        // cursor-off on pad loss. This runs BEFORE open_first_pad below: it takes fresh
+                        // handles for the replacement pad, so the old ones must be forgotten first (or
+                        // the new handles would be discarded by this reset and the new pad left gyro-less).
                         if (gyro_started) hidStopSixAxisSensor(gyro_handle);
                         gyro_available = gyro_started = false;
                         gyro_handle = {};
@@ -2238,6 +2251,7 @@ int main(int argc, char** argv) {
                         cursor_on = false;
                         cursor_tap_until = 0;
 #endif
+                        open_first_pad();  // another pad still connected takes over (gyro handles too)
                     }
                     break;
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
