@@ -23,6 +23,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 #endif
+#ifdef __SWITCH__
+#include <sys/socket.h>
+#endif
 #ifdef __ANDROID__
 #include <android/log.h>
 #ifndef PH_LOG_TAG
@@ -179,7 +182,13 @@ void start_pipe() {
     std::setvbuf(stderr, nullptr, _IONBF, 0);
 #else
     int fds[2];
+#ifdef __SWITCH__
+    // (newlib on Switch has no pipe(): a connected socket pair is the same shape — two fds, and
+    // read/write/close/dup2 all work on them, so the reader thread below is unchanged)
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) return;
+#else
     if (pipe(fds) != 0) return;
+#endif
 #ifndef __ANDROID__
     console = dup(2);  // (-1 when there is none; on the phone stderr goes nowhere: logcat instead)
 #endif
