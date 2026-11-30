@@ -451,6 +451,18 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     glDisable(GL_SCISSOR_TEST);
 }
 
+// Stub: the top-screen subtitles balloon is not ported to Switch yet.
+// Upstream's gl_present.cpp:412 draws it with the HD-text machinery; the
+// real port is owed with the subtitles port (parked behind the HD-text
+// hardware proof). The kSubtitles row still toggles the setting and the
+// HD-text OR; with subtitles on and the top screen hidden, no balloon is
+// drawn on Switch until then.
+void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui) {
+    (void)where;
+    (void)wide_extra;
+    (void)ui;
+}
+
 void GlPresenter::fill(const Rect& where, uint32_t argb) {
     if (!context_) return;
     glUniform1i(u_mode_, 1);
