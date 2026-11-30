@@ -18,24 +18,15 @@ For anyone who wants to join.
 
 ## What you need: your own dump
 
-Supported dumps (checked by SHA-1):
-
-| Dump | SHA-1 |
-|---|---|
-| USA | `4c8f52dd719918bbcd46e73a8bae8628139c1b85` |
-| USA, D-pad patch | `7e0d26d143992f1eee182b24f1abb9e7f038eacf` |
-| USA, D-pad patch (PT-BR) | `2e61c66d449c64e4d79a4b8694712803f45878c1` |
-| USA, Button controls patch | `8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e` |
-| Europe | `02be55db55cf254bd064d2b3eb368b92a5b4156d` |
-| Europe, D-pad patch | `8e3bbda6056c47f06fecf1a06d9f144a19283d88` |
+Supported dumps, checked by SHA-1, are listed in the upstream table below (in the 'Upstream: what you need' section).
 
 With a clean dump the D-pad doesn't move Link (the patch adds that); turn on **Analog stick** in the menu instead.
-On Switch, the clean USA dump (`azee.nds`, SHA-1 above) is the one used: it goes at
+On Switch, the clean USA dump (`azee.nds`, SHA-1 in the table below) is the one used: it goes at
 `sdmc:/switch/ph-recomp/rom/azee.nds`. See [Installing on Switch](#installing-on-switch).
 
 - For Switch: a modded Switch running Atmosphère (see Installing on Switch below). Only the clean USA dump is
   used on Switch — every Switch build and flight to date was built from it. The D-pad and Button-controls
-  patches are in the table because the recompiler accepts them, but no Switch build has ever been made from a
+  patches are in the table below because the recompiler accepts them, but no Switch build has ever been made from a
   patched dump; a Europe dump (`azep.nds`) is the code fallback only if `azee.nds` is absent, and no Europe
   Switch build has been staged or booted.
 
@@ -481,7 +472,16 @@ the new dump. Your saves stay.
 
 ## What you need
 
-- Your own dump. Supported dumps, checked by SHA-1, are listed in the table at the top of this README.
+- Your own dump. Supported (checked by SHA-1):
+
+  | Dump | SHA-1 |
+  |---|---|
+  | USA | `4c8f52dd719918bbcd46e73a8bae8628139c1b85` |
+  | USA, D-pad patch | `7e0d26d143992f1eee182b24f1abb9e7f038eacf` |
+  | USA, D-pad patch (PT-BR) | `2e61c66d449c64e4d79a4b8694712803f45878c1` |
+  | USA, Button controls patch | `8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e` |
+  | Europe | `02be55db55cf254bd064d2b3eb368b92a5b4156d` |
+  | Europe, D-pad patch | `8e3bbda6056c47f06fecf1a06d9f144a19283d88` |
 
   With a clean dump the D-pad doesn't move Link (the patch adds that); turn on **Analog stick** in the menu instead.
 - Windows 10/11 64-bit or Linux, about 10 GB of disk, and an OpenGL 3.3 GPU for the GPU renderer.
