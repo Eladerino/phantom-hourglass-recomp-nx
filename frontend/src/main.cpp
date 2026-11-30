@@ -486,11 +486,6 @@ struct Shared {
     std::atomic<bool> stick_on{false};       // the analog stick moves Link (ph_stick.hpp)
     std::atomic<bool> pad_play{false};       // the buttons act (ph_actions.hpp): on, and the ROM not patched
     std::atomic<int> stick_x{0}, stick_y{0};  // where it is, -1000..1000 (y down)
-    std::atomic<int> link_x{128}, link_y{96};  // where Link is on the touch screen, DS pixels, as tracked by the
-                                                // analog stick (ph_stick.hpp) — written by the game thread, read
-                                                // by the main thread for the A-tap interact
-    std::atomic<bool> link_valid{false};  // (the stick has tracked Link at least once; before that the x/y above
-                                          // are just the centre default and must not be used)
     std::atomic<int> pointer_stick_x{0}, pointer_stick_y{0};  // the stick for the pointer (always, -1000..1000)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
@@ -629,17 +624,6 @@ public:
         int tx = s_.touch_x.load(), ty = s_.touch_y.load();
         bool blow = live && s_.blow.load();
         bool blow_sample = live && s_.blow_sample.load();
-        {  // (publish Link's tracked position for the main thread's A-tap interact: the Stick only updates it
-           // while the analog stick drives Link, so it freezes at the last position when he stops — which is
-           // where he is. Published every frame, valid or not; link_valid says whether the values are real or
-           // still the centre default.)
-            float lx = 0.0f, ly = 0.0f;
-            if (stick_.link_pos(lx, ly)) {
-                s_.link_x = int(std::lround(lx));
-                s_.link_y = int(std::lround(ly));
-                s_.link_valid = true;
-            }
-        }
         bool quit = false;
         for (const ScriptStep& st : script_) {
             if (st.frame == f) {
@@ -2200,22 +2184,6 @@ int main(int argc, char** argv) {
     float cursor_x = 128.0f, cursor_y = 96.0f;
     uint32_t cursor_tap_until = 0;
     uint32_t cursor_last_ticks = 0;
-    // A-tap interact (an A press is also a stylus tap in front of Link): the latched direction Link last
-    // walked — the stick's direction is the movement direction by construction (touch_for holds the stylus
-    // at Link + stick direction * r and the game walks Link toward it), so it is also the direction he
-    // faces — and the tap itself: its point in DS pixels and the ms timestamp it stays asserted until.
-    // A TIME hold, not a frame count, like the cursor tap: the frontend loop spins at ~400 Hz, so a
-    // 3-frame hold would be ~7 ms and could fall entirely between two on_frame reads (the game reads
-    // touch once per emulated frame, worst observed inter-read gap ~92 ms). 100 ms covers 3 emulated
-    // frames at ~30 fps and stays inside a normal human tap (80-150 ms). The tap point is computed at
-    // the press edge from the latched direction and the Stick's Link position (shared.link_x/y), so it
-    // needs no per-frame work.
-    float atap_dx = 0.0f, atap_dy = 0.0f;
-    bool atap_dir = false;  // (a direction has been latched since boot)
-    int atap_x = 128, atap_y = 96;
-    uint32_t atap_until = 0;
-    constexpr float kAtapDist = 24.0f;  // (tap distance from Link, DS pixels: one tile and a half — past the
-                                        // game's 20-pixel dead zone around Link, still on the adjacent tile)
 #endif
     int rstick_dir = 0;  // (right-stick function direction: 0 none, 1 up, 2 down, 3 left, 4 right)
     bool rstick_was_closed = true;  // (the menu was closed last frame: the screenshot edge below must not fire
@@ -2603,19 +2571,6 @@ int main(int argc, char** argv) {
             if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST)) cursor_tap_until = cursor_now + 100;
         } else {
             cursor_tap_until = 0;
-#ifdef __SWITCH__
-            // A-tap interact: like the cursor tap above, the tap is a TIME hold with a
-            // 100 ms minimum, but it stays asserted while A is held. Link only walks while
-            // the stylus is down, so a fixed 100 ms tap turns him toward the point but never
-            // steps (Phase N step FAIL), and the title screen needs a sustained touch (Phase N
-            // title 50 ms FAIL; a 500 ms held-A works). A quick tap is still a 100 ms tap -
-            // dialogue mashing is unchanged (one advance per press) - and holding A walks Link
-            // to the tap point, where he stops. Only extends an already-asserted tap
-            // (atap_until != 0); the menu-open clear below still cancels it.
-            if (pad && !menu_open && atap_until != 0 &&
-                SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST))
-                atap_until = cursor_now + 100;
-#endif
         }
         shared.cursor_on = cursor_active;
         shared.cursor_x = int(std::lround(cursor_x));
@@ -2623,10 +2578,6 @@ int main(int argc, char** argv) {
 #else
         const bool cursor_active = false;
 #endif
-#ifdef __SWITCH__
-        if (menu_open) atap_until = 0;  // (an A-tap cannot outlive the menu opening)
-#endif
-
         // Buttons held (the keyboard's only while the menu is closed), fast-forward on the ` key.
         const bool* keys = SDL_GetKeyboardState(nullptr);
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons)) |
@@ -2885,23 +2836,11 @@ int main(int argc, char** argv) {
             mx = views.bottom.x + cursor_x / 256.0f * views.bottom.w;
             my = views.bottom.y + cursor_y / 192.0f * views.bottom.h;
         }
-        // A-tap interact: the A press edge (above) asserted a 100 ms stylus tap in front of Link.
-        // Lowest priority: a real finger wins (the !finger_down gate, same as the cursor block) and the
-        // cursor tap above wins (the SDL_GetTicks() >= cursor_tap_until gate — the A edge never sets
-        // atap_until while the cursor is on, but L3 within the 100 ms window could otherwise overwrite
-        // the cursor's tap). The analog stick (game thread) only acts when nothing is touching, so the
-        // tap also beats it while asserted, and the stick resumes after.
-        if (!finger_down && SDL_GetTicks() < atap_until && SDL_GetTicks() >= cursor_tap_until &&
-            views.bottom_shown) {
-            down = true;
-            mx = views.bottom.x + atap_x / 256.0f * views.bottom.w;
-            my = views.bottom.y + atap_y / 192.0f * views.bottom.h;
-        }
 #endif
-        // The gate MUST run after the cursor/A-tap blocks above: they are stylus sources too, and
-        // they set down/mx/my. Upstream's dual-display refactor (8dedb53) put this gate before them,
+        // The gate MUST run after the cursor block above: it is a stylus source too, and
+        // sets down/mx/my. Upstream's dual-display refactor (8dedb53) put this gate before it,
         // so on Switch -- no mouse, no finger -- on_touch was decided false before the tap existed and
-        // the game never saw a cursor tap or an A-tap (rebased-build flight, Part 9). Restores the
+        // the game never saw a cursor tap (rebased-build flight, Part 9). Restores the
         // pre-rebase order, where the touching test ran after all down/mx/my sources.
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
             on_touch = true, touch_rect = views.bottom;
