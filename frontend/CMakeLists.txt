@@ -125,7 +125,8 @@ if(PH_SWITCH)
   if(NOT PH_GLESv2_LIB)
     message(FATAL_ERROR "libGLESv2 not found (switch-mesa is required for the Switch presenter)")
   endif()
-  add_executable(ph-recomp src/main.cpp src/game_module.cpp src/ph_hooks.cpp src/ph_stick.cpp src/ph_temple.cpp src/ph_text.cpp
+  add_executable(ph-recomp src/main.cpp src/game_module.cpp src/ph_hooks.cpp src/ph_pad_hooks.cpp src/button_map.cpp
+               src/ph_actions.cpp src/ph_stick.cpp src/ph_temple.cpp src/ph_text.cpp
                ${PH_HD_FONT_SRC} src/png.cpp src/switch_present.cpp src/menu.cpp src/achievements.cpp src/log_file.cpp src/bug_report.cpp)
   target_include_directories(ph-recomp PRIVATE src ${CMAKE_SOURCE_DIR}/third_party/stb ${PH_GLES3_INCLUDE})
   target_compile_options(ph-recomp PRIVATE -O2)
