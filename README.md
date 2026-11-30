@@ -372,7 +372,7 @@ The Switch build is the `switch` CMake preset (`PH_SWITCH=ON`). The Switch-only 
 - **deko3d renderer:** none exists in this build. A Phase 0 coexistence spike (design + implementation) sits on
   the local branch `spike-phase0` (commit `32e5be8`), not pushed; it is a spike, not a renderer.
 - **Spirit Tracks:** not started.
-- **Upstream rebase:** landed onto upstream `f5be10a` (v0.3.0), Nov 29 2026.
+- **Upstream rebase:** landed onto upstream `382de61` (v0.4.2), Nov 30 2026.
 
 ## Upstream project (PC and Android)
 
