@@ -2171,7 +2171,6 @@ int main(int argc, char** argv) {
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
     float finger_x = 0, finger_y = 0;  // window pixels
     bool zl_down = false, zr_down = false;  // (ZL/ZR edge state for the screen binds below)
-    bool menu_minus_down = false, menu_plus_down = false, menu_combo_latched = false;  // (MINUS+PLUS menu chord)
     bool prev_finger_down = false;  // (tap edge for menu clicks below)
 #ifdef __SWITCH__
     // The gamepad touch cursor: L3 toggles it (the event handler below); the left stick moves it and A taps
@@ -2397,9 +2396,6 @@ int main(int argc, char** argv) {
                                      : "?",
                                  pad_button_bit(settings.buttons, e.gbutton.button));
 #endif
-                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) menu_minus_down = false;
-                    else if (e.gbutton.button == SDL_GAMEPAD_BUTTON_START) menu_plus_down = false;
-                    if (!menu_minus_down && !menu_plus_down) menu_combo_latched = false;
                     break;
 #ifndef __ANDROID__
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
