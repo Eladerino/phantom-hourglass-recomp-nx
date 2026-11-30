@@ -16,9 +16,9 @@ static int failures = 0;
 using namespace ph;
 
 static void test_defaults() {
-    // The default is the Xbox layout (by label: the bottom face button is the DS's A).
-    CHECK(default_button_map() == xbox_button_map());
-    CHECK(pad_layout(default_button_map()) == PadLayout::Xbox);
+    // The default is the Nintendo layout (by position: the right face button is the DS's A).
+    CHECK(default_button_map() == nintendo_button_map());
+    CHECK(pad_layout(default_button_map()) == PadLayout::Nintendo);
     const ButtonMap m = nintendo_button_map();
     // The Nintendo layout, by position: the right face button is the DS's A, the bottom one its B.
     CHECK(pad_bits(m, kPadEast) == ntr::KeyA);

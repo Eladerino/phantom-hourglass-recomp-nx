@@ -22,7 +22,8 @@ enum PadButton {
     kPadStart = 6, kPadLeftStick = 7, kPadRightStick = 8, kPadLeftShoulder = 9, kPadRightShoulder = 10,
     kPadUp = 11, kPadDown = 12, kPadLeft = 13, kPadRight = 14, kPadCount = 15
 };
-// Kept for other uses, never bound: the guide button (the system's), L3 (swaps the screen shown), R3 (blows).
+// Kept for other uses, never bound: the guide button (the system's), L3 (the fork's touch-cursor toggle),
+// R3 (the mic blow; in the menu: save state).
 bool pad_reserved(int pad);
 // A pad button's name in the settings file ("south", "lb", "up"...) and as shown to the player ("Bottom (A on Xbox)").
 const char* pad_id(int pad);
@@ -42,8 +43,8 @@ struct ButtonMap {
 // Z = B, S = X, A = Y, Q = L, W = R, Enter = Start, Right Shift or Backspace = Select.
 ButtonMap default_button_map();
 // By label, as printed on an Xbox-style pad (the DS's A is the bottom face button); the keyboard as the default.
-ButtonMap xbox_button_map();      // = the default
-ButtonMap nintendo_button_map();  // by position, as on a Nintendo pad (the DS's A is the right face button)
+ButtonMap xbox_button_map();
+ButtonMap nintendo_button_map();  // = the default
 enum class PadLayout { Nintendo, Xbox, Custom };
 PadLayout pad_layout(const ButtonMap& m);
 
