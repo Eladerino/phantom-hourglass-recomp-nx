@@ -19,6 +19,9 @@
 //                        [--fullscreen] [--unpaced] [--module M] [--read-only-save] [--renderer software|gpu|compute]
 //                        [--scale 2|4|6|8] [--continue] [--wide] [--wide21] [--textures pixels|smooth|sharp|xbr]
 //                        [--fixes 0-3] [--language auto|en|fr|de|it|es] [--hd-text] [--setup] [--no-launcher]
+//                        [--gx-check] [--gx-dump-at-frame N]
+// --gx-check replays each 3D scene and checks the polygon list comes out the same (turns interpolation off);
+// --gx-dump-at-frame N writes one scene's commands to gx_scene.txt (game data: keep it local).
 // PC release builds (PH_PC_SETUP) open the launcher first (pc_launcher.cpp), unless a test, --continue or --no-launcher.
 #include <SDL3/SDL.h>
 #ifdef __ANDROID__
@@ -1614,6 +1617,8 @@ int main(int argc, char** argv) {
     bool fullscreen_arg = false, unpaced = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false;
     bool fps_probe_arg = false, hd_text_arg = false, frame_time_arg = false, setup_arg = false, no_launcher_arg = false;
     bool interpolate_arg = false, gx_probe_arg = false, arm7_pc_arg = false;
+    bool gx_check_arg = false;
+    uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2;
     for (int i = 1; i < argc; i++) {
@@ -1636,6 +1641,8 @@ int main(int argc, char** argv) {
         else if (a == "--frame-time") frame_time_arg = true;
         else if (a == "--interpolate") interpolate_arg = true;
         else if (a == "--gx-probe") gx_probe_arg = true;
+        else if (a == "--gx-check") gx_check_arg = true;
+        else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--arm7-pc") arm7_pc_arg = true;
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--fixes" && has) fixes_arg = std::atoi(argv[++i]);
@@ -1852,6 +1859,8 @@ int main(int argc, char** argv) {
     args.options.fps_probe = fps_probe_arg;
     args.options.frame_time = frame_time_arg || settings.frame_time;
     args.options.gx_probe = gx_probe_arg || settings.gx_probe;  // (with interpolate: the gx-interp counts in stderr.log)
+    args.options.gx_check = gx_check_arg;
+    args.options.gx_dump_at_frame = gx_dump_arg;
     args.options.trace_files = settings.trace_files;  // (cart file trace: settings.ini only)
     args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
     if (interpolate_arg) settings.interpolate = true;  // (CLI flag wins over settings.ini, like --frame-time)
