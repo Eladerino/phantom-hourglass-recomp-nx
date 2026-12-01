@@ -1180,6 +1180,7 @@ int SDLCALL game_thread(void* p) {
     ph::GlPresenter gl;
     std::string error;
     const bool have_gl = gl.init(a->window, error);
+    std::fprintf(stderr, "[diag] game_thread: gl.init done, have_gl=%d\n", have_gl ? 1 : 0);
     if (have_gl) {
         std::fprintf(stderr, "video: OpenGL %s%s\n", gl.version().c_str(), gl.gpu_ok() ? "" : " (no GPU renderer)");
         ph::log::set_gpu("OpenGL " + gl.version() + (gl.gpu_ok() ? "" : " (no GPU renderer)"));
@@ -1219,8 +1220,10 @@ int SDLCALL game_thread(void* p) {
 #endif
     }
     {
+        std::fprintf(stderr, "[diag] game_thread: Runtime::create...\n");
         std::unique_ptr<ntr::Runtime> rt = ntr::Runtime::create(std::move(a->rom), a->code, *a->host, std::move(a->options));
         a->host->attach(rt.get());
+        std::fprintf(stderr, "[diag] game_thread: Runtime::create done\n");
         a->shared->started = 1;
         a->shared->exit_code = rt->run();
         // (rt is destroyed here, on this thread: the GPU renderer's resources need the context)
@@ -1671,6 +1674,11 @@ int main(int argc, char** argv) {
         std::freopen("sdmc:/switch/ph-recomp/stderr.log", "w", stderr);
     }
 #endif
+    // Diagnostic (boot-crash build): stderr is buffered by default, so a
+    // crash loses the unflushed tail — the first ee5de639 crash log was 6
+    // lines / 1024 B with no fault line. Make stderr unbuffered so every
+    // print lands in the log the moment it is written.
+    std::setvbuf(stderr, NULL, _IONBF, 0);
     // ---- arguments ----
     fs::path rom_path, save_path, data_dir, script_path, module_path = ph::default_module_path();
     uint64_t exit_after = 0;

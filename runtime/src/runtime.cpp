@@ -184,7 +184,9 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     apply_cpu_speed(options.cpu_speed);
     nds->SetupDirectBoot("game.nds");
     nds->Start();
+    log("[diag] Runtime: apply_video %s...\n", renderer_name(options.video.renderer));
     apply_video(options.video);
+    log("[diag] Runtime: apply_video done\n");
     if ((options.gx_probe || options.gx_check || options.gx_dump_at_frame) && !gx_) gx_ = std::make_unique<gx::Streams>(nds->GPU.GPU3D);
     if (gx_) {
         gx_->probe = options.gx_probe;

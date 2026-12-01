@@ -515,6 +515,7 @@ bool DekoRenderer::upload_patterns() {
 }
 
 bool DekoRenderer::Init() {
+    std::fprintf(stderr, "[diag] DekoRenderer::Init entry\n");
     if (ready_) return true;
     if (!make_resources()) {
         cleanup();

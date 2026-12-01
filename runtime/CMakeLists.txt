@@ -28,9 +28,8 @@ if(PH_SWITCH)
   # 2026-11-29 step 634/637), because the fork's Mesa presenter links EGL
   # while MKDD's deko3d-only presenter does not. Link a localized copy
   # instead of uamlib raw: partial-link the archive into one relocatable
-  # object, rename every weak symbol to a uam-private name (COMDAT group
-  # signatures must not collide with libEGL.a's — see localize-uam.cmake),
-  # localize every global symbol except the uam API, re-archive.
+  # object, localize every global symbol except the uam API, strip the
+  # COMDAT group sections (see localize-uam.cmake), re-archive.
   # The ld -r step is load-bearing — a plain objcopy --localize-symbol on
   # the archive breaks uam's cross-object references (undefined at link, or
   # silently bound to EGL's Mesa at runtime); see
@@ -51,11 +50,15 @@ if(PH_SWITCH)
     execute_process(COMMAND ${CMAKE_C_COMPILER} -print-prog-name=nm
       OUTPUT_VARIABLE CMAKE_NM OUTPUT_STRIP_TRAILING_WHITESPACE)
   endif()
+  if(NOT CMAKE_READELF)
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -print-prog-name=readelf
+      OUTPUT_VARIABLE CMAKE_READELF OUTPUT_STRIP_TRAILING_WHITESPACE)
+  endif()
   set(UAM_LOCAL_ARCHIVE ${CMAKE_CURRENT_BINARY_DIR}/third_party/uam/libuamlib-local.a)
   add_custom_command(
     OUTPUT ${UAM_LOCAL_ARCHIVE}
     COMMAND ${CMAKE_COMMAND}
-      -DLD=${CMAKE_LINKER} -DOBJCOPY=${CMAKE_OBJCOPY} -DAR=${CMAKE_AR} -DNM=${CMAKE_NM}
+      -DLD=${CMAKE_LINKER} -DOBJCOPY=${CMAKE_OBJCOPY} -DAR=${CMAKE_AR} -DNM=${CMAKE_NM} -DREADELF=${CMAKE_READELF}
       -DINPUT=$<TARGET_FILE:uamlib> -DOUTPUT=${UAM_LOCAL_ARCHIVE}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/localize-uam.cmake
     DEPENDS uamlib ${CMAKE_CURRENT_SOURCE_DIR}/cmake/localize-uam.cmake
