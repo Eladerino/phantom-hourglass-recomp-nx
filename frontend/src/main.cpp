@@ -640,7 +640,8 @@ public:
             }
         }
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
-        // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
+        // (ph_pad_hooks.cpp); the game itself no longer sees the face buttons as buttons, but the D-pad reaches it
+        // (its binds are the DS's), and Select's screens.
         const bool pad_play = s_.pad_play.load();
         // Where Link cannot move (the game's screens, a conversation): the pointer on the touch screen instead.
         const uint32_t pc = rt_->peek32(0x027E0FB8);  // gPlayerControl; +0x7C: Link moves this frame
@@ -659,7 +660,8 @@ public:
         ph::padhooks::set_stick(live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f,
                                 live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f);
         ph::padhooks::set_buttons(held, pressed);
-        if (pad_play) play_.step(held, pressed);
+        // (D-pad Left is the map only where Link is free and no item is held: elsewhere Left aims the pointer.)
+        if (pad_play) play_.step(held, pressed, link_free && !item);
         else play_.reset();
         if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
         if (int x = 0, y = 0; ph::padhooks::tap(x, y) && !touching) touching = true, tx = x, ty = y;  // (A: a tap)

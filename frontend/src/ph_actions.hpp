@@ -1,12 +1,14 @@
 // Button actions for Phantom Hourglass (the "Button actions" setting): the game is played with the stylus only - the
 // DS's buttons just open screens - so the buttons are given Link's moves natively, on a clean ROM of any region:
 //
-//   D-pad          run (with Y held: walk)              Select + D-pad   the D-pad's own screens (menu, items, map)
+//   Analog stick   run (near, or with Y held: walk)         D-pad   the DS's binds (menus, screens); Left, in the
+//                                                         overworld: the map (the DS's B); Right: items; Up/Down free
 //   A              talk, look, pick up, throw, attack in front; a message: its next page (B too)
 //   A + D-pad      roll that way
 //   B              wide slash;  B + D-pad  long slash;  Y + B (or X)  spin attack
 //   L, R, Start    as the DS's (hold an item, pause / skip);  Select alone, Select + Up: the Collection
 //   Select + Start the program's menu (main.cpp; on the phone GameActivity.java) - never the Collection
+//   Select + D-pad the D-pad's own screens (menu, items, map)
 //
 // Where Link cannot move (the game's screens, a conversation, a choice, the map), the touch screen is played with a
 // pointer instead (Pointer below): the D-pad or the stick moves it, A touches there (held: drags, e.g. drawing on the
@@ -18,9 +20,9 @@
 // (ph_pad_hooks.cpp, frontend/config/<code>/hooks.txt "at" hooks): the movement, the sword's stroke, the spin, the
 // roll, a touch in front of Link, a message's page.
 //
-// Here: what the game itself still sees of the buttons. It must not see the face buttons or the D-pad (they would also
-// open its screens, as on a DS), except the D-pad with Select held; Select alone is passed on when it is let go
-// without the D-pad (a tap), and Select + Up is the Collection too.
+// Here: what the game itself still sees of the buttons. It must not see the face buttons (they would also open its
+// screens, as on a DS); the D-pad reaches it now (its binds are the DS's), except Up with Select held (the
+// Collection's). D-pad Left in the overworld is the map: the game reads it as the DS's B, a tap, like Select's.
 #pragma once
 
 #include <algorithm>
@@ -31,12 +33,14 @@ namespace ph::actions {
 class Layout {
 public:
     // One frame: the buttons the player holds and pressed (DS bits) -> what goes to the game as buttons.
-    void step(uint32_t& held, uint32_t& pressed);
+    // `overworld`: Link is free in the overworld and no item is held, so D-pad Left means the map (the DS's B).
+    void step(uint32_t& held, uint32_t& pressed, bool overworld);
     void reset();  // the buttons went elsewhere meanwhile (the program's menu)
 
 private:
     bool select_down_ = false, select_used_ = false;  // Select held, and the D-pad pressed meanwhile
     int select_tap_ = 0;                               // frames left of a Select let go alone
+    int map_tap_ = 0;                                  // frames left of a D-pad Left (the map) in the overworld
 };
 
 // The pointer on the touch screen, where Link cannot move (see above).

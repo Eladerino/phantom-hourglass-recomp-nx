@@ -66,21 +66,6 @@ bool take(Site site, uint32_t buttons) {
     return false;
 }
 
-// The D-pad's way as the game's angle (0 down, 0x4000 right, 0x8000 up, 0xC000 left); -1: none.
-int dpad_angle(uint32_t held) {
-    switch (held & kDpad) {
-        case ntr::KeyUp: return 0x8000;
-        case ntr::KeyDown: return 0x0000;
-        case ntr::KeyLeft: return 0xC000;
-        case ntr::KeyRight: return 0x4000;
-        case ntr::KeyUp | ntr::KeyRight: return 0x6000;
-        case ntr::KeyDown | ntr::KeyRight: return 0x2000;
-        case ntr::KeyUp | ntr::KeyLeft: return 0xA000;
-        case ntr::KeyDown | ntr::KeyLeft: return 0xE000;
-        default: return -1;
-    }
-}
-
 // A call into the game from a hook, as a bl from `site` would make it (r0-r3, r12 and lr as the call leaves them).
 void bl(NtrCpu* c, uint32_t site, uint32_t target) {
     R(14) = site + 4;
@@ -201,18 +186,17 @@ void set_buttons(uint32_t held, uint32_t pressed) {
 
 using namespace ph::padhooks;
 
-// The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
-// the screen shows it (the camera's angle added). Select held: the D-pad is the screens'.
+// The movement: after InitTouchMovement, the stick holds the stylus far that way (a run), or near (a walk), as the
+// screen shows it (the camera's angle added). The D-pad never moves Link: its binds are the DS's (Layout passes them
+// to the game; with Select held, they are the game's screens).
 extern "C" int ph_pad_move(NtrCpu* c) {
     if (!g_active) return 0;
     bl(c, A->move_site, A->init_touch_movement);
-    // The stick's exact way (0 down the screen, 0x4000 right), else the D-pad's.
-    const bool stick = g_stick_x != 0 || g_stick_y != 0;
-    const int angle = stick ? int(std::lround(std::atan2(g_stick_x, g_stick_y) * (65536.0 / 6.283185307179586))) & 0xFFFF
-                            : dpad_angle(g_held);
-    if (angle < 0 || (g_held & ntr::KeySelect)) return 1;
+    // The stick's exact way (0 down the screen, 0x4000 right); no stick, no movement.
+    if (g_stick_x == 0 && g_stick_y == 0) return 1;
+    const int angle = int(std::lround(std::atan2(g_stick_x, g_stick_y) * (65536.0 / 6.283185307179586))) & 0xFFFF;
     const uint32_t pc = R(4);
-    const bool walk = (g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk);
+    const bool walk = (g_held & ntr::KeyY) || (std::hypot(g_stick_x, g_stick_y) < kStickWalk);
     ntr_wr32(c, pc + kTouchDist, walk ? kWalk : kRun);
     ntr_wr16(c, pc + kTouchAngle, uint32_t(angle + camera_angle(c)) & 0xFFFF);
     ntr_wr16(c, pc + kTouchDuration, 0);

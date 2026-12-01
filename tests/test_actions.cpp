@@ -20,19 +20,20 @@ namespace {
 struct Frame {
     uint32_t held, pressed;
 };
-Frame step(Layout& l, uint32_t held, uint32_t pressed) {
-    l.step(held, pressed);
+Frame step(Layout& l, uint32_t held, uint32_t pressed, bool overworld = false) {
+    l.step(held, pressed, overworld);
     return {held, pressed};
 }
 constexpr uint32_t kDpad = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
 constexpr uint32_t kFace = ntr::KeyA | ntr::KeyB | ntr::KeyX | ntr::KeyY;
 }  // namespace
 
-// The face buttons and the D-pad never reach the game (they are Link's moves); L, R and Start do.
+// The face buttons never reach the game (they are Link's moves); the D-pad does (its binds are the DS's); L, R
+// and Start do.
 static void test_strip() {
     Layout l;
     Frame f = step(l, kFace | kDpad, kFace | kDpad);
-    CHECK(f.held == 0 && f.pressed == 0);
+    CHECK(f.held == kDpad && f.pressed == kDpad);
     f = step(l, ntr::KeyL | ntr::KeyR | ntr::KeyStart | ntr::KeyA, ntr::KeyStart);
     CHECK(f.held == (ntr::KeyL | ntr::KeyR | ntr::KeyStart) && f.pressed == ntr::KeyStart);
 }
@@ -79,6 +80,34 @@ static void test_select_up() {
     for (int i = 0; i < 8; i++) step(l, 0, 0);
     f = step(l, 0, 0);
     CHECK(f.held == 0 && f.pressed == 0);
+}
+
+// D-pad Left in the overworld: the map (the DS's B), a tap the game reads; elsewhere it is just Left. D-pad Right
+// reaches the game untouched, in and out of the overworld (items, unverified in-game yet): nothing triggers on it.
+static void test_map() {
+    Layout l;
+    Frame f = step(l, ntr::KeyLeft, ntr::KeyLeft, true);
+    CHECK((f.held & ntr::KeyB) && (f.pressed & ntr::KeyB) && (f.held & ntr::KeyLeft));
+    int frames = 1;
+    while ((f = step(l, ntr::KeyLeft, 0, true)).held & ntr::KeyB) {
+        CHECK(!(f.pressed & ntr::KeyB));
+        frames++;
+    }
+    CHECK(frames >= 2 && frames <= 8);
+    // Not in the overworld: Left only, no B.
+    Layout m;
+    f = step(m, ntr::KeyLeft, ntr::KeyLeft, false);
+    CHECK(!(f.held & ntr::KeyB) && (f.held & ntr::KeyLeft) && (f.pressed & ntr::KeyLeft));
+    // With Select held: the game's screens, not the map.
+    Layout n;
+    f = step(n, ntr::KeySelect | ntr::KeyLeft, ntr::KeyLeft, true);
+    CHECK(!(f.held & ntr::KeyB) && (f.held & ntr::KeyLeft));
+    // Right: untouched, overworld or not, and never the map.
+    Layout r;
+    f = step(r, ntr::KeyRight, ntr::KeyRight, true);
+    CHECK(f.held == ntr::KeyRight && f.pressed == ntr::KeyRight);
+    f = step(r, ntr::KeyRight, ntr::KeyRight, false);
+    CHECK(f.held == ntr::KeyRight && f.pressed == ntr::KeyRight);
 }
 
 // A Select pressed and let go before the next frame (a quick tap on the phone's screen): a tap all the same.
@@ -145,6 +174,7 @@ int main() {
     test_select_dpad();
     test_select_tap();
     test_select_up();
+    test_map();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

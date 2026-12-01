@@ -12,7 +12,7 @@ constexpr uint32_t kFace = ntr::KeyA | ntr::KeyB | ntr::KeyX | ntr::KeyY;
 constexpr int kTap = 4;  // frames Select is held for the game when it is a tap
 }  // namespace
 
-void Layout::step(uint32_t& held, uint32_t& pressed) {
+void Layout::step(uint32_t& held, uint32_t& pressed, bool overworld) {
     const bool select = held & ntr::KeySelect;
     // (a Select pressed and already let go by this frame - a quick tap on the phone's screen - is a tap too)
     if ((select || (pressed & ntr::KeySelect)) && !select_down_) select_down_ = true, select_used_ = false;
@@ -26,20 +26,32 @@ void Layout::step(uint32_t& held, uint32_t& pressed) {
         select_down_ = false;
         if (!select_used_) collection = true;  // Select alone, let go
     }
-    const uint32_t keep_dpad = select ? (held & (kDpad & ~ntr::KeyUp)) : 0;  // (Up is the Collection's)
-    const uint32_t keep_dpad_pressed = select ? (pressed & (kDpad & ~ntr::KeyUp)) : 0;
-    const uint32_t gone = kDpad | kFace | ntr::KeySelect | (select ? ntr::KeyStart : 0u);
-    held = (held & ~gone) | keep_dpad;
-    pressed = (pressed & ~gone) | keep_dpad_pressed;
+    // The face buttons never reach the game (they are Link's moves); the D-pad does now (its binds are the DS's),
+    // except Up with Select held, which is the Collection's, not the game's.
+    const uint32_t gone = kFace | ntr::KeySelect | (select ? ntr::KeyStart : 0u);
+    held &= ~gone;
+    pressed &= ~gone;
+    if (select) {
+        held &= ~ntr::KeyUp;
+        pressed &= ~ntr::KeyUp;
+    }
     if (collection) select_tap_ = kTap;
     if (select_tap_ > 0) {
         held |= ntr::KeySelect;
         if (select_tap_ == kTap) pressed |= ntr::KeySelect;
         select_tap_--;
     }
+    // D-pad Left in the overworld: the map (the DS's B), a tap the game reads, like Select's. Not with Select held
+    // (then Left is the game's screens), and not while an item is held (then Left aims the pointer).
+    if (overworld && !select && (pressed & ntr::KeyLeft)) map_tap_ = kTap;
+    if (map_tap_ > 0) {
+        held |= ntr::KeyB;
+        if (map_tap_ == kTap) pressed |= ntr::KeyB;
+        map_tap_--;
+    }
 }
 
-void Layout::reset() { select_down_ = false, select_used_ = false, select_tap_ = 0; }
+void Layout::reset() { select_down_ = false, select_used_ = false, select_tap_ = 0, map_tap_ = 0; }
 
 Pointer::Touch Pointer::step(bool active, uint32_t held, uint32_t pressed, float stick_x, float stick_y, bool item) {
     Touch t;
