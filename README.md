@@ -20,7 +20,7 @@ For anyone who wants to join.
 
 Supported dumps, checked by SHA-1, are listed in the upstream table below (in the 'Upstream: what you need' section).
 
-With a clean dump the D-pad doesn't move Link (the patch adds that); turn on **Analog stick** in the menu instead.
+With a clean dump the D-pad doesn't move Link in the upstream build (the patch adds that); turn on **Analog stick** in the menu instead. On Switch the controls are different: the stick moves Link and the D-pad is the game's own binds (see [Playing on Switch](#playing-on-switch)).
 On Switch, the clean USA dump (`azee.nds`, SHA-1 in the table below) is the one used: it goes at
 `sdmc:/switch/ph-recomp/rom/azee.nds`. See [Installing on Switch](#installing-on-switch).
 
@@ -37,8 +37,8 @@ This fork adds a Nintendo Switch target to the upstream project,
 a homebrew `.nro` for a console running Atmosphère, launched from a Sphaira forwarder tile (not title
 takeover, not the homebrew menu). The fork lives at
 [Eladerino/phantom-hourglass-recomp-nx](https://github.com/Eladerino/phantom-hourglass-recomp-nx),
-branch `switch-skeleton`. Everything below the Switch section describes the upstream project and its PC/Android
-builds; there is no Switch download.
+branch `switch-skeleton`. The Switch section below describes the current state as of 2026-11-30. Everything
+below the Switch section describes the upstream project and its PC/Android builds; there is no Switch download.
 
 ### Status on Switch
 
@@ -46,8 +46,9 @@ It boots and plays on real hardware. The renderer is software only, at 1x: the O
 not built for Switch, and the menu rows for them stay on Software / 1x / Pixels / 4:3. Frames are presented by a
 real Mesa GLES presenter (OpenGL ES 3.2, Mesa 20.1.0-rc3 NV120). It runs at stock clocks (1020/384/1331 MHz):
 the forwarder title (`054918A52C8D1000`) is not in the sys-clk boosted list. It has not been played from start to
-finish, so later areas should be expected to have bugs. Stick direction (cursor and movement) is disputed —
-see Known issues below.
+finish, so later areas should be expected to have bugs. The gamepad is the controller: Button actions are on by
+default (A talks, B is the sword, the stick moves Link) and the D-pad is the game's own binds. Stick direction
+(cursor and movement) is partly disputed — see Known issues below.
 
 Playable, early, and not yet played from start to finish. The furthest any test session has got is the opening
 through Mercay Island; later areas are little tested — expect bugs. What follows is what the Switch port does
@@ -60,8 +61,9 @@ PC/Android version.
 | Opening through Mercay Island | works — first live gameplay on hardware in Phase K (Mercay Island, Link walking); Phases M and N played the opening (Niko, Tetra, Ghost Ship, Bellum) through to free gameplay on Mercay beach |
 | Saving and loading | works, with a caveat — Phase K verified the save fix: zero "save: cannot write" lines in a 4,808-line log, `azee.sav` rewritten and the leftover `azee.sav.tmp` gone. The save loads at boot (524,288 B). Caveat: the save on the card is still the Phase L opening state — the Mercay progress from Phases M and N was never saved, because those sessions were closed from HOME instead of with the game's Save and Quit |
 | Screenshots | works — right-stick down writes a 256×384 PNG to `data/screenshots/` as `shot-<n>.png` (Phase K: 4 files; Phase L: 1) |
-| ZL/ZR layout swap, menu, save states | works — ZL/ZR toggles verified in Phase K (13 ZL + 22 ZR notes, all legal single toggles); the menu opens with MINUS+PLUS; States saves and loads (Phase L: slot 12 saved with thumbnail, loaded back to the title) |
-| Touch cursor (L3) | works, direction **disputed** — see Known issues |
+| ZL/ZR layout swap, menu, save states | works — ZL/ZR toggles verified in Phase K (13 ZL + 22 ZR notes, all legal single toggles); the menu opens with Select+Start (the chord; MINUS+PLUS retired); States saves and loads (Phase L: slot 12 saved with thumbnail, loaded back to the title) |
+| Touch cursor (L3) | works — the virtual-pad polarity is capture-proven (up is up); the real-pad inversion report is still open — see Known issues |
+| Gamepad (Button actions, D-pad) | the chord fix flew and passed 2026-11-30 (Button actions live, the chord opens/closes the menu, no Collection leak) — A talks, B is the sword, the stick moves Link. The redesign (the D-pad is the game's own binds: Left opens the map, Right the Collection, Down the map, Up nothing alone) is implemented and committed but not yet flown |
 | Interpolation: 3D scenes blended to 60 fps | works — Phase N: `gx-interp` logged 1,816 lines (one per 60-frame window); interpolation active in 1,334/1,816 windows (73%), and in 1,334/1,393 (96%) of the 3D windows (opening cutscenes + Mercay gameplay). It smooths motion; it does not fix speed |
 | Later areas (Temple of the Ocean King onwards) | little tested — expect bugs |
 | Spirit Tracks | not started |
@@ -84,26 +86,25 @@ not the software 3D rasterizer (`gpu3d` ~2 ms/f). 60 fps is not reached and not 
 numbers: Phase N ran slower than Phase M (emu 27.44 ms/f, fps 31.70 over 1,286 windows), but the content mix
 differs — Phase N is mostly 3D Mercay gameplay, Phase M's session was mostly title/dialogue — so do not read
 that as a regression; and the frame-time probe itself inflates `emu` by an estimated ~0.8–1.9 ms/f of timer
-overhead (Phase L: ~578k timed segments per 60-frame window), so quote the counts with the numbers.
+overhead (Phase L: ~578k timed segments per 60-frame window), so quote the counts with the numbers. A later
+probe (Nov 29) closed the probe residual at ~0.57 ms/f, so that overhead is now bounded rather than estimated —
+the `sys` dominance stands either way.
 
 #### Known issues
 
-- **Cursor Y direction — DISPUTED, not fixed.** Phase N's flight said PASS (all four directions correct on the
-  title screen, viewed captures + crosshair finder). A live hands-on session on 2026-11-27 17:53 NST in the
-  Phase O build reported stick-up moves the cursor DOWN, title and in-game. The Phase O flight's own pre-hold
-  measurements agreed with Phase N — and the live report contradicts them. A revert of the Y flips
-  (`70152e6`, pushed in Phase P) is **unproven, pending a flight**; do not call this fixed until a flight
-  settles it with viewed captures.
+- **Cursor Y direction — partly settled.** The virtual-pad polarity is now capture-proven: up is up, down is
+  down (~153 DS px/s at full tilt, guards flight 2026-11-30). The live hands-on report from 2026-11-27 that
+  stick-up moves the cursor DOWN on the real pad, title and in-game, is still open — the two disagree, and the
+  difference is the real pad versus the injected virtual pad. Do not call this fixed until a flight settles the
+  real-pad direction with viewed captures.
 - **Stick movement Y — DISPUTED, same story.** Phase N: stick-up walks Link SOUTH (proven twice: pond to
-  beach/sea, facing south). Phase M: stick-up walked Link NORTH (camera panned up). The flight evidence
-  contradicts itself, and the live report says the inversion is not cursor-only. The same unproven
-  revert (`70152e6`) is supposed to fix it; pending a flight.
-- **A-tap step — quick tap turns Link but does not walk him** (Phase N: 0 px on open ground, 5× facing east,
-  landmarks byte-identical). The fix in `d6af4a9` (A-tap held at level, so a held A should walk Link to the
-  tap point) is **not flight-proven** — the Phase O flight was halted before its gameplay checks ran. What
-  does work: A-tap opens NPC conversations and advances dialogue one line per tap (8 taps through Oshus's
-  lines, Phase N). Pad A alone does *not* advance PH dialogue (Phase M, twice) — the game advances dialogue
-  on stylus tap only; that is game behaviour, not a port bug.
+  beach/sea, facing south). Phase M: stick-up walked Link NORTH (camera panned up). Virtual-pad evidence from
+  the guards flight (2026-11-30) says a down deflection walks Link south, which agrees with Phase M — Phase N's
+  south finding is the outlier. Still an open dispute, not fixed.
+- **A is the interact hook now.** Pressing A taps in front of Link, talks to NPCs and advances dialogue — the
+  chord-fix flight (2026-11-30) logged A taken at the touch check 13 times onto actors. The old A-tap mechanism
+  (a stylus tap 24 px in front of Link, latched on the first stick movement) is superseded by the hook. The
+  game's own rule still stands underneath: dialogue advances on a stylus tap, not on a raw KeyA press.
 - **Title touch — needs a sustained touch, probably.** Phase N: 50 ms taps failed twice, a 500 ms held-A
   advanced to file select. Phase O saw a 50 ms tap advance on its second attempt — but that segment is
   unreliable (hands-on overlap), so treat "hold the touch" as the safe way, not a proven rule.
@@ -118,37 +119,41 @@ overhead (Phase L: ~578k timed segments per 60-frame window), so quote the count
   Phase M (matching the `resume.state` written by Phase L's Quit), but nobody has selected it; Phase N
   found the row visible but not selectable from the Settings tab, and the States tab was not tried.
 - **Flickering shadows — UNDER INVESTIGATION.** Reported live 2026-11-27: flickering shadows "anywhere in the
-  overworld", in sustained play. Leading hypothesis is a pre-existing interpolate artifact (blended shadow
-  polygons alternating with real frames), because flights never do sustained overworld walking — but that is
-  **not proven**. The Phase O build changed nothing rendering-side except one write with no known reader, so
-  do not attribute it to Phase O without evidence. The distinguishing test (same walk with
-  `interpolate=0`) has not been run yet.
+  overworld", in sustained play. The interpolate-guards flight (2026-11-30) narrowed it for Mercay walking: the
+  guarded paths essentially did not occur during overworld walking (0 held, 1 cut in ~9,000 frames), so the
+  interpolate hypothesis is weakened, not refuted. A 575-frame burst capture the same night caught no artifact
+  frame. The best source-level explanation is now the upstream matcher rewrite (Vizpok `1917620`, draw-order
+  pairing losing shadow identity on camera reloads) — watch-only, unproven. The distinguishing test (same walk
+  with `interpolate=0`) has not been run yet.
 - **Intro cutscene does not skip on A.** The storybook panels are timer-driven (~30–150 s each); a held A
   during the intro did not skip (Phase N). This is the game's own pacing, not a stuck input.
 - **Menu quirks (Phase L, minor).** The Settings list does not scroll — the Quit row (row 14, last) sits
   below the visible area and the cursor bar disappears off the bottom. The Continue row overlaps the
   "Software renderer only (Switch)" footer at 720p. Long D-pad batches lose presses on this menu (use
-  short batches with a capture between). The MINUS+PLUS chord's PLUS sometimes leaks through to the game
-  (intermittent — it advanced past the title in some boots, not others).
+  short batches with a capture between).
 - **ZL/ZR held across the menu closing fires one spurious layout toggle** (desk-found from the Phase K log
   and source, minor). Fixed in code (`61f3490`: the menu-close re-arm now polls the live axis state instead
   of clearing it); not flight-proven.
+- **Gamepad redesign — flight owed.** The redesign (analog moves Link, the D-pad is the game's own binds, Left
+  opens the map, Right the Collection, Down the map, B stays the sword) and its review fixes (Left held back
+  during the map tap, long slash on B+Up only, roll on A+stick, D-pad gated on the overworld) are implemented
+  and committed (`5fd8897` + `47f432b`) but not yet flown. Until that flight, the D-pad binds above are
+  unproven on hardware.
 
 #### JIT (ARM7): the gate passed, the speedup does not exist yet
 
 The sys-split probe (Phase N) says an ARM7 JIT is worth building: overhead-corrected ARM7 medians are
 12.16 ms/f on the title (42.7% of `sys`) and 11.71 ms/f in game (41.0% of `sys`), against a gate of
-≥ 5 ms/f AND ≥ 25% of `sys` — passed by more than 2× on both legs. But there is **no JIT build and no
-measured speedup anywhere**: the first LOQ compile probe FAILED (stopped at [85/138], three patched
-translation units), the fix is committed as `1488e08` and pushed (Phase P, remote `switch-skeleton` at
-`70152e6`), and it is still unproven — no successful JIT compile, no JIT NRO booted. The JIT is OFF by
-default. Quote no speedup factor and no fps claim for it.
+≥ 5 ms/f AND ≥ 25% of `sys` — passed by more than 2× on both legs. A JIT NRO has since been built
+(`d3cd1fd4`), but it has not been staged or flown, and its survival after a workspace cleanup is unverified.
+The JIT is OFF by default. Quote no speedup factor and no fps claim for it.
 
 #### GPU renderer: none exists on Switch
 
 There is no deko3d/GPU renderer in the Switch build — the only renderer is Software at 1x. A Phase 0
-deko3d spike (design + implementation) has landed and been reviewed READY, but it lives on a local branch
-(`spike-phase0`, commit `32e5be8`), is not pushed, has never been built on the LOQ and has never booted. Do not present any
+deko3d coexistence spike (branch `spike-phase0`, commit `85bb777b`) flew on hardware 2026-11-30 and passed
+all four proofs (shaders compile, readback 0.51 ms/f, zero software-renderer fallback, deko3d offscreen and
+the Mesa GLES presenter in one process) — it proves the plumbing, not a renderer. Do not present any
 GPU renderer as existing.
 
 ### Installing on Switch
@@ -178,10 +183,10 @@ sdmc:/switch/ph-recomp/
 
 Re-staging the NRO never touches `data/saves/`: your save is left alone.
 
-Last verified staged build (Phase O, 2026-11-27): NRO 42,043,461 bytes, sha256
-`e801108acfb2d37b53c960e10d3039348fedd9867218580ad7c47e50dfcb5583`, built from `9a65dd9`.
-HEAD has since moved to `70152e6` (pushed 2026-11-27); at the time of writing that build had not been
-staged yet — see the phase logs for the latest staged build.
+Last verified staged build (gamepad chord fix, 2026-11-30): NRO 42,149,957 bytes, sha256
+`d2d59086ad807bcd88595a8f464c2033304f716577e2fd44afeacf04fc60aa68`, built from `4881a34`, flight-passed
+the same night (Button actions, chord, Collection). The resident build is untouched (NRO 42,043,461 bytes,
+sha256 `d62e4f09…`). The redesign (`5fd8897` + `47f432b`) has not been staged or flown yet.
 
 ### Building the Switch version
 
@@ -211,6 +216,13 @@ The build that actually works is a two-stage cross-compile, driven from the LOQ 
    by `elf2nro` + `nacptool` from `$DEVKITPRO/tools/bin`. Stage both files to
    `sdmc:/switch/ph-recomp/` and your dump to `sdmc:/switch/ph-recomp/rom/azee.nds`.
 
+> **Re-run the host generation step after any hook change.** The Switch build statically links the
+generated module (`recomp_generated/`: `func_table.c` + 64 shards) — it does not run the recompiler.
+After a change to the hook sites (`frontend/config/azee/hooks.txt`, `functions.txt`, `regions.txt`),
+re-run step 1 before the Switch build, or the Switch build will silently keep the old generated code.
+(This bit the project on 2026-11-30: a six-day-old generated module shipped with none of the new pad
+hooks.) Hook-body-only changes need no re-generation (frontend-only rebuild).
+
 ### Playing on Switch
 
 The gamepad is the controller; the touchscreen (handheld) or the gamepad cursor (docked) is the stylus.
@@ -221,25 +233,24 @@ layout is Bottom (touch screen only); ZL swaps the shown screen and ZR toggles B
 
 | Switch | DS |
 |---|---|
-| A | A. Also taps the stylus 24 px (one tile and a half) in front of Link, so in Analog mode it talks to people and advances dialogue — see A-tap below |
-| B | B |
-| X | X |
-| Y | Y |
-| L | L — except in the Temple of the Ocean King lobby, where it steps the floor picker (see below) |
-| R | R |
+| A | Talk / interact: taps in front of Link, talks to NPCs, advances dialogue |
+| B | Sword: slash (wide, or long with D-pad Up / stick up) |
+| X | Spin (also Y+B) |
+| Y | Walk (hold with the stick for a slow walk) |
+| L | L — hold an item out (pointer on: center the pointer on Link); except in the Temple of the Ocean King lobby, where it steps the floor picker (see below) |
+| R | R — hold an item out (pointer on: center the pointer on Link) |
 | PLUS | Start |
-| MINUS | Select |
-| D-pad | D-pad |
-| Left stick, D-pad mode | D-pad, 8-way, dead zone 0.35 |
-| Left stick, Analog mode (default) | Moves Link: a virtual stylus held 22–80 px from him (22 px, just past the game's 20 px dead zone, is a slow walk; 80 px is a run), dead zone 0.22 |
+| MINUS | Select (tap opens the Collection) |
+| D-pad | The game's own binds: Left opens the map, Right opens the Collection (Items), Down opens the map, Up does nothing alone. With Select held, the D-pad switches screens |
+| Left stick, D-pad mode (setting off) | D-pad, 8-way, dead zone 0.35 |
+| Left stick, Analog mode (default) | Moves Link: a virtual stylus held 22–80 px from him (22 px, just past the game's 20 px dead zone, is a slow walk; 80 px is a run), dead zone 0.22. With the pointer on, it moves the pointer instead |
+| L3 (menu closed) | Toggle the touch cursor on/off |
+| R3 | Recenter the cursor (cursor on) / mic blow (cursor off, menu closed) |
 
 A on its own (KeyA) does not advance dialogue — the game advances dialogue on a stylus tap only. What makes A work
-for dialogue is the A-tap: pressing A also puts a stylus tap 24 px in front of Link, held for 100 ms at minimum
-(and held as long as A is held, so holding A walks Link to the tap point and he stops there). It only fires in
-Analog mode, and only after you have moved with the stick at least once since boot — that movement latches both the
-direction Link faces and his position, and the tap is computed from them. A quick tap stays a 100 ms tap: one
-dialogue advance per press. In D-pad mode there is no direction to latch, so A never taps and dialogue needs the
-cursor or a finger.
+is the interact hook: pressing A taps in front of Link (24 px, one tile and a half), onto the nearest actor, so it
+talks to people and advances dialogue one line per tap. A+stick direction rolls instead of talking, and A+D-pad
+rolls too (the D-pad direction also reaches the game, so that screen opens as well).
 
 #### Touch and the gamepad cursor
 
@@ -256,12 +267,10 @@ right-stick functions, R3 mic and the analog stick are gated off, and ZL/ZR stay
 the cursor (its position is kept) and it resumes where it was when the menu closes. With the Top-only screen
 layout the bottom screen is not shown, so the cursor cannot tap.
 
-> **Stick directions — open dispute, not proven.** The code at this HEAD reads stick-up as up for the cursor, the
-> left stick, and the D-pad: HEAD 70152e6 reverted three Y flips (cursor, shared stick read, D-pad mode) that had
-> been added on the premise that the Switch driver reports stick-up as positive Y. A live hands-on report on
-> 2026-11-27 said stick-up moved the cursor down, on the title screen and in game, while an earlier instrumented
-> flight had called the cursor direction a pass. The revert has not had a flight prove it yet, so the directions
-> above are what the code intends — if up feels backwards, that is this known dispute, not your controller.
+> **Stick directions — partly settled.** The virtual-pad polarity is capture-proven (up is up, down is down).
+> A live hands-on report on 2026-11-27 said stick-up moved the cursor down on the real pad, title and in-game;
+> that report is still open. If up feels backwards on the real pad, that is this known dispute, not the
+> controller.
 
 #### Right stick and triggers (menu closed, cursor off)
 
@@ -271,7 +280,7 @@ layout the bottom screen is not shown, so the cursor cannot tap.
 | Right stick down, edge | Screenshot, to `data/screenshots/` |
 | Right stick left, held | Close the DS lid (both screens black; release reopens) |
 | Right stick right, held | Blow sample (the bundled mic sample) |
-| R3, held | Mic blow (generated noise). Menu-gated and cursor-gated: it does not blow with the menu open or the cursor on |
+| R3 | Recenter the cursor (cursor on). Held: mic blow (generated noise) — menu-gated and cursor-gated, so it does not blow with the menu open or the cursor on |
 | ZL, past halfway (>16383) | Swap the shown screen: Touch ↔ Top (from Both it goes to Touch) |
 | ZR, past halfway (>16383) | Toggle Both screens stacked ↔ the single Touch screen |
 
@@ -279,10 +288,11 @@ The right stick reads its dominant axis only, past 0.6 deflection, so a diagonal
 bump picks none. ZL/ZR are trigger axes, not buttons: they fire on the edge past halfway, and a trigger held
 through the menu opening does not fire when the menu closes.
 
-#### Overlay menu — MINUS+PLUS together
+#### Overlay menu — Select+Start together
 
-Press MINUS and PLUS together, in either order; the menu opens on the second press. The first button's press still
-reaches the game as Start/Select until the second press lands.
+Press Select and Start together, in either order; the menu opens on the chord. A half-chord waits 150 ms for the
+other half — while it waits, neither button reaches the game, so the chord never pauses the game or opens the
+Collection by accident; a lone press is delivered once the wait expires.
 
 | Input | Menu |
 |---|---|
@@ -360,19 +370,25 @@ The Switch build is the `switch` CMake preset (`PH_SWITCH=ON`). The Switch-only 
   each frame as a 2-layer array texture and drawn as quads, through SDL3-nx's EGL context
 - `menu.cpp` / `menu.hpp` — the overlay menu (Settings / States / Trophies pages)
 - `ph_stick.cpp` / `ph_stick.hpp` — the analog-stick virtual stylus, which moves Link from his tracked position
+- `ph_actions.cpp` / `ph_actions.hpp` — the gamepad Layout: button stripping, the Select+Start chord holdback, the D-pad binds (map synthesis on Left, Collection on Select)
+- `ph_pad_hooks.cpp` / `ph_pad_hooks.hpp` — the six pad hooks (move, slash, spin, roll, interact, dialog) that drive Link from the gamepad
 - `ph_temple.cpp` — the Temple of the Ocean King floor picker (L only)
 - `game_module.cpp`, `ph_hooks.cpp`, `ph_text.cpp`, `achievements.cpp` — the game module, runtime hooks,
   HD text, and Trophies; shared with PC/Android
 
 ### What is not here yet
 
-- **ARM7 JIT:** gated, default off. The compile probe failed; the fix is committed (`1488e08`) and pushed
-  (Phase P, remote `switch-skeleton` at `70152e6`) but still unproven — no successful JIT compile, no JIT NRO
-  booted. No measured JIT speedup exists — no factor is quoted.
-- **deko3d renderer:** none exists in this build. A Phase 0 coexistence spike (design + implementation) sits on
-  the local branch `spike-phase0` (commit `32e5be8`), not pushed; it is a spike, not a renderer.
+- **ARM7 JIT:** gated, default off. A JIT NRO has been built (`d3cd1fd4`) but not staged or flown, and its
+  survival after a workspace cleanup is unverified. No measured JIT speedup exists — no factor is quoted.
+- **deko3d renderer:** none exists in this build. A Phase 0 coexistence spike (branch `spike-phase0`,
+  commit `85bb777b`) flew on hardware 2026-11-30 and passed all four proofs — it proves the plumbing, not a
+  renderer. The resolution and graphics options come back with the real renderer.
+- **Updater:** decided, not implemented. The updater will ship the NRO (the SPM precedent); the design is
+  recorded, the pipeline has to prove itself first.
 - **Spirit Tracks:** not started.
-- **Upstream rebase:** landed onto upstream `382de61` (v0.4.2), Nov 30 2026.
+- **Upstream rebase:** landed onto upstream `382de61` (v0.4.2), Nov 30 2026. Upstream main has since moved to
+  `f0799bd` (decomp work) and the upstream gamepad-play branch was deleted, unmerged — the fork's base is
+  still `382de61`.
 
 ## Upstream project (PC and Android)
 
