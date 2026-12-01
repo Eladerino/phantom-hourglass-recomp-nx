@@ -14,7 +14,7 @@ constexpr int kTap = 4;  // frames Select is held for the game when it is a tap
 
 void Layout::step(uint32_t& held, uint32_t& pressed, bool overworld, bool stick_moved) {
     const bool select = held & ntr::KeySelect;
-    // (a face button held now: a D-pad Left press is a slash or a roll, not the map - read before the face
+    // (a face button held now: a D-pad Up press is a slash or a roll, not the map - read before the face
     // buttons are stripped below)
     const bool face_held = held & kFace;
     // (a Select pressed and already let go by this frame - a quick tap on the phone's screen - is a tap too)
@@ -46,17 +46,18 @@ void Layout::step(uint32_t& held, uint32_t& pressed, bool overworld, bool stick_
         if (select_tap_ == kTap) pressed |= ntr::KeySelect;
         select_tap_--;
     }
-    // D-pad Left in the overworld: the map (the DS's B), a tap the game reads, like Select's. Not with Select held
-    // (then Left is the game's screens), not while an item is held (then Left aims the pointer), and not with a
-    // face button held (then it is a slash or a roll, not the map). While the tap runs, Left itself is held back:
-    // B is the map, Left is the Menu - both screens' open conditions must not be met in the same frame.
-    if (overworld && !select && !face_held && (pressed & ntr::KeyLeft)) map_tap_ = kTap;
+    // D-pad Up in the overworld: the map (the DS's B), a tap the game reads, like Select's. Not with Select held
+    // (then Up is the Collection's), not while an item is held (then Up aims the pointer), and not with a
+    // face button held (then it is a slash or a roll, not the map - B+Up is the long slash). While the tap runs,
+    // Up itself is held back, so holding Up after the tap passes it as held-only and no second map opens.
+    // Left passes through untouched: it is the DS's own Menu bind.
+    if (overworld && !select && !face_held && (pressed & ntr::KeyUp)) map_tap_ = kTap;
     if (map_tap_ > 0) {
         held |= ntr::KeyB;
         if (map_tap_ == kTap) pressed |= ntr::KeyB;
         map_tap_--;
-        held &= ~ntr::KeyLeft;
-        pressed &= ~ntr::KeyLeft;
+        held &= ~ntr::KeyUp;
+        pressed &= ~ntr::KeyUp;
     }
 }
 

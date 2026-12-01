@@ -1,9 +1,9 @@
 // Button actions for Phantom Hourglass (the "Button actions" setting): the game is played with the stylus only - the
 // DS's buttons just open screens - so the buttons are given Link's moves natively, on a clean ROM of any region:
 //
-//   Analog stick   run (near, or with Y held: walk)         D-pad   the DS's binds (menus, screens); Left, in the
-//                                                         overworld: the map (the DS's B); Right: items; Up free;
-//                                                         Down: the map (the DS's own bind)
+//   Analog stick   run (near, or with Y held: walk)         D-pad   the DS's binds (menus, screens); Up, in the
+//                                                         overworld: the map (the DS's B); Left: the Menu; Right:
+//                                                         items; Down: the map (the DS's own bind)
 //   A              talk, look, pick up, throw, attack in front; a message: its next page (B too)
 //   A + stick      roll that way
 //   B              wide slash;  B + Up  long slash;  Y + B (or X)  spin attack
@@ -23,9 +23,10 @@
 //
 // Here: what the game itself still sees of the buttons. It must not see the face buttons (they would also open its
 // screens, as on a DS). The D-pad reaches it only in the overworld (its binds are the DS's); elsewhere - an item
-// held, a screen open - it is the pointer's, except Up with Select held (the Collection's). D-pad Left in the
-// overworld is the map: the game reads it as the DS's B, a tap, like Select's - and Left itself is held back while
-// the tap runs, so the Menu does not open with it.
+// held, a screen open - it is the pointer's, except Up with Select held (the Collection's). D-pad Up in the
+// overworld is the map: the game reads it as the DS's B, a tap, like Select's - and Up itself is held back while
+// the tap runs, so holding Up after the tap passes it as held-only and no second map opens. Left passes through:
+// it is the DS's own Menu bind.
 #pragma once
 
 #include <algorithm>
@@ -37,7 +38,7 @@ class Layout {
 public:
     // One frame: the buttons the player holds and pressed (DS bits) -> what goes to the game as buttons.
     // `overworld`: Link is free in the overworld and no item is held: the D-pad reaches the game (its binds are
-    // the DS's), and D-pad Left means the map (the DS's B). Elsewhere the D-pad is the pointer's and is stripped.
+    // the DS's), and D-pad Up means the map (the DS's B). Elsewhere the D-pad is the pointer's and is stripped.
     // `stick_moved`: the stick is pushed while Select is held - Select is used then, as a D-pad direction does,
     // so letting go is not a tap.
     void step(uint32_t& held, uint32_t& pressed, bool overworld, bool stick_moved = false);
@@ -46,7 +47,7 @@ public:
 private:
     bool select_down_ = false, select_used_ = false;  // Select held, and the D-pad pressed meanwhile
     int select_tap_ = 0;                               // frames left of a Select let go alone
-    int map_tap_ = 0;                                  // frames left of a D-pad Left (the map) in the overworld
+    int map_tap_ = 0;                                  // frames left of a D-pad Up (the map) in the overworld
 };
 
 // The pointer on the touch screen, where Link cannot move (see above).

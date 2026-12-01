@@ -83,32 +83,42 @@ static void test_select_up() {
     CHECK(f.held == 0 && f.pressed == 0);
 }
 
-// D-pad Left in the overworld: the map (the DS's B), a tap the game reads - and Left itself is held back while
-// the tap runs, so the Menu does not open with it. Elsewhere the D-pad is the pointer's: it does not reach the
-// game. D-pad Right reaches the game in the overworld (items, unverified in-game yet): nothing triggers on it.
+// D-pad Up in the overworld: the map (the DS's B), a tap the game reads - and Up itself is held back while
+// the tap runs, so holding Up after the tap passes it as held-only and no second map opens. Left passes through
+// untouched: it is the DS's own Menu bind. Elsewhere the D-pad is the pointer's: it does not reach the game.
+// D-pad Right reaches the game in the overworld (items, unverified in-game yet): nothing triggers on it.
 static void test_map() {
     Layout l;
-    Frame f = step(l, ntr::KeyLeft, ntr::KeyLeft, true);
-    CHECK((f.held & ntr::KeyB) && (f.pressed & ntr::KeyB) && !(f.held & ntr::KeyLeft) && !(f.pressed & ntr::KeyLeft));
+    Frame f = step(l, ntr::KeyUp, ntr::KeyUp, true);
+    CHECK((f.held & ntr::KeyB) && (f.pressed & ntr::KeyB) && !(f.held & ntr::KeyUp) && !(f.pressed & ntr::KeyUp));
     int frames = 1;
-    while ((f = step(l, ntr::KeyLeft, 0, true)).held & ntr::KeyB) {
-        CHECK(!(f.pressed & ntr::KeyB) && !(f.held & ntr::KeyLeft));
+    while ((f = step(l, ntr::KeyUp, 0, true)).held & ntr::KeyB) {
+        CHECK(!(f.pressed & ntr::KeyB) && !(f.held & ntr::KeyUp));
         frames++;
     }
     CHECK(frames >= 2 && frames <= 8);
-    // Not in the overworld: the D-pad is the pointer's - neither the map nor Left reaches the game.
+    // Holding Up after the tap: Up as held-only, no second map.
+    f = step(l, ntr::KeyUp, 0, true);
+    CHECK(f.held == ntr::KeyUp && f.pressed == 0 && !(f.held & ntr::KeyB));
+    // Not in the overworld: the D-pad is the pointer's - neither the map nor Up reaches the game.
     Layout m;
-    f = step(m, ntr::KeyLeft, ntr::KeyLeft, false);
+    f = step(m, ntr::KeyUp, ntr::KeyUp, false);
     CHECK(f.held == 0 && f.pressed == 0);
-    // With Select held: the game's screens, not the map.
+    // With Select held: Up is the Collection's, not the map.
     Layout n;
-    f = step(n, ntr::KeySelect | ntr::KeyLeft, ntr::KeyLeft, true);
-    CHECK(!(f.held & ntr::KeyB) && (f.held & ntr::KeyLeft));
-    // With a face button held: no map (B+Left is a slash, not the map); Left passes through.
+    f = step(n, ntr::KeySelect | ntr::KeyUp, ntr::KeyUp, true);
+    CHECK(!(f.held & ntr::KeyB) && !(f.held & ntr::KeyUp) && (f.held & ntr::KeySelect));
+    // With a face button held: no map (B+Up is the long slash, not the map); Up passes through.
     Layout q;
-    f = step(q, ntr::KeyLeft | ntr::KeyB, ntr::KeyLeft | ntr::KeyB, true);
-    CHECK(f.held == ntr::KeyLeft && f.pressed == ntr::KeyLeft);
-    for (int i = 0; i < 6; i++) CHECK(!(step(q, ntr::KeyLeft | ntr::KeyB, 0, true).held & ntr::KeyB));
+    f = step(q, ntr::KeyUp | ntr::KeyB, ntr::KeyUp | ntr::KeyB, true);
+    CHECK(f.held == ntr::KeyUp && f.pressed == ntr::KeyUp);
+    for (int i = 0; i < 6; i++) CHECK(!(step(q, ntr::KeyUp | ntr::KeyB, 0, true).held & ntr::KeyB));
+    // Left: the Menu, the DS's own bind - it passes through in the overworld, and never the map.
+    Layout s;
+    f = step(s, ntr::KeyLeft, ntr::KeyLeft, true);
+    CHECK(f.held == ntr::KeyLeft && f.pressed == ntr::KeyLeft && !(f.held & ntr::KeyB));
+    f = step(s, ntr::KeyLeft, ntr::KeyLeft, false);
+    CHECK(f.held == 0 && f.pressed == 0);
     // Right: the game's in the overworld, the pointer's elsewhere - and never the map.
     Layout r;
     f = step(r, ntr::KeyRight, ntr::KeyRight, true);
