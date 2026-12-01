@@ -2169,6 +2169,17 @@ int main(int argc, char** argv) {
     SDL_FingerID finger = 0;
     bool finger_down = false;
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
+    // Select+Start chord, either half first: a half waits this long for the other before it counts as a lone
+    // press (the game reads whichever button lands first before the chord registers both — Start-first pauses,
+    // Select-first opens the Collection). While a half waits, neither its press nor its held state reaches the
+    // game; when the other half lands inside the window the chord opens the menu and both halves are swallowed
+    // until let go, so nothing leaks on the close either. A lone press is delivered when the wait runs out (a
+    // tap delayed, not lost); any other DS button pressed meanwhile ends the wait at once, so Select + D-pad
+    // still reads as one gesture.
+    constexpr uint32_t kChordGraceMs = 150;
+    bool chord_pending_back = false, chord_pending_start = false;  // a half-chord waits for the other half
+    uint32_t chord_pending_since_back = 0, chord_pending_since_start = 0;  // ms it has waited
+    bool chord_swallowed_back = false, chord_swallowed_start = false;  // a chord's half, held till let go
     float finger_x = 0, finger_y = 0;  // window pixels
     bool zl_down = false, zr_down = false;  // (ZL/ZR edge state for the screen binds below)
     bool prev_finger_down = false;  // (tap edge for menu clicks below)
@@ -2292,12 +2303,30 @@ int main(int argc, char** argv) {
                     // so a Start/Select remap can never strand the user without a menu key. It is
                     // checked before the pad editor's capture below, so it still closes the menu
                     // while a bind waits; a lone button still reaches capture.)
-                    const bool combo = pad && ((b == SDL_GAMEPAD_BUTTON_START && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)) ||
-                                               (b == SDL_GAMEPAD_BUTTON_BACK && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)));
-                    if (combo && !testing) {
-                        menu.open = !menu.open;
-                        publish(false);
-                        break;
+                    // The other half counts as landed if it is held now OR if it went down inside the
+                    // chord's grace window — a roll (one half let go before the other lands) is a chord
+                    // too, not a lone press of each. The first half is held back below, so the game
+                    // never sees one button of the chord before the chord registers both.
+                    if ((b == SDL_GAMEPAD_BUTTON_BACK || b == SDL_GAMEPAD_BUTTON_START) && !testing) {
+                        const bool other_back = b == SDL_GAMEPAD_BUTTON_START;
+                        const bool other_held =
+                            pad && SDL_GetGamepadButton(pad, other_back ? SDL_GAMEPAD_BUTTON_BACK : SDL_GAMEPAD_BUTTON_START);
+                        const bool other_pending = other_back ? chord_pending_back : chord_pending_start;
+                        const uint32_t other_since =
+                            other_back ? chord_pending_since_back : chord_pending_since_start;
+                        if (other_held || (other_pending && SDL_GetTicks() - other_since < kChordGraceMs)) {
+                            menu.open = !menu.open;
+                            publish(false);
+                            // (the chord swallows both: neither reaches the game — no pause from
+                            // Start-first, no Collection from Select-first — and a half still held
+                            // stays swallowed until let go, so the close leaks nothing either; a
+                            // Start half never taps the game's Menu button)
+                            chord_pending_back = chord_pending_start = false;
+                            chord_swallowed_back = pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK);
+                            chord_swallowed_start = pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START);
+                            menu_tap = 0;
+                            break;
+                        }
                     }
                     if (menu.open && menu.capture >= 0) {  // the pad editor waits for this button
                         ph::MenuState ms = menu_state();
@@ -2352,6 +2381,14 @@ int main(int argc, char** argv) {
                     // menu, and L3 above still toggles the cursor off.
                     if (cursor_on && !menu.open) break;
 #endif
+                    // A half-chord, maybe: hold it back until the other half lands or the grace runs out
+                    // (the game must not see one button of the chord before the chord registers both).
+                    // The menu owns the pad while it is open, so a half then is a menu key, not a wait.
+                    if ((b == SDL_GAMEPAD_BUTTON_BACK || b == SDL_GAMEPAD_BUTTON_START) && !testing && !menu.open) {
+                        if (b == SDL_GAMEPAD_BUTTON_BACK) chord_pending_back = true, chord_pending_since_back = SDL_GetTicks();
+                        else chord_pending_start = true, chord_pending_since_start = SDL_GetTicks();
+                        break;
+                    }
                     if (menu.open) {  // the gamepad drives the menu as the keyboard does
                         SDL_Scancode k = SDL_SCANCODE_UNKNOWN;
                         // (fork: L3/R3 are not in the map — ds is -1 for them — so they keep their own
@@ -2384,6 +2421,17 @@ int main(int argc, char** argv) {
                     // (fork: the physical START button, like the chord above — not the mapped DS Start.)
                     if (b == SDL_GAMEPAD_BUTTON_START && !testing) menu_tap = 6;
 #endif
+                    // (any other DS button ends a half-chord's wait at once: the half is a lone press,
+                    // delivered now, so Select + D-pad still reads as one gesture)
+                    if (chord_pending_back) {
+                        chord_pending_back = false;
+                        shared.pressed |= pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_BACK);
+                    }
+                    if (chord_pending_start) {
+                        chord_pending_start = false;
+                        shared.pressed |= pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_START);
+                        menu_tap = 6;  // (a lone Start taps the game's Menu button, as its down did)
+                    }
                     shared.pressed |= pad_button_bit(settings.buttons, b);
                     break;
                 }
@@ -2435,6 +2483,18 @@ int main(int argc, char** argv) {
                         break;
                     }
 #endif
+                    // (a keyboard DS key ends a half-chord's wait at once, as a pad button does)
+                    if (key_bit(settings.buttons, k) != 0) {
+                        if (chord_pending_back) {
+                            chord_pending_back = false;
+                            shared.pressed |= pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_BACK);
+                        }
+                        if (chord_pending_start) {
+                            chord_pending_start = false;
+                            shared.pressed |= pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_START);
+                            menu_tap = 6;
+                        }
+                    }
                     shared.pressed |= key_bit(settings.buttons, k);
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
@@ -2574,10 +2634,41 @@ int main(int argc, char** argv) {
 #else
         const bool cursor_active = false;
 #endif
+        // A half-chord's wait runs out: a lone press after all (delivered now, a tap delayed, not lost) —
+        // unless the menu opened or the cursor took the pad meanwhile, and then it is dropped, not delivered
+        // late. A chord's half stays swallowed while it is still held, so nothing leaks on the close either.
+        {
+            const uint32_t now = SDL_GetTicks();
+            if (chord_pending_back && now - chord_pending_since_back >= kChordGraceMs) {
+                chord_pending_back = false;
+                if (!menu_open && !cursor_active)
+                    shared.pressed |= pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_BACK);
+            }
+            if (chord_pending_start && now - chord_pending_since_start >= kChordGraceMs) {
+                chord_pending_start = false;
+                if (!menu_open && !cursor_active) {
+                    shared.pressed |= pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_START);
+                    menu_tap = 6;  // (a lone Start taps the game's Menu button, as its down did)
+                }
+            }
+            if (pad) {
+                if (!SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)) chord_swallowed_back = false;
+                if (!SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)) chord_swallowed_start = false;
+            } else {
+                chord_pending_back = chord_pending_start = false;
+                chord_swallowed_back = chord_swallowed_start = false;
+            }
+        }
         // Buttons held (the keyboard's only while the menu is closed), fast-forward on the ` key.
         const bool* keys = SDL_GetKeyboardState(nullptr);
-        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons)) |
-                      (menu_open || cursor_active ? 0u : gamepad_buttons(pad, settings.stick, settings.buttons)) | ph::pad::held.load();
+        uint32_t gamepad_held =
+            (menu_open || cursor_active ? 0u : gamepad_buttons(pad, settings.stick, settings.buttons));
+        // (a half-chord waiting, or a chord's half still held, is not a held button for the game)
+        if (chord_pending_back || chord_swallowed_back)
+            gamepad_held &= ~pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_BACK);
+        if (chord_pending_start || chord_swallowed_start)
+            gamepad_held &= ~pad_button_bit(settings.buttons, SDL_GAMEPAD_BUTTON_START);
+        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons)) | gamepad_held | ph::pad::held.load();
         if (const uint32_t p = ph::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;  // (on-screen presses)
         // ZL/ZR are not DS keys (pad_button_bit returns 0 for them) and SDL3 has no gamepad-button enum
         // for triggers — they arrive as trigger axes (0 released, 32767 pressed; the Switch mapping binds
