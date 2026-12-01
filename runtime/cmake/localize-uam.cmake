@@ -10,16 +10,32 @@
 # static multiple-definition errors at all (proven on the host).
 #
 # Fix: partial-link the whole archive into one relocatable object
-# (ld -r --whole-archive), localize EVERY global symbol except the uam API,
-# and re-archive. The ld -r step is load-bearing and is what a plain
+# (ld -r --whole-archive), rename every weak symbol (vtables/typeinfo/
+# inlines) to a uam-private name, localize EVERY global symbol except the
+# uam API, and re-archive. The ld -r step is load-bearing and is what a plain
 # `objcopy --localize-symbol` on the archive gets wrong: localizing a symbol
 # in one object leaves cross-object references to it undefined (link error)
 # or, worse, silently bound to libEGL's copy (wrong Mesa at runtime) — both
 # demonstrated on the host. After ld -r, all intra-uam references are
 # resolved inside the merged object, so localizing is safe. Localizing
-# everything (not just the 545 colliding symbols) also covers the 1,242
-# weak symbols (vtables/typeinfo/inlines) that would otherwise be silently
+# everything (not just the 545 colliding symbols) also covers the weak
+# symbols (vtables/typeinfo/inlines) that would otherwise be silently
 # shared with EGL's copy.
+#
+# The rename step is load-bearing too (Slice 0 link failure, 2026-12-01):
+# vtables live in COMDAT groups whose signature is the vtable symbol, and
+# localizing the signature does NOT free the name — ld records the group as
+# seen and then discards libEGL.a's defining members' vtable sections as
+# duplicates, while the kept (local) copy provides no global definition.
+# The final link then fails with 216 undefined references, all "vtable
+# for ir_*/ast_*/nv50_ir::*", even though ld extracts the defining members
+# (proven with --trace). Renaming the weak symbols renames the group
+# signatures, so uam's groups no longer claim the names and libEGL.a's
+# copies define the globals; uam keeps its own (renamed, local) copies,
+# so the two Mesas stay fully separate. The rename map is space-separated
+# ("old new") — this objcopy rejects the "old=new" form (proven by probe).
+# Test link with the renamed archive: exit 0, 0 undefined refs,
+# 0 multiple-definition errors (2026-12-01).
 #
 # Keep-list (verified from the built archive with nm): the only symbols the
 # rest of the build references (runtime/src/uam_c.cpp):
@@ -56,15 +72,58 @@ if(NOT rc EQUAL 0)
   message(FATAL_ERROR "localize-uam: ld -r failed:\n${err}")
 endif()
 
-# 2. Localize list: every defined global in the merged object except the API.
-# (API_SYMBOLS may be overridden with -D for testing; the default is the
-# real uam API.)
+# API symbols (may be overridden with -D for testing; the default is the
+# real uam API). Defined here because both the rename step and the localize
+# step need the list.
 if(NOT DEFINED API_SYMBOLS)
   set(API_SYMBOLS
     _ZN3uam4initEb
     _ZN3uam7compileENS_5StageEPKc
     _ZN3uam8shutdownEv)
 endif()
+
+# 2. Rename every weak defined symbol (vtables/typeinfo/inlines) to a
+# uam-private name ("<sym>__uam"). This renames the COMDAT group signatures
+# (the signature is the symbol), so uam's groups stop claiming the vtable
+# names and libEGL.a's defining members survive group dedup (see the header
+# comment). The API symbols are strong globals, never weak, but are
+# excluded explicitly as a safety net. The rename map is space-separated
+# ("old new"): this objcopy rejects the "old=new" form.
+set(RENAME_FILE "${OUT_DIR}/uamlib-rename.txt")
+execute_process(
+  COMMAND ${NM} --defined-only "${MERGED}"
+  OUTPUT_VARIABLE nm_weak_out RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "localize-uam: nm (weak) failed:\n${err}")
+endif()
+string(REPLACE "\n" ";" nm_weak_lines "${nm_weak_out}")
+set(RENAME_SYMS "")
+foreach(line IN LISTS nm_weak_lines)
+  string(REGEX MATCH "^[0-9a-fA-F]+ +([A-Za-z]) +([^ ]+)$" matched "${line}")
+  if(matched)
+    set(sym "${CMAKE_MATCH_2}")
+    set(sym_type "${CMAKE_MATCH_1}")
+    if(sym_type MATCHES "^[VWvw]$" AND NOT sym IN_LIST API_SYMBOLS)
+      list(APPEND RENAME_SYMS "${sym}")
+    endif()
+  endif()
+endforeach()
+list(REMOVE_DUPLICATES RENAME_SYMS)
+list(LENGTH RENAME_SYMS n_rename)
+message(STATUS "localize-uam: renaming ${n_rename} weak symbols to uam-private names")
+file(WRITE "${RENAME_FILE}" "")
+foreach(s IN LISTS RENAME_SYMS)
+  file(APPEND "${RENAME_FILE}" "${s} ${s}__uam\n")
+endforeach()
+execute_process(
+  COMMAND ${OBJCOPY} --redefine-syms=${RENAME_FILE} "${MERGED}"
+  RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "localize-uam: objcopy rename failed:\n${err}")
+endif()
+
+# 3. Localize list: every defined global in the merged object except the API.
+# (Runs after the rename, so the list uses the renamed names.)
 execute_process(
   COMMAND ${NM} -g --defined-only "${MERGED}"
   OUTPUT_VARIABLE nm_out RESULT_VARIABLE rc ERROR_VARIABLE err)
@@ -99,7 +158,7 @@ foreach(s IN LISTS LOCALIZE_SYMS)
   file(APPEND "${LOCALIZE_FILE}" "${s}\n")
 endforeach()
 
-# 3. Localize.
+# 4. Localize.
 execute_process(
   COMMAND ${OBJCOPY} --localize-symbols=${LOCALIZE_FILE} "${MERGED}"
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
@@ -107,7 +166,7 @@ if(NOT rc EQUAL 0)
   message(FATAL_ERROR "localize-uam: objcopy failed:\n${err}")
 endif()
 
-# 4. Re-archive (single merged object; `ar s` writes the index).
+# 5. Re-archive (single merged object; `ar s` writes the index).
 execute_process(
   COMMAND ${AR} rcs "${OUTPUT}" "${MERGED}"
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
@@ -115,7 +174,7 @@ if(NOT rc EQUAL 0)
   message(FATAL_ERROR "localize-uam: ar failed:\n${err}")
 endif()
 
-# 5. Verify: exactly the API symbols stay global in the output archive.
+# 6. Verify: exactly the API symbols stay global in the output archive.
 list(LENGTH API_SYMBOLS n_api)
 execute_process(
   COMMAND ${NM} -g --defined-only "${OUTPUT}"

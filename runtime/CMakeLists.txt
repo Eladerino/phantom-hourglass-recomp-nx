@@ -28,7 +28,9 @@ if(PH_SWITCH)
   # 2026-11-29 step 634/637), because the fork's Mesa presenter links EGL
   # while MKDD's deko3d-only presenter does not. Link a localized copy
   # instead of uamlib raw: partial-link the archive into one relocatable
-  # object, localize every global symbol except the uam API, re-archive.
+  # object, rename every weak symbol to a uam-private name (COMDAT group
+  # signatures must not collide with libEGL.a's — see localize-uam.cmake),
+  # localize every global symbol except the uam API, re-archive.
   # The ld -r step is load-bearing — a plain objcopy --localize-symbol on
   # the archive breaks uam's cross-object references (undefined at link, or
   # silently bound to EGL's Mesa at runtime); see
