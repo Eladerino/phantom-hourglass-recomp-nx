@@ -660,8 +660,12 @@ public:
         ph::padhooks::set_stick(live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f,
                                 live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f);
         ph::padhooks::set_buttons(held, pressed);
-        // (D-pad Left is the map only where Link is free and no item is held: elsewhere Left aims the pointer.)
-        if (pad_play) play_.step(held, pressed, link_free && !item);
+        // (D-pad Left is the map only where Link is free and no item is held: elsewhere Left aims the pointer.
+        // The stick pushed while Select is held uses Select, as a D-pad direction does: letting go then is not
+        // a tap. The stick's dead zone is the move hook's, 0.25.)
+        const bool stick_moved =
+            live && std::hypot(float(s_.pointer_stick_x.load()), float(s_.pointer_stick_y.load())) > 250.0f;
+        if (pad_play) play_.step(held, pressed, link_free && !item, stick_moved);
         else play_.reset();
         if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
         if (int x = 0, y = 0; ph::padhooks::tap(x, y) && !touching) touching = true, tx = x, ty = y;  // (A: a tap)

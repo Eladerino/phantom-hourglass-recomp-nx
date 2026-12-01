@@ -2,10 +2,11 @@
 // DS's buttons just open screens - so the buttons are given Link's moves natively, on a clean ROM of any region:
 //
 //   Analog stick   run (near, or with Y held: walk)         D-pad   the DS's binds (menus, screens); Left, in the
-//                                                         overworld: the map (the DS's B); Right: items; Up/Down free
+//                                                         overworld: the map (the DS's B); Right: items; Up free;
+//                                                         Down: the map (the DS's own bind)
 //   A              talk, look, pick up, throw, attack in front; a message: its next page (B too)
-//   A + D-pad      roll that way
-//   B              wide slash;  B + D-pad  long slash;  Y + B (or X)  spin attack
+//   A + stick      roll that way
+//   B              wide slash;  B + Up  long slash;  Y + B (or X)  spin attack
 //   L, R, Start    as the DS's (hold an item, pause / skip);  Select alone, Select + Up: the Collection
 //   Select + Start the program's menu (main.cpp; on the phone GameActivity.java) - never the Collection
 //   Select + D-pad the D-pad's own screens (menu, items, map)
@@ -21,8 +22,10 @@
 // roll, a touch in front of Link, a message's page.
 //
 // Here: what the game itself still sees of the buttons. It must not see the face buttons (they would also open its
-// screens, as on a DS); the D-pad reaches it now (its binds are the DS's), except Up with Select held (the
-// Collection's). D-pad Left in the overworld is the map: the game reads it as the DS's B, a tap, like Select's.
+// screens, as on a DS). The D-pad reaches it only in the overworld (its binds are the DS's); elsewhere - an item
+// held, a screen open - it is the pointer's, except Up with Select held (the Collection's). D-pad Left in the
+// overworld is the map: the game reads it as the DS's B, a tap, like Select's - and Left itself is held back while
+// the tap runs, so the Menu does not open with it.
 #pragma once
 
 #include <algorithm>
@@ -33,8 +36,11 @@ namespace ph::actions {
 class Layout {
 public:
     // One frame: the buttons the player holds and pressed (DS bits) -> what goes to the game as buttons.
-    // `overworld`: Link is free in the overworld and no item is held, so D-pad Left means the map (the DS's B).
-    void step(uint32_t& held, uint32_t& pressed, bool overworld);
+    // `overworld`: Link is free in the overworld and no item is held: the D-pad reaches the game (its binds are
+    // the DS's), and D-pad Left means the map (the DS's B). Elsewhere the D-pad is the pointer's and is stripped.
+    // `stick_moved`: the stick is pushed while Select is held - Select is used then, as a D-pad direction does,
+    // so letting go is not a tap.
+    void step(uint32_t& held, uint32_t& pressed, bool overworld, bool stick_moved = false);
     void reset();  // the buttons went elsewhere meanwhile (the program's menu)
 
 private:

@@ -204,10 +204,11 @@ extern "C" int ph_pad_move(NtrCpu* c) {
     return 1;
 }
 
-// The sword: where the game finds no stroke of the stylus, B is one - a wide slash, or with the D-pad a long one.
+// The sword: where the game finds no stroke of the stylus, B is one - a wide slash, or with Up held a long one
+// (Up is the one D-pad direction with no screen of its own; the other directions would open their screens).
 extern "C" int ph_pad_slash(NtrCpu* c) {
     if (!g_active || !take(kSlash, ntr::KeyB)) return 0;  // (0: "mov r0, #0", no stroke)
-    const uint32_t kind = (g_held & kDpad) ? 3 : 2;
+    const uint32_t kind = (g_held & ntr::KeyUp) ? 3 : 2;
     ntr_wr32(c, R(5), kind);  // *pCardinal
     R(0) = 1;
     return 1;
@@ -222,15 +223,16 @@ extern "C" int ph_pad_spin(NtrCpu* c) {
     return 1;
 }
 
-// The roll: A with the D-pad held.
+// The roll: A with the stick pushed, the stick's way (the movement sets the touch that way). The D-pad must not
+// roll: its directions are the game's screens, and the game would open one.
 extern "C" int ph_pad_roll(NtrCpu* c) {
     if (!g_active) return 0;
     bl(c, A->roll_site, A->roll_check);
-    if ((g_held & kDpad) && take(kRoll, ntr::KeyA)) R(0) = 1;
+    if ((g_stick_x != 0 || g_stick_y != 0) && take(kRoll, ntr::KeyA)) R(0) = 1;
     return 1;
 }
 
-// A (without the D-pad): a touch just in front of Link, the way he faces - whoever or whatever is there.
+// A (without a direction held, the stick or the D-pad): a touch just in front of Link, the way he faces - whoever or whatever is there.
 extern "C" int ph_pad_interact(NtrCpu* c) {
     if (!g_active) return 0;
     const uint32_t pc = R(4);

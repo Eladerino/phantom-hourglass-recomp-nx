@@ -12,8 +12,11 @@ constexpr uint32_t kFace = ntr::KeyA | ntr::KeyB | ntr::KeyX | ntr::KeyY;
 constexpr int kTap = 4;  // frames Select is held for the game when it is a tap
 }  // namespace
 
-void Layout::step(uint32_t& held, uint32_t& pressed, bool overworld) {
+void Layout::step(uint32_t& held, uint32_t& pressed, bool overworld, bool stick_moved) {
     const bool select = held & ntr::KeySelect;
+    // (a face button held now: a D-pad Left press is a slash or a roll, not the map - read before the face
+    // buttons are stripped below)
+    const bool face_held = held & kFace;
     // (a Select pressed and already let go by this frame - a quick tap on the phone's screen - is a tap too)
     if ((select || (pressed & ntr::KeySelect)) && !select_down_) select_down_ = true, select_used_ = false;
     bool collection = false;
@@ -22,13 +25,15 @@ void Layout::step(uint32_t& held, uint32_t& pressed, bool overworld) {
         select_used_ = true;
         if (pressed & ntr::KeyUp) collection = true;  // Select + Up: the Collection
     }
+    if (select && stick_moved) select_used_ = true;  // (Select + stick: moving with Select held uses it too)
     if (!select && select_down_) {
         select_down_ = false;
         if (!select_used_) collection = true;  // Select alone, let go
     }
-    // The face buttons never reach the game (they are Link's moves); the D-pad does now (its binds are the DS's),
-    // except Up with Select held, which is the Collection's, not the game's.
-    const uint32_t gone = kFace | ntr::KeySelect | (select ? ntr::KeyStart : 0u);
+    // The face buttons never reach the game (they are Link's moves); the D-pad does, but only in the overworld -
+    // elsewhere (an item held, a screen open) it is the pointer's. Up with Select held is the Collection's,
+    // not the game's.
+    const uint32_t gone = kFace | ntr::KeySelect | (select ? ntr::KeyStart : 0u) | (overworld ? 0u : kDpad);
     held &= ~gone;
     pressed &= ~gone;
     if (select) {
@@ -42,12 +47,16 @@ void Layout::step(uint32_t& held, uint32_t& pressed, bool overworld) {
         select_tap_--;
     }
     // D-pad Left in the overworld: the map (the DS's B), a tap the game reads, like Select's. Not with Select held
-    // (then Left is the game's screens), and not while an item is held (then Left aims the pointer).
-    if (overworld && !select && (pressed & ntr::KeyLeft)) map_tap_ = kTap;
+    // (then Left is the game's screens), not while an item is held (then Left aims the pointer), and not with a
+    // face button held (then it is a slash or a roll, not the map). While the tap runs, Left itself is held back:
+    // B is the map, Left is the Menu - both screens' open conditions must not be met in the same frame.
+    if (overworld && !select && !face_held && (pressed & ntr::KeyLeft)) map_tap_ = kTap;
     if (map_tap_ > 0) {
         held |= ntr::KeyB;
         if (map_tap_ == kTap) pressed |= ntr::KeyB;
         map_tap_--;
+        held &= ~ntr::KeyLeft;
+        pressed &= ~ntr::KeyLeft;
     }
 }
 

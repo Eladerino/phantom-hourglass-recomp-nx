@@ -663,7 +663,7 @@ void Menu::draw_panel(GlPresenter& gl, const MenuState& s, float win_w, float wi
     // the "could not start" wording reads as something going wrong.)
     const char* hint = capture >= 0 ? waiting.c_str()
                      : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own button controls."
-                     : category == kButtonsCategory && s.pad_play ? "A act, B sword, Y+B spin, A+way roll, Select+D-pad menus."
+                     : category == kButtonsCategory && s.pad_play ? "A act, B sword, Y+B spin, A+stick roll, Select+D-pad menus."
                      : category == kButtonsCategory ? "A button already in use swaps places."
                      : "Software renderer only (Switch).";
 #else
@@ -675,7 +675,7 @@ void Menu::draw_panel(GlPresenter& gl, const MenuState& s, float win_w, float wi
                      : s.unpaced ? "Unpaced (testing only): no frame limit, no sound; gameplay bugs may happen."
                      : category == kDevCategory ? "Developer options are for testing only: gameplay bugs may happen."
                      : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own button controls."
-                     : category == kButtonsCategory && s.pad_play ? "A act, B sword, Y+B spin, A+way roll, Select+D-pad menus."
+                     : category == kButtonsCategory && s.pad_play ? "A act, B sword, Y+B spin, A+stick roll, Select+D-pad menus."
                      : category == kButtonsCategory ? "A button already in use swaps places."
                      : s.gpu_failed ? "The GPU renderer could not start: software only."
                      : category == 1 && s.interp ? "3D at 60 fps (test): blends the 3D, 1 frame more lag, more work."
