@@ -19,6 +19,9 @@
 #include "GPU_OpenGL.h"
 #endif
 #include "GPU_Soft.h"
+#ifdef __SWITCH__  // (DekoRenderer is Switch-only: it includes <deko3d.h>. Built always on Switch, Slice 0.)
+#include "deko_renderer.hpp"
+#endif
 #include "NDSCart.h"
 #include "SPU.h"
 #include "gx_hook.hpp"
@@ -1424,8 +1427,9 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 #ifdef __SWITCH__
     // (Switch: the OpenGL renderers are not built — no dynamic loading under libnx — so the software renderer
     // is the only one. Forcing it here keeps the GL paths below, and their glad/GLRenderer references, out of
-    // the Switch link entirely.)
-    if (s.renderer != Renderer::Software) {
+    // the Switch link entirely. Deko is the exception: the deko3d GPU-slot backend, which runs on its own
+    // device rather than the presenter's GL context.)
+    if (s.renderer != Renderer::Software && s.renderer != Renderer::Deko) {
         log("video: Switch build: the software renderer only, using it\n");
         s.renderer = Renderer::Software;
     }
@@ -1443,7 +1447,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 #ifndef __SWITCH__  // (FfccComputeOutputWidth lives in GPU3D_Compute.cpp, not built on Switch)
     if (s.renderer != Renderer::Compute) melonDS::FfccComputeOutputWidth = 0;
 #endif
-    if (s.renderer == Renderer::Software) s.wide_extra = 0;
+    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.wide_extra = 0;  // (Deko is 1x in Phase 1: no widescreen until Phase 2)
     s.wide_extra = std::clamp(s.wide_extra, 0, 256);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
@@ -1458,6 +1462,13 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra) {
         if (s.renderer == Renderer::Software)
             n.SetRenderer(std::make_unique<melonDS::SoftRenderer>(n));
+#ifdef __SWITCH__
+        // (Slice 0: the Deko arm is permanent, not build-gated. NOTE on the guard: the design's
+        // `#ifdef PH_SWITCH` is a CMake cache variable, never a C++ define in this fork — __SWITCH__
+        // is the compiler-defined Switch guard (the spike's own note).)
+        else if (s.renderer == Renderer::Deko)
+            n.SetRenderer(std::make_unique<DekoRenderer>(n));
+#endif
 #ifndef __SWITCH__
         else
             n.SetRenderer(std::make_unique<melonDS::GLRenderer>(n, s.renderer == Renderer::Compute));
@@ -1466,12 +1477,21 @@ void RuntimeImpl::apply_video(VideoSettings s) {
             s.renderer = Renderer::Software;
         }
 #endif
+#ifdef __SWITCH__
+        // (The core's SetRenderer falls back to SoftRenderer on its own if DekoRenderer::Init()
+        // fails (melonDS GPU.cpp SetRenderer), but it does not tell apply_video — the same check
+        // the GL path above already has, so the menu/settings never claim Deko while software runs.)
+        if (s.renderer == Renderer::Deko && dynamic_cast<DekoRenderer*>(&n.GetRenderer()) == nullptr) {
+            log("video: the deko3d renderer failed to start, using the software renderer\n");
+            s.renderer = Renderer::Software;
+        }
+#endif
     }
     melonDS::RendererSettings rs{s.scale, s.threaded, s.hires_coordinates, s.better_polygons};
     n.GetRenderer().SetRenderSettings(rs);
     int current = 0, count = 0;
     while (n.GetRenderer().NeedsShaderCompile()) n.GetRenderer().ShaderCompileStep(current, count);
-    if (s.renderer == Renderer::Software) s.scale = 1;
+    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.scale = 1;  // (Deko is 1x in Phase 1: no upscale until Phase 2)
     s.display_rate = s.display_rate && s.interpolate && s.renderer != Renderer::Software;
     if (s.interpolate && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
     if (gx_) {
@@ -1505,6 +1525,7 @@ const char* renderer_name(Renderer r) {
     case Renderer::Software: return "software";
     case Renderer::OpenGL: return "OpenGL";
     case Renderer::Compute: return "compute";
+    case Renderer::Deko: return "deko3d";
     }
     return "?";
 }

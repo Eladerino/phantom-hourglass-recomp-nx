@@ -26,6 +26,8 @@ public:
     std::string version() const { return version_; }
     // The runtime's GPU renderer can run on this context (on a phone: OpenGL ES 3.2, see gles_compat.hpp).
     bool gpu_ok() const { return gpu_ok_; }
+    // Set whether a GPU renderer can run (Switch: the deko3d backend reports its apply_video outcome here).
+    void set_gpu_ok(bool ok) { gpu_ok_ = ok; }
     // The phone in the background: its window's surface goes, so the context is let go meanwhile.
     void release();
     bool acquire();

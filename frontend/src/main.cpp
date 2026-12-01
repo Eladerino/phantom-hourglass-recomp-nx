@@ -380,7 +380,13 @@ void save_settings(const fs::path& p, const Settings& s) {
 
 ntr::VideoSettings video_for(const Settings& s) {
     ntr::VideoSettings v;
+#ifdef __SWITCH__
+    // (Switch: the GPU slot is the deko3d backend, not OpenGL — the GL renderers are not built here.
+    // Compute stays mapped to Compute, which apply_video then forces to Software exactly as today.)
+    v.renderer = !s.gpu ? ntr::Renderer::Software : s.compute ? ntr::Renderer::Compute : ntr::Renderer::Deko;
+#else
     v.renderer = !s.gpu ? ntr::Renderer::Software : s.compute ? ntr::Renderer::Compute : ntr::Renderer::OpenGL;
+#endif
     v.scale = s.gpu ? s.scale : 1;
 #ifdef __ANDROID__
     if (s.compute) v.scale = std::min(v.scale, 4);  // (its tile memory at 6x: some 300 MB of a phone's graphics memory)
@@ -877,6 +883,10 @@ private:
         // between frames, so until a couple of frames after a change it still reports the renderer it had.)
         if (view.gpu && rt_->video().renderer == ntr::Renderer::Software && frames_ > video_asked_ + 2)
             s_.gpu_failed = true;
+        // (gpu_ok() reports the outcome of the apply_video fallback check: true exactly when the
+        // deko3d renderer is selected and stayed selected. The game-thread force above is its only
+        // reader at startup; this keeps the value honest for the menu (Slice 4) and any later reader.)
+        if (gl_) gl_->set_gpu_ok(rt_->video().renderer == ntr::Renderer::Deko);
         if (frames_ > video_asked_ + 2)
             s_.compute_failed = view.gpu && view.compute && rt_->video().renderer == ntr::Renderer::OpenGL;
 
@@ -1174,7 +1184,13 @@ int SDLCALL game_thread(void* p) {
         std::fprintf(stderr, "video: OpenGL %s%s\n", gl.version().c_str(), gl.gpu_ok() ? "" : " (no GPU renderer)");
         ph::log::set_gpu("OpenGL " + gl.version() + (gl.gpu_ok() ? "" : " (no GPU renderer)"));
         a->host->set_gl(&gl);
-        if (!gl.gpu_ok()) {
+        // (Deko is exempt from this force: it runs on its own deko3d device, not on this GL context,
+        // so the presenter's gpu_ok() — "the runtime's GPU renderer can run on this context" — says
+        // nothing about it. The runtime's apply_video fallback check is the authority for Deko, and
+        // gpu_ok() reports its outcome after the fact (the per-frame draw(), above). Without this
+        // exemption the settings.ini GPU selection could never reach apply_video: gpu_ok() is always
+        // false on Switch at boot, so every boot would force Software before the runtime ever saw Deko.)
+        if (!gl.gpu_ok() && a->options.video.renderer != ntr::Renderer::Deko) {
             // (No GL renderer: fall back to software — but only the renderer. Resetting the whole
             // struct here wiped every boot-time video setting video_for() computed: on Switch
             // gpu_ok() is always false (switch_present.cpp: gpu_ok_ stays false), so interpolate
