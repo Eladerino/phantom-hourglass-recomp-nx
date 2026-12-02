@@ -168,6 +168,8 @@ constexpr const char* kVRAMReads =
 constexpr const char* kLayerPreFsSrc =
     "#version 320 es\n"
     "precision highp int;\n"
+    "precision highp float;\n"
+    "precision highp usampler2D;\n"
     "layout(binding = 0) uniform usampler2D u_vram;\n"
     "layout(binding = 1) uniform usampler2D u_pal;\n"
     "layout(std140, binding = 1) uniform ubLayerPreParams {\n"
@@ -301,6 +303,8 @@ constexpr const char* kSpritePreVsSrc =
 constexpr const char* kSpritePreFsSrc =
     "#version 320 es\n"
     "precision highp int;\n"
+    "precision highp float;\n"
+    "precision highp usampler2D;\n"
     "layout(binding = 0) uniform usampler2D u_vram;\n"
     "layout(binding = 1) uniform usampler2D u_pal;\n"
     "flat in int fSpriteIndex;\n"
@@ -390,6 +394,8 @@ constexpr const char* kSpriteVsSrc =
 constexpr const char* kSpriteFsSrc =
     "#version 320 es\n"
     "precision highp int;\n"
+    "precision highp float;\n"
+    "precision highp usampler2D;\n"
     "layout(binding = 0) uniform usampler2D u_sprite;\n"
     "layout(std140, binding = 1) uniform ubSpriteScanlineConfig {\n"
     "    ivec4 uMosaicLine[48];\n"
@@ -471,6 +477,8 @@ constexpr const char* kSpriteFsSrc =
 constexpr const char* kCompositorFsSrc =
     "#version 320 es\n"
     "precision highp int;\n"
+    "precision highp float;\n"
+    "precision highp usampler2D;\n"
     "layout(binding = 0) uniform usampler2D u_bg0;\n"
     "layout(binding = 1) uniform usampler2D u_bg1;\n"
     "layout(binding = 2) uniform usampler2D u_bg2;\n"
@@ -714,6 +722,8 @@ constexpr const char* kCompositorFsSrc =
 constexpr const char* kFinalFsSrc =
     "#version 320 es\n"
     "precision highp int;\n"
+    "precision highp float;\n"
+    "precision highp usampler2D;\n"
     "layout(binding = 0) uniform usampler2D u_main_a;\n"
     "layout(binding = 1) uniform usampler2D u_main_b;\n"
     "layout(binding = 2) uniform usampler2D u_aux_vram;\n"
