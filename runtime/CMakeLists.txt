@@ -15,12 +15,13 @@ if(NOT PH_SWITCH)
   target_sources(ntr_runtime PRIVATE src/gl_between.cpp)
 endif()
 # Phase 1 deko3d renderer (DEKO3D-PHASE1-DESIGN-20261201.md): the DekoRenderer plus the vendored uam
-# shader compiler, built always on Switch — the GPU-slot backend, not a build option. Slice 0 keeps
-# the spike's test pattern (the backend exists, it just doesn't render the game yet); Slices 1-2
-# replace the pattern with real 2D/3D rendering. Never built on host (deko3d.h is Switch-only).
+# shader compiler, built always on Switch — the GPU-slot backend, not a build option. Slice 1
+# replaced the spike's test pattern with the real 2D renderer (DekoRenderer2D engines + compositor
+# + readback, deko_shaders.cpp owning the staged compile); Slice 2 adds the 3D layer.
+# Never built on host (deko3d.h is Switch-only).
 if(PH_SWITCH)
   add_subdirectory(third_party/uam)
-  target_sources(ntr_runtime PRIVATE src/deko_renderer.cpp src/uam_c.cpp)
+  target_sources(ntr_runtime PRIVATE src/deko_renderer.cpp src/deko_renderer2d.cpp src/deko_shaders.cpp src/uam_c.cpp)
   target_include_directories(ntr_runtime PRIVATE third_party/uam)  # uam_api.h for uam_c.cpp
   target_link_libraries(ntr_runtime PRIVATE deko3d)
   # uamlib collides with libEGL.a at the final link: both define the same 545
