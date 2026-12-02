@@ -336,6 +336,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "gx_probe") s.gx_probe = v == "1";
         else if (k == "trace_files") s.trace_files = v == "1";
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
+        else if (k == "frame_time") s.frame_time = v == "1";
         else if (k == "gyro") s.gyro = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "pad_map") ph::parse_pad_map(v, s.buttons);
