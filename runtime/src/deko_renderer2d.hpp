@@ -331,11 +331,14 @@ private:
     // per frame. diag_layer_skipped_ records whether update_layer_config
     // skipped each layer (layertype 0) on its last run. pool_zeroed_
     // tracks the one-time layer-pool clear (a GPU resource, NOT reset by
-    // Reset() — like static_uploaded_).
+    // Reset() — like static_uploaded_). vram_zeroed_ tracks the one-time
+    // VRAM-texture clear (Slice 1 discriminator: the static is stale GPU
+    // heap memory in the never-uploaded VRAM textures; same treatment).
     uint64_t diag_frame_ = 0;
     uint64_t diag_layer_log_frame_ = 0;
     bool diag_layer_skipped_[4] = {};
     bool pool_zeroed_ = false;
+    bool vram_zeroed_ = false;
 
     bool ready_ = false;
     DekoRenderer& parent_;
@@ -385,6 +388,7 @@ private:
     void update_oam(int ystart, int yend);
     void update_compositor_config();
     void zero_layer_pool();  // one-time clear of the pool textures (Slice 1 instrument)
+    void zero_vram_textures();  // one-time clear of vram_tex_bg_/vram_tex_obj_ (Slice 1 discriminator)
     void prerender_layer(int layer);
     void prerender_sprites();
     void do_render_sprites(int line);

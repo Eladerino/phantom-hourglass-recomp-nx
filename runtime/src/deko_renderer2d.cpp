@@ -687,6 +687,11 @@ void DekoRenderer2D::update_and_render(int line) {
     if (line == 0) {
         diag_frame_++;
         if (!pool_zeroed_) zero_layer_pool();
+        // Slice 1 discriminator: zero the VRAM textures once per boot
+        // (see zero_vram_textures()). A distinct change from the pool
+        // zeroing, separately revertible — a crash result must not be
+        // confounded by it.
+        if (!vram_zeroed_) zero_vram_textures();
     }
     ensure_frame_ubos();
     const uint32_t palmask = 1 << (GPU2D.Num * 2);
@@ -1558,6 +1563,38 @@ void DekoRenderer2D::zero_layer_pool() {
     }
     pool_zeroed_ = true;
     deko2d_diag(GPU2D.Num, "layer pool zeroed (%u textures)", kLayerPoolCount);
+}
+
+// Slice 1 discriminator: zero the VRAM textures once per boot. The
+// prerenders sample vram_tex_bg_/vram_tex_obj_, but the VRAM upload is
+// gated on screenon, which is false while DispCnt=0 during boot — so the
+// prerenders render stale GPU heap memory through the real palette, which
+// is the source-proven static. deko3d memblocks are never zeroed. Clearing
+// the two textures once (in the first frame's command buffer, before any
+// prerender — same route as zero_layer_pool()) makes the static become
+// solid BackColor if the mechanism is right. Later VRAM uploads overwrite
+// the zeroed regions as rows become dirty, so this cannot break later
+// rendering. Distinct from the pool zeroing and separately revertible.
+void DekoRenderer2D::zero_vram_textures() {
+    DkCmdBuf cmd = parent_.cmd();
+    const uint32_t num = GPU2D.Num;
+    const uint32_t bgheight = (num == 0) ? 512 : 128;
+    const uint32_t objheight = (num == 0) ? 256 : 128;
+    const DkImage* tex[2] = {&vram_tex_bg_, &vram_tex_obj_};
+    const uint32_t height[2] = {bgheight, objheight};
+    for (int i = 0; i < 2; i++) {
+        DkImageView view;
+        dkImageViewDefaults(&view, tex[i]);
+        dkCmdBufBindRenderTarget(cmd, &view, nullptr);
+        const DkViewport vp{0, 0, 1024.0f, (float)height[i], 0, 1};
+        dkCmdBufSetViewports(cmd, 0, &vp, 1);
+        const DkScissor sc{0, 0, 1024, height[i]};
+        dkCmdBufSetScissors(cmd, 0, &sc, 1);
+        dkCmdBufClearColorSint(cmd, 0, 0xF, 0, 0, 0, 0);
+    }
+    vram_zeroed_ = true;
+    deko2d_diag(GPU2D.Num, "VRAM textures zeroed (bg %ux%u, obj %ux%u)",
+                1024, bgheight, 1024, objheight);
 }
 
 void DekoRenderer2D::prerender_layer(int layer) {

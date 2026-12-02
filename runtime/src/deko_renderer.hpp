@@ -20,6 +20,12 @@
 // (the in-order queue guarantees the copy completes before the next frame's
 // draw to the same RT); the staging buffers are (2 frames x 2 screens).
 //
+// DISCRIMINATOR TEST (Slice 1 crash, frame 2): single-slot mode is
+// currently forced in VBlank() — slot 0 always, wait on the just-submitted
+// fence, no slot advance. The two-slot description above is the design;
+// the single-slot block in VBlank() is the test. Revert it to restore
+// the two-slot flow.
+//
 // Built always on Switch (runtime/CMakeLists.txt); never included on host
 // builds. The only files in the runtime that include <deko3d.h> are
 // deko_renderer.* and deko_renderer2d.*.

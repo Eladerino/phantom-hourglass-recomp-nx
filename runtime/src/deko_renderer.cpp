@@ -668,11 +668,27 @@ void DekoRenderer::VBlank() {
     const auto t0 = std::chrono::steady_clock::now();
     const uint32_t s = slot_;
     DkCmdBuf cmd = cmd_[s];
+    // Slice 1 discriminator instrument: the frame being submitted is
+    // frame_+1; the [diag] markers below are gated to frames 1-120 (the
+    // crash is in frames 2-59, so the window covers it). If the single-slot
+    // build still crashes, the last marker pins the crash to a sub-region.
+    const uint64_t f = frame_ + 1;
+    const bool diag_window = (f <= 120);
 
     Rend2D_A->VBlank();
     Rend2D_B->VBlank();
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu engines done\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
 
     render_screen(last_line_, 192);
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu composite done\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
 
     if (GPU.CaptureEnable) {
         // Slice 1: DoCapture is a no-op (capture is Slice 3).
@@ -691,24 +707,73 @@ void DekoRenderer::VBlank() {
         const DkCopyBuf dst{dkMemBlockGetGpuAddr(staging_[s][screen]), 0, 0};
         dkCmdBufCopyImageToBuffer(cmd, &v, &rect, &dst, 0);
     }
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu readback done\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
 
     dkCmdBufSignalFence(cmd, &fence_[s], true);
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu fence signaled\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
     dkQueueSubmitCommands(queue_, dkCmdBufFinishList(cmd));
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu submitted\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
     dkQueueFlush(queue_);
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu flushed\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
     fenced_[s] = true;
     last_slot_ = s;
     frame_++;
 
+    // DISCRIMINATOR TEST (Slice 1 crash, frame 2): single-slot mode — force
+    // slot 0 always (the spike's serialize-per-frame pattern via the fence).
+    // Frame 2 is the first frame ever to record into and submit from cmd_[1];
+    // the two-cmdbuf / slot-1 first-use pattern is Slice-1-new and unproven
+    // past frame 1. Staying on cmd_[0] tests whether that pattern is the
+    // crash. Wait on the JUST-submitted slot's own fence, then Clear +
+    // AddMemory cmd_[0] after its own fence signals. The fence wait also
+    // serializes the per-slot resources (bump, aux staging, scanline UBOs):
+    // the previous frame's GPU work is done before the next frame records
+    // into slot 0 again. Revert: delete this block and restore the two-slot
+    // block below it.
+    dkFenceWait(&fence_[s], -1);
+    fenced_[s] = false;
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu fence waited\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
+    // slot_ stays 0; do not advance.
+    dkCmdBufClear(cmd_[0]);
+    dkCmdBufAddMemory(cmd_[0], cmdmem_[0], 0, kCmdSize - kCmdSlack);
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu cmdbuf re-primed\n",
+                     (unsigned long long)f);
+        std::fflush(stderr);
+    }
+
+    // DISCRIMINATOR: two-slot path disabled (see the single-slot block
+    // above). Revert by deleting that block and uncommenting this one.
     // The other slot's resources (bump, aux staging, scanline UBOs) are
     // reused by the next frame's recording; wait until its fence passes.
-    const uint32_t next = s ^ 1;
-    if (fenced_[next]) {
-        dkFenceWait(&fence_[next], -1);
-        fenced_[next] = false;
-    }
-    slot_ = next;
-    dkCmdBufClear(cmd_[slot_]);
-    dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdSize - kCmdSlack);
+    // const uint32_t next = s ^ 1;
+    // if (fenced_[next]) {
+    //     dkFenceWait(&fence_[next], -1);
+    //     fenced_[next] = false;
+    // }
+    // slot_ = next;
+    // dkCmdBufClear(cmd_[slot_]);
+    // dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdSize - kCmdSlack);
 
     const auto t1 = std::chrono::steady_clock::now();
     vblank_s_ += std::chrono::duration<double>(t1 - t0).count();
@@ -753,6 +818,16 @@ void DekoRenderer::SyncVRAMCapture(melonDS::u32 bank, melonDS::u32 start, melonD
 
 bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     if (!ready_) return false;
+    // Slice 1 discriminator instrument: GetFramebuffers entry marker
+    // (frames 1-120). frame_ counts completed frames, so this is the frame
+    // whose GPU work just completed. The crash is in the VBlank ->
+    // GetFramebuffers region on frame 2, so the entry/return pair brackets
+    // it; the log's last line pins the exact crash frame.
+    if (frame_ >= 1 && frame_ <= 120) {
+        std::fprintf(stderr, "[diag] GetFramebuffers entry frame %llu\n",
+                     (unsigned long long)frame_);
+        std::fflush(stderr);
+    }
     // Wait on the most recently submitted frame's fence, flush the CPU
     // cache, return that frame's staging pointers.
     dkFenceWait(&fence_[last_slot_], -1);
