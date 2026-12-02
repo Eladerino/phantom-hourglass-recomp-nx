@@ -97,6 +97,11 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 #ifndef JIT_ENABLED
     // (JIT off: the ARM7 stays on the interpreter, exactly as before this spike.)
     args.JIT = std::nullopt;
+#else
+    // (JIT builds: settings arm7_jit=0 keeps the ARM7 on the interpreter in the same NRO, and jit_fastmem=0 turns
+    // the JIT's fast memory off, so one build can A/B the interpreter, the JIT, and the JIT without fastmem.)
+    if (!options.arm7_jit) args.JIT = std::nullopt;
+    else if (args.JIT) args.JIT->FastMemory = options.jit_fastmem;
 #endif
     args.OutputSampleRate = 48000.0;
     {
@@ -138,8 +143,14 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 #ifdef JIT_ENABLED
     // The JIT's code memory is mapped in the Compiler ctor; a null JitRWStart means the mapping
     // failed and the JIT must never run — the advance loop falls back to the interpreter instead.
-    jit_ok_ = nds->JIT.JITCompiler.JitRWStart != nullptr;
-    if (!jit_ok_) log("JIT: code memory did not map, ARM7 stays on the interpreter\n");
+    if (!options.arm7_jit) {
+        jit_ok_ = false;
+        log("JIT: off by settings (arm7_jit=0), ARM7 on the interpreter\n");
+    } else {
+        jit_ok_ = nds->JIT.JITCompiler.JitRWStart != nullptr;
+        if (!jit_ok_) log("JIT: code memory did not map, ARM7 stays on the interpreter\n");
+        else log("JIT: ARM7 on the JIT (fastmem %s, max block %u)\n", options.jit_fastmem ? "on" : "off", 32u);
+    }
 #endif
 
     // --frame-time (sys split): melonDS times each fired scheduler event inside RunSystem only while this is set.
@@ -605,6 +616,19 @@ void RuntimeImpl::end_frame() {
     perf_mark_ = std::chrono::steady_clock::now();  // the frontend's frame pacing is not emulation time
     if (options.frame_time) track_event_frame();  // (event split: before the 60-frame read-and-reset)
     if (options.frame_time && frames_ % 60 == 0) report_frame_time();
+#ifdef JIT_ENABLED
+    // (ARM7 JIT boot A/B: where both CPUs sit and the IPC handshake state, every 60 frames through frame 1200 —
+    // enough to compare a JIT boot that stalls against the interpreter boot of the same build.)
+    if (frames_ % 60 == 0 && frames_ <= 1200) {
+        melonDS::NDS& b = *nds;
+        // (IPCSYNC 04000180 and IPCFIFOCNT 04000184 reads have no side effects; the IPC members themselves are protected.)
+        log("jit-boot: frame %llu jit=%d arm7 pc %08x cpsr %08x halted %d | ipcsync9 %04x ipcsync7 %04x fifocnt9 %04x fifocnt7 %04x "
+            "| ime7 %u ie7 %08x if7 %08x\n",
+            (unsigned long long)frames_, jit_ok_ ? 1 : 0, b.ARM7.R[15], b.ARM7.CPSR, int(b.ARM7.Halted),
+            unsigned(b.ARM9IORead16(0x04000180)), unsigned(b.ARM7IORead16(0x04000180)), unsigned(b.ARM9IORead16(0x04000184)),
+            unsigned(b.ARM7IORead16(0x04000184)), unsigned(b.IME[1]), b.IE[1], b.IF[1]);
+    }
+#endif
     if (arm7pc_ && frames_ % 60 == 0) arm7pc_->report(frames_ - 59, frames_);
     age_save_request();
     if (load_requested_) {

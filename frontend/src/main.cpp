@@ -297,6 +297,8 @@ struct Settings {
     bool trace_files = false;  // log "frame N: cart read <offset> <file>" each time the cart read moves to another
                                // ROM file (a flight toggle, not a menu row: names the file behind an event burst).
     bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
+    bool arm7_jit = true;      // JIT builds only: ARM7 on the JIT (0: interpreter; a flight toggle, not a menu row)
+    bool jit_fastmem = true;   // JIT builds only: the JIT's fast memory (a flight toggle, not a menu row)
                                // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
     bool gyro = true;          // aim the touch cursor with the controller gyro while it is on (a flight toggle,
                                // not a menu row: 0 forces stick-only; the sensor is read only while cursor_active).
@@ -336,6 +338,8 @@ Settings load_settings(const fs::path& p) {
         else if (k == "gx_probe") s.gx_probe = v == "1";
         else if (k == "trace_files") s.trace_files = v == "1";
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
+        else if (k == "arm7_jit") s.arm7_jit = v == "1";
+        else if (k == "jit_fastmem") s.jit_fastmem = v == "1";
         else if (k == "frame_time") s.frame_time = v == "1";
         else if (k == "gyro") s.gyro = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
@@ -373,6 +377,8 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "gx_probe=" << (s.gx_probe ? 1 : 0) << "\n";
     f << "trace_files=" << (s.trace_files ? 1 : 0) << "\n";
     f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
+    f << "arm7_jit=" << (s.arm7_jit ? 1 : 0) << "\n";
+    f << "jit_fastmem=" << (s.jit_fastmem ? 1 : 0) << "\n";
     f << "gyro=" << (s.gyro ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_map=" << ph::pad_map_string(s.buttons) << "\n";
@@ -1914,6 +1920,8 @@ int main(int argc, char** argv) {
     args.options.gx_probe = gx_probe_arg || settings.gx_probe;  // (with interpolate: the gx-interp counts in stderr.log)
     args.options.trace_files = settings.trace_files;  // (cart file trace: settings.ini only)
     args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
+    args.options.arm7_jit = settings.arm7_jit;
+    args.options.jit_fastmem = settings.jit_fastmem;
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),
