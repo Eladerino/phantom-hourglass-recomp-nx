@@ -66,6 +66,7 @@ public:
     DkDevice device() const { return device_; }
     DkCmdBuf cmd() const { return cmd_[slot_]; }
     uint32_t slot() const { return slot_; }
+    uint32_t aux_usage_mask() const { return aux_usage_mask_; }
     DekoShaders& shaders() { return *shaders_; }
     bool need_partial_render() const { return need_partial_render_; }
 

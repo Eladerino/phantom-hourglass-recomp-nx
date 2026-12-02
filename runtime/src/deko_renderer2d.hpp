@@ -325,6 +325,18 @@ private:
     uint32_t bump_off_ = 0;
     uint32_t bump_slot_ = 0;
 
+    // Slice 1 crash instrument (frames 1-120 [diag] log + zero-size guard).
+    // diag_frame_ counts frames (incremented at update_and_render line 0).
+    // diag_layer_log_frame_ gates the update_layer_config block to once
+    // per frame. diag_layer_skipped_ records whether update_layer_config
+    // skipped each layer (layertype 0) on its last run. pool_zeroed_
+    // tracks the one-time layer-pool clear (a GPU resource, NOT reset by
+    // Reset() — like static_uploaded_).
+    uint64_t diag_frame_ = 0;
+    uint64_t diag_layer_log_frame_ = 0;
+    bool diag_layer_skipped_[4] = {};
+    bool pool_zeroed_ = false;
+
     bool ready_ = false;
     DekoRenderer& parent_;
 
@@ -372,6 +384,7 @@ private:
     void update_scanline_config(int line);
     void update_oam(int ystart, int yend);
     void update_compositor_config();
+    void zero_layer_pool();  // one-time clear of the pool textures (Slice 1 instrument)
     void prerender_layer(int layer);
     void prerender_sprites();
     void do_render_sprites(int line);

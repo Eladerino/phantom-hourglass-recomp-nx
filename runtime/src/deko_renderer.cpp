@@ -656,6 +656,15 @@ void DekoRenderer::render_screen(int ystart, int yend) {
 
 void DekoRenderer::VBlank() {
     if (!ready_) return;
+    // Slice 1 crash instrument: VBlank entry marker (frames 1-120).
+    // frame_ counts completed frames, so the frame being submitted is
+    // frame_+1 (matching the engines' diag_frame_). The log's last line
+    // pins the exact crash frame.
+    if (frame_ + 1 <= 120) {
+        std::fprintf(stderr, "[diag] VBlank entry frame %llu\n",
+                     (unsigned long long)(frame_ + 1));
+        std::fflush(stderr);
+    }
     const auto t0 = std::chrono::steady_clock::now();
     const uint32_t s = slot_;
     DkCmdBuf cmd = cmd_[s];
@@ -751,6 +760,15 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, kFrameBytes);
     *top = staging_cpu_[last_slot_][0];
     *bottom = staging_cpu_[last_slot_][1];
+    // Slice 1 crash instrument: GetFramebuffers return marker (frames
+    // 1-120). frame_ counts completed frames, so this is the frame whose
+    // GPU work just completed. The log's last line pins the exact crash
+    // frame.
+    if (frame_ >= 1 && frame_ <= 120) {
+        std::fprintf(stderr, "[diag] GetFramebuffers return frame %llu\n",
+                     (unsigned long long)frame_);
+        std::fflush(stderr);
+    }
     return true;
 }
 

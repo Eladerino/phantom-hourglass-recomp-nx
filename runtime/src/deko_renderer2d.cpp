@@ -48,6 +48,18 @@ void deko2d_log(int num, const char* fmt, ...) {
     std::fflush(stderr);
 }
 
+// Slice 1 crash instrument log: "[diag] [2D-A] ..." so the lines are
+// greppable as [diag] (like the parent's) and carry the engine tag.
+void deko2d_diag(int num, const char* fmt, ...) {
+    std::va_list ap;
+    va_start(ap, fmt);
+    std::fprintf(stderr, "[diag] [2D-%c] ", num ? 'B' : 'A');
+    std::vfprintf(stderr, fmt, ap);
+    std::fprintf(stderr, "\n");
+    va_end(ap);
+    std::fflush(stderr);
+}
+
 uint32_t align_up(uint32_t x, uint32_t a) { return (x + (a - 1)) & ~(a - 1); }
 
 // Range check on a raw bitfield, clamped to the field size. Same mask math
@@ -670,6 +682,12 @@ void DekoRenderer2D::upload_static_textures() {
 }
 
 void DekoRenderer2D::update_and_render(int line) {
+    // Slice 1 crash instrument: count frames (line 0 = frame start) and
+    // zero the layer pool once per boot (see zero_layer_pool()).
+    if (line == 0) {
+        diag_frame_++;
+        if (!pool_zeroed_) zero_layer_pool();
+    }
     ensure_frame_ubos();
     const uint32_t palmask = 1 << (GPU2D.Num * 2);
 
@@ -777,6 +795,21 @@ void DekoRenderer2D::update_and_render(int line) {
     }
 
     if (layer_pre_dirty) comp_dirty = true;
+
+    // Slice 1 crash instrument: per-frame [diag] header (frames 1-120,
+    // once per update_and_render line 0). Live GPU2D registers (the
+    // snapshot below is still the previous frame's); layer_pre_dirty is
+    // this line's; PaletteDirty is still live here (cleared later in this
+    // call); num_sprites_/sprite_dirty_ are the engine's; aux_mask/slot
+    // are the parent's (aux_mask is sticky — the previous frame's usage).
+    if (line == 0 && diag_frame_ >= 1 && diag_frame_ <= 120) {
+        deko2d_diag(GPU2D.Num,
+                    "frame %llu DispCnt=0x%08x BGmode=%u BGCnt=[0x%04x 0x%04x 0x%04x 0x%04x] LayerEnable=0x%02x layer_pre_dirty=0x%x PaletteDirty=0x%x num_sprites=%d sprite_dirty=%d aux_mask=0x%x slot=%u",
+                    (unsigned long long)diag_frame_, GPU2D.DispCnt, GPU2D.DispCnt & 0x7,
+                    GPU2D.BGCnt[0], GPU2D.BGCnt[1], GPU2D.BGCnt[2], GPU2D.BGCnt[3],
+                    GPU2D.LayerEnable, layer_pre_dirty, GPU.PaletteDirty, num_sprites_,
+                    (int)sprite_dirty_, parent_.aux_usage_mask(), parent_.slot());
+    }
 
     if (parent_.need_partial_render()) comp_dirty = true;
 
@@ -903,6 +936,12 @@ void DekoRenderer2D::update_and_render(int line) {
 void DekoRenderer2D::DrawScanline(uint32_t line) { update_and_render((int)line); }
 
 void DekoRenderer2D::VBlank() {
+    // Slice 1 crash instrument: VBlank entry marker (frames 1-120). The
+    // log's last line pins the exact crash frame.
+    if (diag_frame_ >= 1 && diag_frame_ <= 120) {
+        deko2d_diag(GPU2D.Num, "frame %llu VBlank entry",
+                    (unsigned long long)diag_frame_);
+    }
     do_render_sprites(192);
     render_screen(last_line_, 192);
 
@@ -1107,6 +1146,7 @@ void DekoRenderer2D::update_layer_config() {
 
     for (int layer = 0; layer < 4; layer++) {
         int type = layertype[layer];
+        diag_layer_skipped_[layer] = (type == 0);
         if (!type) continue;
 
         uint16_t bgcnt = GPU2D.BGCnt[layer];
@@ -1283,6 +1323,23 @@ void DekoRenderer2D::update_layer_config() {
     if (gpu) {
         std::memcpy(bump_cpu(gpu), &layer_config_, sizeof(layer_config_));
         layer_cfg_gpu_ = gpu;
+    }
+
+    // Slice 1 crash instrument: per-layer config block, once per frame
+    // (frames 1-120). Type/Size/pool-idx are the post-update values;
+    // skipped = layertype was 0 (BG modes 6/7 leave layers unconfigured,
+    // so the config stays at Reset zeros: Type 0, Size (0,0)). If this
+    // does not run in a frame, the config is unchanged from the previous
+    // frame's block.
+    if (diag_frame_ >= 1 && diag_frame_ <= 120 && diag_layer_log_frame_ != diag_frame_) {
+        diag_layer_log_frame_ = diag_frame_;
+        for (int layer = 0; layer < 4; layer++) {
+            auto& cfg = layer_config_.uBGConfig[layer];
+            deko2d_diag(GPU2D.Num, "frame %llu L%d: Type=%u Size=%ux%u pool=%u skipped=%d",
+                        (unsigned long long)diag_frame_, layer, cfg.Type, cfg.Size[0],
+                        cfg.Size[1], bg_layer_pool_idx_[layer],
+                        (int)diag_layer_skipped_[layer]);
+        }
     }
 }
 
@@ -1476,10 +1533,61 @@ void DekoRenderer2D::update_compositor_config() {
     }
 }
 
+// Slice 1 crash instrument: zero the layer pool textures once per boot.
+// The pool images are GPU-only memory (never CPU-visible), so they start
+// uninitialized; the compositor samples them, so a never-prerendered layer
+// reads garbage VRAM. Clearing them once (in the first frame's command
+// buffer, before any prerender) makes a never-prerendered layer read black
+// instead — separating 'prerender never ran' from 'prerender ran but
+// produced garbage' on the next flight's captures. Every later draw
+// rebinds its own render target / viewport / scissor, so the state
+// disturbance is harmless; RT-to-RT writes in one command buffer need no
+// barrier (the existing prerender→composite barriers already cover the
+// pool's RT-to-texture transition).
+void DekoRenderer2D::zero_layer_pool() {
+    DkCmdBuf cmd = parent_.cmd();
+    for (uint32_t i = 0; i < kLayerPoolCount; i++) {
+        DkImageView view;
+        dkImageViewDefaults(&view, &layer_pool_[i]);
+        dkCmdBufBindRenderTarget(cmd, &view, nullptr);
+        const DkViewport vp{0, 0, (float)kLayerPoolSize[i][0], (float)kLayerPoolSize[i][1], 0, 1};
+        dkCmdBufSetViewports(cmd, 0, &vp, 1);
+        const DkScissor sc{0, 0, kLayerPoolSize[i][0], kLayerPoolSize[i][1]};
+        dkCmdBufSetScissors(cmd, 0, &sc, 1);
+        dkCmdBufClearColorSint(cmd, 0, 0xF, 0, 0, 0, 0);
+    }
+    pool_zeroed_ = true;
+    deko2d_diag(GPU2D.Num, "layer pool zeroed (%u textures)", kLayerPoolCount);
+}
+
 void DekoRenderer2D::prerender_layer(int layer) {
     auto& cfg = layer_config_.uBGConfig[layer];
 
+    // Slice 1 crash instrument: every prerender call (frames 1-120) with
+    // the config it actually draws with.
+    if (diag_frame_ >= 1 && diag_frame_ <= 120) {
+        deko2d_diag(GPU2D.Num, "frame %llu prerender_layer L%d Type=%u Size=%ux%u pool=%u",
+                    (unsigned long long)diag_frame_, layer, cfg.Type, cfg.Size[0], cfg.Size[1],
+                    bg_layer_pool_idx_[layer]);
+    }
+
     if (cfg.Type >= 6) return;
+
+    // Slice 1 crash guard: a zero-size viewport/scissor is illegal (Vulkan
+    // forbids viewport width/height 0; deko3d performs no validation, so it
+    // goes straight to the NV GPU and can fault). A layer whose config was
+    // never written (BG modes 6/7 leave layertype 0, update_layer_config
+    // skips it) keeps Size (0,0). A zero-size layer has no pixels to draw;
+    // skipping it is always correct. The guard itself applies always; only
+    // the skip log is gated to the instrument window (frames 1-120).
+    if (cfg.Size[0] == 0 || cfg.Size[1] == 0) {
+        if (diag_frame_ >= 1 && diag_frame_ <= 120) {
+            deko2d_diag(GPU2D.Num, "frame %llu prerender_layer L%d SKIP zero-size (Type=%u Size=%ux%u)",
+                        (unsigned long long)diag_frame_, layer, cfg.Type, cfg.Size[0],
+                        cfg.Size[1]);
+        }
+        return;
+    }
 
     if (!parent_.shaders().Compiled(DekoShaderId::FullscreenVS) ||
         !parent_.shaders().Compiled(DekoShaderId::LayerPreFS))
