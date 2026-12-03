@@ -299,6 +299,9 @@ struct Settings {
     bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
     bool arm7_jit = true;      // JIT builds only: ARM7 on the JIT (0: interpreter; a flight toggle, not a menu row)
     bool jit_fastmem = true;   // JIT builds only: the JIT's fast memory (a flight toggle, not a menu row)
+    int jit_block = 32;        // JIT builds only: max block size 1-32 (a flight toggle, not a menu row)
+    bool jit_literal = true;   // JIT builds only: literal optimization (a flight toggle, not a menu row)
+    bool jit_branch = true;    // JIT builds only: branch optimizations (a flight toggle, not a menu row)
                                // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
     bool gyro = true;          // aim the touch cursor with the controller gyro while it is on (a flight toggle,
                                // not a menu row: 0 forces stick-only; the sensor is read only while cursor_active).
@@ -340,6 +343,9 @@ Settings load_settings(const fs::path& p) {
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
         else if (k == "arm7_jit") s.arm7_jit = v == "1";
         else if (k == "jit_fastmem") s.jit_fastmem = v == "1";
+        else if (k == "jit_block") s.jit_block = std::clamp(std::atoi(v.c_str()), 1, 32);
+        else if (k == "jit_literal") s.jit_literal = v == "1";
+        else if (k == "jit_branch") s.jit_branch = v == "1";
         else if (k == "frame_time") s.frame_time = v == "1";
         else if (k == "gyro") s.gyro = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
@@ -379,6 +385,9 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
     f << "arm7_jit=" << (s.arm7_jit ? 1 : 0) << "\n";
     f << "jit_fastmem=" << (s.jit_fastmem ? 1 : 0) << "\n";
+    f << "jit_block=" << s.jit_block << "\n";
+    f << "jit_literal=" << (s.jit_literal ? 1 : 0) << "\n";
+    f << "jit_branch=" << (s.jit_branch ? 1 : 0) << "\n";
     f << "gyro=" << (s.gyro ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_map=" << ph::pad_map_string(s.buttons) << "\n";
@@ -1922,6 +1931,9 @@ int main(int argc, char** argv) {
     args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
     args.options.arm7_jit = settings.arm7_jit;
     args.options.jit_fastmem = settings.jit_fastmem;
+    args.options.jit_block = unsigned(settings.jit_block);
+    args.options.jit_literal = settings.jit_literal;
+    args.options.jit_branch = settings.jit_branch;
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),

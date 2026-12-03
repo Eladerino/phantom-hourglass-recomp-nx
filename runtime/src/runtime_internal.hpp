@@ -182,6 +182,15 @@ private:
     bool load_pending_ = false;     // on the root fiber (run())
 #ifdef JIT_ENABLED
     bool jit_ok_ = false;           // the ARM7 JIT's code memory mapped (checked once after NDS construction)
+    // jit-boot SWI trace (frames <= 1200, when --arm7-pc does not own the JumpTo hook): the ARM7's exception entries
+    // seen through ARMv4::JumpTo, which the JIT reaches too (SWIs and IRQ entries run on the interpreter fallback).
+    static void jitboot_jump_hook(void* context, u32 r15, u32 to);
+    u32 jb_swi7_[33] = {};          // ARM7 SWIs by number since the last jit-boot line (32 = out of range)
+    u32 jb_irq7_ = 0;               // ARM7 IRQ entries since the last jit-boot line
+    u32 jb_swi7_logged_ = 0;        // individual jit-swi lines written (capped)
+    u32 jb_swi9_wait_ = 0;          // ARM9 WaitByLoop SWIs since the last jit-boot line
+    u32 jb_swi9_wait_pc_ = 0;       // where the last one came from
+    bool jb_hook_ = false;          // jitboot_jump_hook installed
 #endif
     std::vector<uint8_t> load_data_;
     u32 boot_ctx_ = 0;              // the OSContext a loaded state's OS_LoadContext loads

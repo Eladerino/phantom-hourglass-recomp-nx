@@ -124,6 +124,9 @@ struct RuntimeOptions {
     bool arm7_pc = false;      // log where the ARM7 executes (per region) and ARM9 bypass stores into ARM7 code
     bool arm7_jit = true;      // JIT builds only (PH_ARM7_JIT): run the ARM7 on the JIT (false: interpreter, same build)
     bool jit_fastmem = true;   // JIT builds only: the JIT's fast memory (false: every ARM7 load/store through the bus)
+    unsigned jit_block = 32;   // JIT builds only: the JIT's maximum block size in instructions (1-32)
+    bool jit_literal = true;   // JIT builds only: the JIT's literal optimization (PC-relative loads folded at compile)
+    bool jit_branch = true;    // JIT builds only: the JIT's branch optimizations (blocks follow static branches)
                                // every 60 frames (arm7_pc_probe.hpp; interpreter builds only)
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt

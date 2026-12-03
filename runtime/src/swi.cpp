@@ -200,6 +200,10 @@ void RuntimeImpl::swi(u32 number, u32 pc) {
     switch (number) {
     case 0x03:  // WaitByLoop
         cpu.cycles += int64_t(cpu.r[0]) * 4;
+#ifdef JIT_ENABLED
+        jb_swi9_wait_++;  // (jit-boot line: where the ARM9 waits)
+        jb_swi9_wait_pc_ = pc;
+#endif
         break;
     case 0x06:  // Halt
         halt();

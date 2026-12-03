@@ -101,7 +101,14 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     // (JIT builds: settings arm7_jit=0 keeps the ARM7 on the interpreter in the same NRO, and jit_fastmem=0 turns
     // the JIT's fast memory off, so one build can A/B the interpreter, the JIT, and the JIT without fastmem.)
     if (!options.arm7_jit) args.JIT = std::nullopt;
-    else if (args.JIT) args.JIT->FastMemory = options.jit_fastmem;
+    else if (args.JIT) {
+        args.JIT->FastMemory = options.jit_fastmem;
+        // (jit-boot bisect: settings jit_block / jit_literal / jit_branch turn the JIT's block-level optimizations
+        // down; jit_block=1 jit_literal=0 jit_branch=0 is the JIT at its plainest.)
+        args.JIT->MaxBlockSize = std::clamp(options.jit_block, 1u, 32u);
+        args.JIT->LiteralOptimizations = options.jit_literal;
+        args.JIT->BranchOptimizations = options.jit_branch;
+    }
 #endif
     args.OutputSampleRate = 48000.0;
     {
@@ -149,7 +156,8 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     } else {
         jit_ok_ = nds->JIT.JITCompiler.JitRWStart != nullptr;
         if (!jit_ok_) log("JIT: code memory did not map, ARM7 stays on the interpreter\n");
-        else log("JIT: ARM7 on the JIT (fastmem %s, max block %u)\n", options.jit_fastmem ? "on" : "off", 32u);
+        else log("JIT: ARM7 on the JIT (fastmem %s, max block %u, literal %s, branch %s)\n", options.jit_fastmem ? "on" : "off",
+                 std::clamp(options.jit_block, 1u, 32u), options.jit_literal ? "on" : "off", options.jit_branch ? "on" : "off");
     }
 #endif
 
@@ -189,6 +197,15 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
                 "and the verdict is not valid. Fly this probe on the default (interpreter) build.\n");
 #endif
     }
+#ifdef JIT_ENABLED
+    // jit-boot SWI trace: the ARM7's SWIs and IRQ entries through the boot window, on the JIT and on the interpreter
+    // alike, so the two boots can be compared call by call. (--arm7-pc owns the hook when it is on.)
+    if (!arm7pc_) {
+        melonDS::FfccArm7JumpHookContext = this;
+        melonDS::FfccArm7JumpHook = &RuntimeImpl::jitboot_jump_hook;
+        jb_hook_ = true;
+    }
+#endif
     apply_cpu_speed(options.cpu_speed);
     nds->SetupDirectBoot("game.nds");
     nds->Start();
@@ -290,6 +307,34 @@ void RuntimeImpl::arm7pc_jump_hook(void* context, u32 r15, u32 to) {
     self->arm7pc_->on_jump(r15, to);
     if (!self->arm7pc_->new_watch.empty()) self->arm7pc_apply_watch();
 }
+
+#ifdef JIT_ENABLED
+// An ARM7 exception entry: JumpTo to the SWI (0x08) or IRQ (0x18) vector. A_SVC/T_SVC have already switched to SVC
+// mode and set R14_svc (the return address) and SPSR_svc (the caller's CPSR) when they call JumpTo; the BIOS takes the
+// SWI number from the byte at R14-2, so that byte is logged as the BIOS will see it.
+void RuntimeImpl::jitboot_jump_hook(void* context, u32 r15, u32 to) {
+    RuntimeImpl* self = static_cast<RuntimeImpl*>(context);
+    melonDS::ARMv4& a7 = self->nds->ARM7;
+    if (to == 0x18) {
+        self->jb_irq7_++;
+        return;
+    }
+    if (to != 0x08) return;
+    const u32 lr = a7.R[14];
+    const bool thumb = a7.R_SVC[2] & 0x20;
+    // (main RAM and WRAM reads have no side effects; a caller anywhere else is not read)
+    const u32 at = lr - 2;
+    const bool readable = at >= 0x02000000 && at < 0x04000000;
+    const u32 num = readable ? self->nds->ARM7Read8(at) : 0xFFu;
+    self->jb_swi7_[num < 32 ? num : 32]++;
+    if (self->jb_swi7_logged_ < 200) {
+        self->jb_swi7_logged_++;
+        log("jit-swi: #%u frame %llu swi %02x%s from %08x (%s) r0 %08x r1 %08x r2 %08x r3 %08x sp %08x r15 %08x\n",
+            self->jb_swi7_logged_, (unsigned long long)self->frames_, num, readable ? "" : " (unread)",
+            lr - (thumb ? 2u : 4u), thumb ? "thumb" : "arm", a7.R[0], a7.R[1], a7.R[2], a7.R[3], a7.R[13], r15);
+    }
+}
+#endif
 
 void RuntimeImpl::arm7pc_apply_watch() {
     if (write_pages_.size() == (1u << 20))  // (before the first map_pages, map_pages applies them)
@@ -627,6 +672,28 @@ void RuntimeImpl::end_frame() {
             (unsigned long long)frames_, jit_ok_ ? 1 : 0, b.ARM7.R[15], b.ARM7.CPSR, int(b.ARM7.Halted),
             unsigned(b.ARM9IORead16(0x04000180)), unsigned(b.ARM7IORead16(0x04000180)), unsigned(b.ARM9IORead16(0x04000184)),
             unsigned(b.ARM7IORead16(0x04000184)), unsigned(b.IME[1]), b.IE[1], b.IF[1]);
+        // The ARM7's registers as it stands (in the BIOS's WaitByLoop: r0 is the count left, r14 the SWI wrapper's
+        // caller, since system mode shares r14 with user mode), the NitroSDK boot lock word (HW_INIT_LOCK_BUF,
+        // 027FFFF0: lockFlag, then ownerID | extension << 16), and the SWIs each CPU made since the last line.
+        auto ram32 = [&](u32 a) { u32 v; std::memcpy(&v, &b.MainRAM[a & b.MainRAMMask], 4); return v; };
+        std::string swis;
+        for (int k = 0; k <= 32; k++)
+            if (jb_swi7_[k]) {
+                char t[24];
+                std::snprintf(t, sizeof t, " %s%02x:%u", k == 32 ? ">" : "", k == 32 ? 0x1Fu : unsigned(k), jb_swi7_[k]);
+                swis += t;
+            }
+        log("jit-boot: frame %llu regs r0 %08x r1 %08x r2 %08x r3 %08x r12 %08x sp %08x lr %08x | lock %08x %08x %08x "
+            "| arm7 swi%s irq %u | arm9 waitbyloop %u last from %08x\n",
+            (unsigned long long)frames_, b.ARM7.R[0], b.ARM7.R[1], b.ARM7.R[2], b.ARM7.R[3], b.ARM7.R[12], b.ARM7.R[13],
+            b.ARM7.R[14], ram32(0x027FFFF0), ram32(0x027FFFF4), ram32(0x027FFFF8), swis.empty() ? " none" : swis.c_str(),
+            jb_irq7_, jb_swi9_wait_, jb_swi9_wait_pc_);
+        std::fill(std::begin(jb_swi7_), std::end(jb_swi7_), 0u);
+        jb_irq7_ = jb_swi9_wait_ = 0;
+        if (frames_ == 1200 && jb_hook_) {
+            melonDS::FfccArm7JumpHook = nullptr;  // (the window is over: no per-jump call from here on)
+            jb_hook_ = false;
+        }
     }
 #endif
     if (arm7pc_ && frames_ % 60 == 0) arm7pc_->report(frames_ - 59, frames_);
