@@ -148,6 +148,7 @@ private:
     uint32_t bump_slot_ = 0;
     uint64_t bump_epoch_ = ~0ull;  // gpu_epoch_ the bump offset belongs to
     uint64_t gpu_epoch_ = 0;       // see gpu_epoch()
+    DkMemBlock dump_mem_ = nullptr;  // black-screen dump: engine outputs A/B readback
 
     // The engines, typed (the base owns the same objects as Rend2D_A/B).
     DekoRenderer2D* rend2d_a_ = nullptr;

@@ -844,7 +844,7 @@ void DekoRenderer2D::update_and_render(int line) {
     // this line's; PaletteDirty is still live here (cleared later in this
     // call); num_sprites_/sprite_dirty_ are the engine's; aux_mask/slot
     // are the parent's (aux_mask is sticky — the previous frame's usage).
-    if (line == 0 && diag_frame_ >= 1 && diag_frame_ <= 120) {
+    if (line == 0 && ((diag_frame_ >= 1 && diag_frame_ <= 120) || (diag_frame_ % 60) == 0)) {
         deko2d_diag(GPU2D.Num,
                     "frame %llu DispCnt=0x%08x BGmode=%u BGCnt=[0x%04x 0x%04x 0x%04x 0x%04x] LayerEnable=0x%02x layer_pre_dirty=0x%x PaletteDirty=0x%x num_sprites=%d sprite_dirty=%d aux_mask=0x%x slot=%u",
                     (unsigned long long)diag_frame_, GPU2D.DispCnt, GPU2D.DispCnt & 0x7,
