@@ -368,7 +368,7 @@ void DekoRenderer2D::Reset() {
     sprite_cfg_gpu_ = 0;
     sprite_cfg_size_ = 0;
     comp_cfg_gpu_ = 0;
-    frame_ubos_slot_ = 0xFFFFFFFFu;
+    frame_ubos_epoch_ = ~0ull;
     // static_uploaded_ is NOT reset: the mosaic LUT and black3d textures
     // are GPU resources, not register state, and survive a reset.
 }
@@ -394,20 +394,41 @@ void DekoRenderer2D::ShaderCompileStep(int& current, int& count) {
 // ---------------------------------------------------------------------------
 
 DkGpuAddr DekoRenderer2D::bump_alloc(uint32_t size, uint32_t align) {
+    // Per-frame staging: reset when the parent's gpu_epoch() moves (after
+    // VBlank's fence wait), not on a slot change. The single-slot build never
+    // changes slot, so keying on it made this bump accumulate across frames
+    // until it overflowed (frame 92 on the Dec 4 UBO re-fly).
     const uint32_t slot = parent_.slot();
-    if (slot != bump_slot_) {
+    const uint64_t epoch = parent_.gpu_epoch();
+    if (slot != bump_slot_ || epoch != bump_epoch_) {
+        if (overflow_count_ > overflow_logged_)
+            deko2d_log(GPU2D.Num, "bump staging overflow: %u more this frame (not logged)",
+                       overflow_count_ - overflow_logged_);
         bump_off_ = 0;
         bump_slot_ = slot;
+        bump_epoch_ = epoch;
+        overflow_logged_ = overflow_count_ = 0;
     }
     const uint32_t off = align_up(bump_off_, align);
     if (off + size > kBumpSize) {
-        deko2d_log(GPU2D.Num, "bump staging overflow (%u + %u > %u), frame data dropped",
-                   off, size, kBumpSize);
+        // A real per-frame overflow: log the first few per frame, count the rest.
+        overflow_count_++;
+        if (overflow_logged_ < 4) {
+            overflow_logged_++;
+            deko2d_log(GPU2D.Num, "bump staging overflow (%u + %u > %u), frame data dropped",
+                       off, size, kBumpSize);
+        }
         return 0;
     }
     bump_off_ = off + size;
     return dkMemBlockGetGpuAddr(bump_[slot]) + off;
 }
+
+uint32_t DekoRenderer2D::bump_used() const {
+    return (bump_epoch_ == parent_.gpu_epoch()) ? bump_off_ : 0u;
+}
+
+uint32_t DekoRenderer2D::bump_capacity() { return kBumpSize; }
 
 DkGpuAddr DekoRenderer2D::bump_gpu_base() const {
     return dkMemBlockGetGpuAddr(bump_[parent_.slot()]);
@@ -632,9 +653,12 @@ bool DekoRenderer2D::is_screen_on() const {
 }
 
 void DekoRenderer2D::ensure_frame_ubos() {
-    const uint32_t slot = parent_.slot();
-    if (frame_ubos_slot_ == slot) return;
-    frame_ubos_slot_ = slot;
+    // Once per frame (keyed on the parent's gpu_epoch(): the bump these
+    // versions live in resets per frame, so a version from an earlier frame
+    // must never be bound again).
+    const uint64_t epoch = parent_.gpu_epoch();
+    if (frame_ubos_epoch_ == epoch) return;
+    frame_ubos_epoch_ = epoch;
     // Descriptors were written once at Init; invalidate the descriptor
     // cache before first use in this frame's cmdbuf (the spike does this
     // at the top of every draw_frame).

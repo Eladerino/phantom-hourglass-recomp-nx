@@ -106,10 +106,14 @@ bool DekoRenderer::make_image(uint32_t w, uint32_t h, DkImageFormat format, uint
 }
 
 // Per-slot bump allocator for the parent's own small UBO versions
-// (FinalPassConfig, 816 B per span). The slot is only reused after its
-// fence passes (see VBlank), so versions written into it stay live.
+// (FinalPassConfig, 816 B per span). It resets once per frame, when
+// gpu_epoch_ moves (after VBlank's fence wait), so versions written in a
+// frame stay live until that frame's GPU work is done. (It used to reset on
+// a slot change only; the single-slot discriminator never changes slot, so
+// the bump filled up and stayed full.)
 DkGpuAddr DekoRenderer::bump_alloc(uint32_t size, uint32_t align) {
-    if (bump_slot_ != slot_) {
+    if (bump_epoch_ != gpu_epoch_ || bump_slot_ != slot_) {
+        bump_epoch_ = gpu_epoch_;
         bump_slot_ = slot_;
         bump_off_ = 0;
     }
@@ -748,6 +752,17 @@ void DekoRenderer::VBlank() {
     // block below it.
     dkFenceWait(&fence_[s], -1);
     fenced_[s] = false;
+    // Staging used by the frame just finished (bytes): frames 1-120, then
+    // every 60th, so a busy frame's size shows before it can overflow.
+    if (diag_window || (f % 60) == 0) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu staging used: 2D-A %u 2D-B %u (of %u) parent %u (of %u)\n",
+                     (unsigned long long)f, rend2d_a_ ? rend2d_a_->bump_used() : 0u,
+                     rend2d_b_ ? rend2d_b_->bump_used() : 0u, DekoRenderer2D::bump_capacity(),
+                     bump_epoch_ == gpu_epoch_ ? bump_off_ : 0u, kParentBumpSize);
+        std::fflush(stderr);
+    }
+    // The frame's GPU work is done: the per-frame staging may be reused.
+    gpu_epoch_++;
     if (diag_window) {
         std::fprintf(stderr, "[diag] VBlank frame %llu fence waited\n",
                      (unsigned long long)f);
@@ -772,6 +787,7 @@ void DekoRenderer::VBlank() {
     //     fenced_[next] = false;
     // }
     // slot_ = next;
+    // gpu_epoch_++;  (keep: the bumps reset on the epoch, not the slot)
     // dkCmdBufClear(cmd_[slot_]);
     // dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdSize - kCmdSlack);
 

@@ -191,6 +191,11 @@ public:
     DkImage output_image() const { return output_; }
     bool ready() const { return ready_; }
 
+    // Staging used so far in the parent's current gpu_epoch() (bytes), and
+    // the bump's size, for the parent's per-frame staging diag line.
+    uint32_t bump_used() const;
+    static uint32_t bump_capacity();
+
     // PostSavestate support (core spec §6.4): drop cached register
     // snapshots and mark all textures dirty. Called by DekoRenderer::
     // PostSavestate. Not part of the Renderer2D interface.
@@ -226,8 +231,9 @@ private:
 
     // Per-slot bump staging (2 MiB per slot): VRAM/palette uploads, UBO
     // versions, param UBOs and sprite vertex data for one frame. Reset
-    // lazily when the parent's slot changes (the parent only switches slots
-    // after the outgoing slot's fence passes).
+    // lazily on the first allocation after the parent's gpu_epoch() moves
+    // (VBlank bumps it right after the frame's fence wait), or on a slot
+    // change.
     static constexpr uint32_t kBumpSize = 2u << 20;
 
     // Per-layer VRAM ranges (tile range + map range, in 512-byte units),
@@ -271,7 +277,7 @@ private:
     DkGpuAddr sprite_cfg_gpu_ = 0;
     uint32_t sprite_cfg_size_ = 0;  // allocated size of the sprite version
     DkGpuAddr comp_cfg_gpu_ = 0;
-    uint32_t frame_ubos_slot_ = 0xFFFFFFFFu;  // slot ensure_frame_ubos() ran in
+    uint64_t frame_ubos_epoch_ = ~0ull;  // parent gpu_epoch() ensure_frame_ubos() ran in
     bool static_uploaded_ = false;  // mosaic LUT + black3d one-time uploads
 
     // --- deko3d resources (per engine) ---
@@ -324,6 +330,9 @@ private:
     DkMemBlock bump_[2] = {};
     uint32_t bump_off_ = 0;
     uint32_t bump_slot_ = 0;
+    uint64_t bump_epoch_ = ~0ull;  // parent gpu_epoch() the offset belongs to
+    uint32_t overflow_logged_ = 0; // overflow lines printed this epoch (capped)
+    uint32_t overflow_count_ = 0;  // overflows this epoch
 
     // Slice 1 crash instrument (frames 1-120 [diag] log + zero-size guard).
     // diag_frame_ counts frames (incremented at update_and_render line 0).

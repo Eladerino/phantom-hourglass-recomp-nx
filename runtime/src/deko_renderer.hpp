@@ -72,6 +72,11 @@ public:
     DkDevice device() const { return device_; }
     DkCmdBuf cmd() const { return cmd_[slot_]; }
     uint32_t slot() const { return slot_; }
+    // Bumps once per VBlank, right after the fence wait proves the frame's GPU
+    // work is done. The per-frame staging (both bumps, the frame UBO versions)
+    // resets on a change of this, not of slot(): the single-slot build never
+    // changes slot(), so keying on it made the bumps accumulate across frames.
+    uint64_t gpu_epoch() const { return gpu_epoch_; }
     uint32_t aux_usage_mask() const { return aux_usage_mask_; }
     DekoShaders& shaders() { return *shaders_; }
     bool need_partial_render() const { return need_partial_render_; }
@@ -141,6 +146,8 @@ private:
     DkMemBlock bump_[2] = {};
     uint32_t bump_off_ = 0;
     uint32_t bump_slot_ = 0;
+    uint64_t bump_epoch_ = ~0ull;  // gpu_epoch_ the bump offset belongs to
+    uint64_t gpu_epoch_ = 0;       // see gpu_epoch()
 
     // The engines, typed (the base owns the same objects as Rend2D_A/B).
     DekoRenderer2D* rend2d_a_ = nullptr;
