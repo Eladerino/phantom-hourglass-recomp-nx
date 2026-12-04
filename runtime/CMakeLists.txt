@@ -23,7 +23,7 @@ if(PH_SWITCH)
   add_subdirectory(third_party/uam)
   target_sources(ntr_runtime PRIVATE src/deko_renderer.cpp src/deko_renderer2d.cpp src/deko_shaders.cpp src/uam_c.cpp)
   target_include_directories(ntr_runtime PRIVATE third_party/uam)  # uam_api.h for uam_c.cpp
-  target_link_libraries(ntr_runtime PRIVATE deko3d)
+  target_link_libraries(ntr_runtime PRIVATE deko3dd)
   # uamlib collides with libEGL.a at the final link: both define the same 545
   # Mesa GLSL-frontend symbols (555 multiple-definition errors, spike build
   # 2026-11-29 step 634/637), because the fork's Mesa presenter links EGL

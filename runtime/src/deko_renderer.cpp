@@ -768,6 +768,15 @@ void DekoRenderer::VBlank() {
                      (unsigned long long)f);
         std::fflush(stderr);
     }
+    // Claude's debug-library discriminator: after the fence wait, log
+    // whether the queue is in an error state. A faulted queue advances
+    // its completion counter so waits end, so "fence waited" alone does
+    // not prove the frame's GPU work finished cleanly.
+    if (diag_window) {
+        std::fprintf(stderr, "[diag] VBlank frame %llu queue error state: %d\n",
+                     (unsigned long long)f, dkQueueIsInErrorState(queue_) ? 1 : 0);
+        std::fflush(stderr);
+    }
     // slot_ stays 0; do not advance.
     dkCmdBufClear(cmd_[0]);
     dkCmdBufAddMemory(cmd_[0], cmdmem_[0], 0, kCmdSize - kCmdSlack);
