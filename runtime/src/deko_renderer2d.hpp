@@ -361,6 +361,7 @@ private:
     // of a fresh region (or 0 on overflow, logged loudly). The CPU address
     // is bump_cpu() + (gpu - bump_gpu()).
     DkGpuAddr bump_alloc(uint32_t size, uint32_t align = 16);
+    DkGpuAddr bump_alloc_ubo(uint32_t size);  // uniform buffers (DK_UNIFORM_BUF_ALIGNMENT)
     DkGpuAddr bump_gpu_base() const;
     void* bump_cpu(DkGpuAddr gpu) const;
     // Upload a CPU buffer into the bump staging and return a DkCopyBuf

@@ -633,7 +633,9 @@ void DekoRenderer::render_screen(int ystart, int yend) {
     }
     dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image);
 
-    DkGpuAddr cfg = bump_alloc(sizeof(DekoFinalPassConfig), 16);
+    // (uniform buffers must start on DK_UNIFORM_BUF_ALIGNMENT)
+    DkGpuAddr cfg = bump_alloc(align_up((uint32_t)sizeof(DekoFinalPassConfig), DK_UNIFORM_BUF_ALIGNMENT),
+                               DK_UNIFORM_BUF_ALIGNMENT);
     if (!cfg) return;
     std::memcpy(bump_cpu(cfg), &final_pass_config_, sizeof(final_pass_config_));
 

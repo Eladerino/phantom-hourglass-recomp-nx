@@ -429,6 +429,14 @@ DkGpuAddr DekoRenderer2D::bump_alloc(uint32_t size, uint32_t align) {
     return dkMemBlockGetGpuAddr(bump_[slot]) + off;
 }
 
+// Uniform buffers must start on DK_UNIFORM_BUF_ALIGNMENT (the debug
+// library's checkBuffers rejects anything else); the size is rounded too so
+// the next allocation does not start mid-block. Texture uploads keep the
+// plain 16-byte bump_alloc.
+DkGpuAddr DekoRenderer2D::bump_alloc_ubo(uint32_t size) {
+    return bump_alloc(align_up(size, DK_UNIFORM_BUF_ALIGNMENT), DK_UNIFORM_BUF_ALIGNMENT);
+}
+
 uint32_t DekoRenderer2D::bump_used() const {
     return (bump_epoch_ == parent_.gpu_epoch()) ? bump_off_ : 0u;
 }
@@ -529,7 +537,7 @@ void DekoRenderer2D::bind_layer_pre_state(uint32_t layer, DkGpuAddr layer_cfg) {
                               sizeof(DekoLayerConfig));
     // uCurBG is a plain uniform in the GL shader; deko3d has no plain
     // uniforms, so it rides in a 16-byte bump-allocated param UBO.
-    DkGpuAddr param = bump_alloc(16, 16);
+    DkGpuAddr param = bump_alloc_ubo(16);
     if (param) {
         int32_t* p = static_cast<int32_t*>(bump_cpu(param));
         p[0] = (int32_t)layer;
@@ -575,7 +583,7 @@ void DekoRenderer2D::bind_sprite_state(DkGpuAddr sprite_cfg, DkGpuAddr mosaic_cf
                               mosaic_cfg, sizeof(DekoSpriteScanlineConfig));
     // uRenderTransparent is a plain uniform in the GL shader; same param-UBO
     // treatment as uCurBG.
-    DkGpuAddr param = bump_alloc(16, 16);
+    DkGpuAddr param = bump_alloc_ubo(16);
     if (param) {
         int32_t* p = static_cast<int32_t*>(bump_cpu(param));
         p[0] = (int32_t)render_transparent;
@@ -670,14 +678,14 @@ void DekoRenderer2D::ensure_frame_ubos() {
     dkCmdBufBarrier(parent_.cmd(), DkBarrier_None, DkInvalidateFlags_Descriptors);
     // Fresh config versions in this slot's bump (see the header note: a
     // version bound by a draw must have been allocated in this frame).
-    DkGpuAddr layer = bump_alloc(sizeof(DekoLayerConfig), 16);
+    DkGpuAddr layer = bump_alloc_ubo((uint32_t)sizeof(DekoLayerConfig));
     if (layer) {
         std::memcpy(bump_cpu(layer), &layer_config_, sizeof(layer_config_));
         layer_cfg_gpu_ = layer;
     }
     const uint32_t sprite_size = (uint32_t)offsetof(DekoSpriteConfig, uOAM) +
                                  (uint32_t)num_sprites_ * sizeof(DekoSpriteConfig::OAM);
-    DkGpuAddr sprite = bump_alloc(sprite_size, 16);
+    DkGpuAddr sprite = bump_alloc_ubo(sprite_size);
     if (sprite) {
         std::memcpy(bump_cpu(sprite), &sprite_config_, sprite_size);
         sprite_cfg_gpu_ = sprite;
@@ -1353,7 +1361,7 @@ void DekoRenderer2D::update_layer_config() {
 
     // Push a fresh LayerConfig version into this frame's bump staging (the
     // GL does one glBufferSubData of the whole struct here).
-    DkGpuAddr gpu = bump_alloc(sizeof(DekoLayerConfig), 16);
+    DkGpuAddr gpu = bump_alloc_ubo((uint32_t)sizeof(DekoLayerConfig));
     if (gpu) {
         std::memcpy(bump_cpu(gpu), &layer_config_, sizeof(layer_config_));
         layer_cfg_gpu_ = gpu;
@@ -1531,7 +1539,7 @@ void DekoRenderer2D::update_oam(int ystart, int yend) {
     // offset 0, so the rotscale sets at the head are included).
     const uint32_t size = (uint32_t)offsetof(DekoSpriteConfig, uOAM) +
                           (uint32_t)num_sprites_ * sizeof(cfg.uOAM[0]);
-    DkGpuAddr gpu = bump_alloc(size, 16);
+    DkGpuAddr gpu = bump_alloc_ubo(size);
     if (gpu) {
         std::memcpy(bump_cpu(gpu), &cfg, size);
         sprite_cfg_gpu_ = gpu;
@@ -1560,7 +1568,7 @@ void DekoRenderer2D::update_compositor_config() {
     compositor_config_.uBlendCoef[1] = evb_;
     compositor_config_.uBlendCoef[2] = evy_;
 
-    DkGpuAddr gpu = bump_alloc(sizeof(DekoCompositorConfig), 16);
+    DkGpuAddr gpu = bump_alloc_ubo((uint32_t)sizeof(DekoCompositorConfig));
     if (gpu) {
         std::memcpy(bump_cpu(gpu), &compositor_config_, sizeof(compositor_config_));
         comp_cfg_gpu_ = gpu;
