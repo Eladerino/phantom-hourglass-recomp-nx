@@ -188,11 +188,16 @@ bool DekoRenderer2D::make_targets() {
     const uint32_t objheight = (num == 0) ? 256 : 128;
     const uint32_t rt_flags = DkImageFlags_UsageRender | DkImageFlags_HwCompression;
 
-    if (!make_image(device, 1024, bgheight, DkImageFormat_R8_Uint, 0, &vram_tex_bg_,
-                    &vram_tex_bg_mem_))
+    // The VRAM textures are upload targets (CopyBufferToImage every frame)
+    // that zero_vram_textures() also binds once as a render target to clear
+    // them, so they need UsageRender (the debug library rejects the bind
+    // without it). No HwCompression: compression buys nothing on an upload
+    // target, and these are written by the copy engine far more than drawn.
+    if (!make_image(device, 1024, bgheight, DkImageFormat_R8_Uint, DkImageFlags_UsageRender,
+                    &vram_tex_bg_, &vram_tex_bg_mem_))
         return false;
-    if (!make_image(device, 1024, objheight, DkImageFormat_R8_Uint, 0, &vram_tex_obj_,
-                    &vram_tex_obj_mem_))
+    if (!make_image(device, 1024, objheight, DkImageFormat_R8_Uint, DkImageFlags_UsageRender,
+                    &vram_tex_obj_, &vram_tex_obj_mem_))
         return false;
     if (!make_image(device, 256, 1 + 4 * 16, DkImageFormat_R16_Uint, 0, &pal_tex_bg_,
                     &pal_tex_bg_mem_))
@@ -1570,9 +1575,8 @@ void DekoRenderer2D::update_compositor_config() {
 // instead — separating 'prerender never ran' from 'prerender ran but
 // produced garbage' on the next flight's captures. Every later draw
 // rebinds its own render target / viewport / scissor, so the state
-// disturbance is harmless; RT-to-RT writes in one command buffer need no
-// barrier (the existing prerender→composite barriers already cover the
-// pool's RT-to-texture transition).
+// disturbance is harmless. A barrier after the clears orders them before
+// the frame's prerender draws and compositor samples.
 void DekoRenderer2D::zero_layer_pool() {
     DkCmdBuf cmd = parent_.cmd();
     for (uint32_t i = 0; i < kLayerPoolCount; i++) {
@@ -1585,6 +1589,9 @@ void DekoRenderer2D::zero_layer_pool() {
         dkCmdBufSetScissors(cmd, 0, &sc, 1);
         dkCmdBufClearColorSint(cmd, 0, 0xF, 0, 0, 0, 0);
     }
+    // Order the clears before anything that later touches these images in
+    // this command buffer (prerender draws, compositor samples).
+    dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image);
     pool_zeroed_ = true;
     deko2d_diag(GPU2D.Num, "layer pool zeroed (%u textures)", kLayerPoolCount);
 }
@@ -1616,6 +1623,11 @@ void DekoRenderer2D::zero_vram_textures() {
         dkCmdBufSetScissors(cmd, 0, &sc, 1);
         dkCmdBufClearColorSint(cmd, 0, 0xF, 0, 0, 0, 0);
     }
+    // The clears are 3D-engine render-target writes; the same command buffer
+    // next copies dirty VRAM rows into these images. Without a barrier the
+    // clear can land after the copy and zero frame 1's uploaded rows (which
+    // are not re-uploaded until they are dirty again).
+    dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image);
     vram_zeroed_ = true;
     deko2d_diag(GPU2D.Num, "VRAM textures zeroed (bg %ux%u, obj %ux%u)",
                 1024, bgheight, 1024, objheight);
