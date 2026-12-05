@@ -117,6 +117,21 @@ std::string win_exe_path() {
 #endif
 
 namespace fs = std::filesystem;
+// Boot trace (Switch, Dec 5 2026 black-screen hang after the upstream merge): one stderr line per startup step
+// between the title line and the "save:" line, so the last line names the step that never returned.
+#ifdef __SWITCH__
+// Written to its own file (opened, appended, closed per step), not stderr: stderr goes through the log pipe
+// after ntr::log::start, which is itself a suspect.
+#define PH_BOOT_STEP(what)                                                              \
+    do {                                                                                \
+        if (FILE* ph_boot_f = std::fopen("sdmc:/switch/ph-recomp/boot.txt", "a")) {     \
+            std::fprintf(ph_boot_f, "[boot] %llu ms %s\n", (unsigned long long)SDL_GetTicks(), what); \
+            std::fclose(ph_boot_f);                                                     \
+        }                                                                               \
+    } while (0)
+#else
+#define PH_BOOT_STEP(what) ((void)0)
+#endif
 using ntr::Layout;
 
 namespace {
@@ -2187,10 +2202,16 @@ int main(int argc, char** argv) {
         }
 #endif
     }
+#ifdef __SWITCH__
+    if (FILE* ph_boot_f = std::fopen("sdmc:/switch/ph-recomp/boot.txt", "w")) std::fclose(ph_boot_f);
+#endif
+    PH_BOOT_STEP("log start");
     // Everything printed from here on also goes to <data>/log.txt (log_file.hpp), for bug reports.
     if (!testing) {
         ntr::log::start(data_dir);
+        PH_BOOT_STEP("log started");
         std::fprintf(stderr, "%s, %s\n", kTitle, SDL_GetPlatform());
+        PH_BOOT_STEP("cpu_model");
         if (const std::string cpu = ntr::cpu_model(); !cpu.empty())
             std::fprintf(stderr, "cpu: %s, %d threads\n", cpu.c_str(), SDL_GetNumLogicalCPUCores());
     }
@@ -2264,13 +2285,17 @@ int main(int argc, char** argv) {
             rom_path = base / "rom" / "azee.nds";
 #endif
     }
+    PH_BOOT_STEP("rom path / temple dir");
     const fs::path settings_path = data_dir / "settings.ini";
     ph::temple::set_dir(data_dir);
 
     // ---- the ROM and the recompiled game ----
+    PH_BOOT_STEP("read ROM");
     std::vector<uint8_t> rom = read_file(rom_path);
     if (rom.empty()) return error_box("Cannot read the game ROM: " + rom_path.string()), 1;
+    PH_BOOT_STEP("ROM SHA-1");
     const ntr::Sha1Digest rom_digest = ntr::sha1(rom);
+    PH_BOOT_STEP("known ROM lookup");
     const ntr::KnownRom* known = ntr::find_known_rom(rom_digest);
     if (!known || !known->supported || !ph::select_release(known->game_code))
         return error_box(rom_path.string() + " is not a supported Phantom Hourglass dump (USA or Europe, clean or patched)."), 1;
@@ -2281,6 +2306,7 @@ int main(int argc, char** argv) {
             if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
         save_path = data_dir / "saves" / (lower_code + ".sav");
     }
+    PH_BOOT_STEP("load game module");
     ntr::GameCode code;
     std::string error, module_rom;  // (module_rom: the module's ROM SHA-1; PH checks the game code, below)
     if (!ntr::load_game_module(module_path, code, module_rom, error)) return error_box(error), 1;
@@ -2291,6 +2317,7 @@ int main(int argc, char** argv) {
     std::vector<ScriptStep> script;
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 
+    PH_BOOT_STEP("load settings");
     Settings settings = testing ? Settings{} : load_settings(settings_path);
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
     if (fullscreen_arg) settings.fullscreen = true;
@@ -2315,6 +2342,7 @@ int main(int argc, char** argv) {
 #else
     const bool perf_on = perf_log_arg || settings.perf_log;
 #endif
+    PH_BOOT_STEP("perf log");
     ntr::perf::set_enabled(perf_on);
     ntr::set_render_timing(perf_on);
     if (!testing) {
@@ -2334,6 +2362,7 @@ int main(int argc, char** argv) {
     ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
 
     // ---- window: the largest whole multiple of the DS screen that fits the desktop with room to spare ----
+    PH_BOOT_STEP("display bounds");
     SDL_Rect usable{0, 0, 1280, 720};
     SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable);
 #ifdef __SWITCH__
@@ -2351,6 +2380,7 @@ int main(int argc, char** argv) {
 #else
     const SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_OPENGL;
 #endif
+    PH_BOOT_STEP("create window");
     SDL_Window* window = SDL_CreateWindow(kTitle, win_w, win_h, window_flags);
     if (!window) return error_box(std::string("Cannot open a window: ") + SDL_GetError()), 1;
     SDL_SetWindowMinimumSize(window, kW, kH);
@@ -2358,12 +2388,14 @@ int main(int argc, char** argv) {
 
 
     // ---- sound: 48 kHz stereo, as the runtime makes it ----
+    PH_BOOT_STEP("open audio");
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
     SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (audio) SDL_ResumeAudioStreamDevice(audio);
     else std::fprintf(stderr, "audio: %s (playing without sound)\n", SDL_GetError());
 
     // ---- the game, on its own thread with a large stack (the recompiled code nests deeply) ----
+    PH_BOOT_STEP("shared state");
     const bool is_europe = std::strcmp(known->game_code, "AZEP") == 0;
     // A D-pad or button-controls patched ROM plays Link with its own code: then no Button actions here.
     // (PH_PAD_HOOKS_ON_PATCHED=1, for testing: our own code at the patch's places, which it then replaces - each of
@@ -2402,6 +2434,7 @@ int main(int argc, char** argv) {
         warp_pick = course, warp_map_pick = warp_map_arg, warp_entrance_pick = warp_entrance_arg;
     }
     shared.join_screens = settings.join_screens;
+    PH_BOOT_STEP("achievements");
     shared.achievements.load(data_dir / "saves" / "achievements.txt", read_only_save || testing);
     ph::live_achievements.store(&shared.achievements);
     Host host(shared, window, audio, std::move(script), exit_after, unpaced);
@@ -2413,6 +2446,7 @@ int main(int argc, char** argv) {
     const bool lifecycle_watch_registered = SDL_AddEventWatch(watch_android_lifecycle, &shared);
     if (!lifecycle_watch_registered) std::fprintf(stderr, "android: could not register SDL lifecycle event watch: %s\n", SDL_GetError());
 #endif
+    PH_BOOT_STEP("read save");
     GameThreadArgs args{&shared, window, &host, std::move(rom), code, {}};
     args.options.save_data = read_file(save_path);
     args.options.console_name = "Link";
@@ -2432,6 +2466,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "frame-time: probe on (settings frame_time=1 or --frame-time); one line every 60 frames\n");
     if (settings.interp)
         std::fprintf(stderr, "interpolate: 3D scenes blended to 60 fps (one frame of latency; smooths motion, does not fix speed)\n");
+    PH_BOOT_STEP("start game thread");
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, reinterpret_cast<void*>(&game_thread));
     SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "game");
@@ -2537,7 +2572,9 @@ int main(int argc, char** argv) {
         if (pad) take_gyro_handles();  // the startup pad never sends GAMEPAD_ADDED (see above)
 #endif
     };
+    PH_BOOT_STEP("open pad");
     open_first_pad();
+    PH_BOOT_STEP("main loop");
     auto flush_save = [&] {
         std::vector<uint8_t> data;
         bool backup = false;
