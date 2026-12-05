@@ -344,10 +344,11 @@ struct Settings {
                                // ROM file (a flight toggle, not a menu row: names the file behind an event burst).
     bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
                                // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
-    int sync_after_frame = 0;  // keep melonDS's 64 until this frame (the boot handshakes need it), then sync_cycles
-    int sync_cycles = 64;      // the CPU sync interval in system cycles (a flight toggle for now; 64 = melonDS)
-    bool arm7_idle = false;    // skip proven ARM7 polling loops to the end of their slice (a flight toggle for now;
-                               // arm7_idle.hpp; logs "arm7-idle:" every 600 frames)
+    int sync_after_frame = 1200;  // keep melonDS's 64 until this frame (the boot handshakes need it), then sync_cycles
+    int sync_cycles = 256;     // the CPU sync interval in system cycles (64 = melonDS; 256 soaked clean on Switch,
+                               // 1024 crashed at the title, Opt 3b/K/L flights)
+    bool arm7_idle = true;     // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp; logs
+                               // "arm7-idle:" every 600 frames; pays off with sync_cycles 256, not at 64)
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
                                // (a flight toggle, not a menu row; arm7_hot_probe.hpp).
     bool gyro = true;          // aim the touch cursor with the controller gyro while it is on (a flight toggle,
