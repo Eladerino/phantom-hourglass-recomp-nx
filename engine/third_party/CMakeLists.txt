@@ -324,6 +324,35 @@ list(LENGTH _a7_hits _a7_n)
 if(NOT _a7_n EQUAL 2)
   message(FATAL_ERROR "ARM.cpp arm7-pc patch applied ${_a7_n} times, want 2 (the hook variable + ARMv4::JumpTo)")
 endif()
+# ARM.cpp: the ARM7 idle-loop skip (engine/runtime/src/arm7_idle.hpp). The interpreter has no idle-loop detection
+# (melonDS has it only in the JIT), so a polling loop spins until the slice ends. At each ARM7 instruction boundary
+# the runtime's FfccArm7IdleCheck compares R[15] with up to four candidate addresses (off: one load and branch); at a
+# candidate it proves a fixed point (same registers and CPSR as one iteration earlier in this slice, and no ARM7 store
+# or time-derived read between) and then jumps the timestamp to the slice target, which is exactly what spinning
+# would reach (nothing else runs inside an ARM7 slice). FfccArm7Touch counts every ARM7 store plus reads of the
+# timer counters (04000100-0400010F) and the Wi-Fi block (048xxxxx), whose values move with the timestamp itself.
+ffcc_patch(arm_src ARM.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\n// ffcc patch (arm7 idle skip): candidates and the check live in the runtime (arm7_idle.hpp).\nint FfccArm7IdleN = 0;\nu64 FfccArm7Touch = 0;\nbool FfccArm7IdleCheck(ARMv4* cpu);\n")
+ffcc_patch(arm_src ARM.cpp "        NDS.ARM7Timestamp += Cycles;\n        Cycles = 0;\n    }\n"
+  "        NDS.ARM7Timestamp += Cycles;\n        Cycles = 0;\n        if (FfccArm7IdleN && FfccArm7IdleCheck(this)) NDS.ARM7Timestamp = NDS.ARM7Target; // ffcc patch (arm7 idle skip)\n    }\n")
+foreach(_w 8 16 32 32S)
+  if(_w STREQUAL "8")
+    set(_wt "u8")
+  elseif(_w STREQUAL "16")
+    set(_wt "u16")
+  else()
+    set(_wt "u32")
+  endif()
+  ffcc_patch(arm_src ARM.cpp "void ARMv4::DataWrite${_w}(u32 addr, ${_wt} val)\n{\n"
+    "void ARMv4::DataWrite${_w}(u32 addr, ${_wt} val)\n{\n    FfccArm7Touch++; // ffcc patch (arm7 idle skip)\n")
+  ffcc_patch(arm_src ARM.cpp "void ARMv4::DataRead${_w}(u32 addr, u32* val)\n{\n"
+    "void ARMv4::DataRead${_w}(u32 addr, u32* val)\n{\n    if (addr - 0x04000100u < 0x10u || addr - 0x04800000u < 0x01000000u) FfccArm7Touch++; // ffcc patch (arm7 idle skip)\n")
+endforeach()
+string(REGEX MATCHALL "ffcc patch \\(arm7 idle skip\\)" _idle_hits "${arm_src}")
+list(LENGTH _idle_hits _idle_n)
+if(NOT _idle_n EQUAL 10)
+  message(FATAL_ERROR "ARM.cpp arm7 idle-skip patch applied ${_idle_n} times, want 10 (globals, the loop check, 4 writes, 4 reads)")
+endif()
 ffcc_write_patched(arm_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp)
 
 set(melonDS_HOMEPAGE_URL "https://melonds.kuribo64.net")

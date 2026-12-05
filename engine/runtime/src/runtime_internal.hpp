@@ -12,6 +12,7 @@
 #include "NDS.h"
 #include "arm7_pc_probe.hpp"
 #include "arm7_hot_probe.hpp"
+#include "arm7_idle.hpp"
 #include "fiber.hpp"
 #include "ft_clock.hpp"
 #include "gl_between.hpp"
@@ -160,6 +161,7 @@ private:
     void apply_video(VideoSettings settings);
     void report_perf();
     void report_frame_time();
+    void report_arm7_idle();
     void track_event_frame();
     void calibrate_probe_clock();
     void trace_cart_write(u32 addr, u32 value, u32 size);
