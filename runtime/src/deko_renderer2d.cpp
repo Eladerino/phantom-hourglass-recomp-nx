@@ -468,6 +468,7 @@ DkCopyBuf DekoRenderer2D::bump_upload(const void* data, uint32_t size) {
 
 void DekoRenderer2D::upload_vram_rows(DkImage tex, const uint8_t* vram, uint32_t start_row,
                                       uint32_t row_count) {
+    diag_rows_ += row_count;
     DkCopyBuf src = bump_upload(&vram[start_row * 1024], row_count * 1024);
     if (!src.addr) return;
     DkImageView v;
@@ -925,6 +926,7 @@ void DekoRenderer2D::update_and_render(int line) {
         if (src.addr) {
             DkImageView v;
             dkImageViewDefaults(&v, &pal_tex_bg_);
+            diag_bgpal_++;
             copy_bump_to_image(src.addr, sizeof(temp_pal_buffer_), v, 0, 0, 256, 1 + (4 * 16));
         }
     }
@@ -989,6 +991,89 @@ void DekoRenderer2D::VBlank() {
 
     last_sprite_line_ = 0;
     last_line_ = 0;
+
+    // Black-screen instrument: what this engine did over the last 60 frames,
+    // and the layer configs the prerenders and the compositor use.
+    if (diag_frame_ > 0 && (diag_frame_ % 60) == 0) {
+        deko2d_diag(GPU2D.Num,
+                    "frame %llu activity: vram rows %u, bg pal uploads %u, prerenders L0 %u L1 %u L2 %u L3 %u, composites %u, layer_enable 0x%02x dispcnt 0x%08x",
+                    (unsigned long long)diag_frame_, diag_rows_, diag_bgpal_, diag_pre_[0],
+                    diag_pre_[1], diag_pre_[2], diag_pre_[3], diag_comp_, unsigned(layer_enable_),
+                    dispcnt_);
+        for (int l = 0; l < 4; l++) {
+            const auto& c = layer_config_.uBGConfig[l];
+            deko2d_diag(GPU2D.Num,
+                        "frame %llu L%d cfg: Type=%u Size=%ux%u PalOffset=%u TileOffset=0x%x MapOffset=0x%x Clamp=%u pool=%u bgcnt=0x%04x prio=%u",
+                        (unsigned long long)diag_frame_, l, c.Type, c.Size[0], c.Size[1],
+                        c.PalOffset, c.TileOffset, c.MapOffset, c.Clamp, bg_layer_pool_idx_[l],
+                        unsigned(bgcnt_[l]), unsigned(compositor_config_.uBGPrio[l]));
+        }
+        deko2d_diag(GPU2D.Num, "frame %llu uVRAMMask=0x%x", (unsigned long long)diag_frame_,
+                    layer_config_.uVRAMMask);
+        diag_rows_ = diag_bgpal_ = diag_comp_ = 0;
+        for (auto& p : diag_pre_) p = 0;
+    }
+}
+
+void DekoRenderer2D::dump_record() {
+    DkCmdBuf cmd = parent_.cmd();
+    const uint32_t bgheight = GPU2D.Num ? 128 : 512;
+    constexpr uint32_t kDumpBytes = 6u << 20;
+    if (!dump_mem_)
+        dump_mem_ = make_memblock(parent_.device(), kDumpBytes,
+                                  DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
+    dump_count_ = 0;
+    if (!dump_mem_) return;
+    uint32_t off = 0;
+    auto add = [&](const char* name, const DkImage* img, uint32_t w, uint32_t h, uint32_t bpp) {
+        const uint32_t bytes = w * h * bpp;
+        if (off + bytes > kDumpBytes || dump_count_ >= 6) return;
+        DkImageView v;
+        dkImageViewDefaults(&v, img);
+        const DkImageRect rect{0, 0, 0, w, h, 1};
+        const DkCopyBuf dst{dkMemBlockGetGpuAddr(dump_mem_) + off, 0, 0};
+        dkCmdBufCopyImageToBuffer(cmd, &v, &rect, &dst, 0);
+        DumpItem& it = dump_items_[dump_count_++];
+        std::snprintf(it.name, sizeof it.name, "%s", name);
+        it.off = off;
+        it.w = w;
+        it.h = h;
+        it.bpp = bpp;
+        off = (off + bytes + 255) & ~255u;
+    };
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    add("vrambg", &vram_tex_bg_, 1024, bgheight, 1);
+    add("palbg", &pal_tex_bg_, 256, 1 + 4 * 16, 2);
+    for (int l = 0; l < 4; l++) {
+        const uint32_t idx = bg_layer_pool_idx_[l];
+        const uint32_t w = kLayerPoolSize[idx][0], h = kLayerPoolSize[idx][1];
+        if (w * h > 512 * 512) continue;  // (a 1024-wide pool would not fit the dump)
+        char name[8];
+        std::snprintf(name, sizeof name, "L%d", l);
+        add(name, &layer_pool_[idx], w, h, 4);
+    }
+}
+
+void DekoRenderer2D::dump_write(unsigned long long frame) {
+    if (!dump_mem_ || !dump_count_) return;
+    dkMemBlockFlushCpuCache(dump_mem_, 0, 6u << 20);
+    const uint8_t* base = static_cast<const uint8_t*>(dkMemBlockGetCpuAddr(dump_mem_));
+    for (int i = 0; i < dump_count_; i++) {
+        const DumpItem& it = dump_items_[i];
+        const uint32_t bytes = it.w * it.h * it.bpp;
+        uint32_t nonzero = 0;
+        for (uint32_t b = 0; b < bytes; b++) nonzero += base[it.off + b] != 0;
+        char path[112];
+        std::snprintf(path, sizeof path, "sdmc:/switch/ph-recomp/diag/f%llu-%c-%s-%ux%u-%ubpp.bin",
+                      frame, GPU2D.Num ? 'B' : 'A', it.name, it.w, it.h, it.bpp * 8);
+        if (FILE* fp = std::fopen(path, "wb")) {
+            std::fwrite(base + it.off, 1, bytes, fp);
+            std::fclose(fp);
+        }
+        deko2d_diag(GPU2D.Num, "frame %llu dump %s %ux%u x%u B: nonzero bytes %u of %u", frame,
+                    it.name, it.w, it.h, it.bpp, nonzero, bytes);
+    }
+    dump_count_ = 0;
 }
 
 void DekoRenderer2D::update_scanline_config(int line) {
@@ -1678,6 +1763,7 @@ void DekoRenderer2D::prerender_layer(int layer) {
     DkImageView view;
     dkImageViewDefaults(&view, &layer_pool_[bg_layer_pool_idx_[layer]]);
     dkCmdBufBindRenderTarget(cmd, &view, nullptr);
+    diag_pre_[layer & 3]++;
 
     // Full-target viewport for the layer size (not the screen size).
     const DkViewport vp{0, 0, (float)cfg.Size[0], (float)cfg.Size[1], 0, 1};
@@ -1959,6 +2045,7 @@ void DekoRenderer2D::render_screen(int ystart, int yend) {
     // per-slot memblock was already written incrementally by
     // UpdateScanlineConfig, so there is nothing to copy — bind the base.
     update_compositor_config();
+    diag_comp_++;
 
     bind_compositor_state(layer_cfg_gpu_,
                           dkMemBlockGetGpuAddr(ubo_scanline_[parent_.slot()]),

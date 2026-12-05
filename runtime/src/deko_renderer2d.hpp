@@ -201,6 +201,13 @@ public:
     // PostSavestate. Not part of the Renderer2D interface.
     void PostSavestate();
 
+    // Black-screen instrument (dump frames only): record readbacks of this
+    // engine's BG VRAM texture, BG palette texture and the pool textures of
+    // layers 0-3 into a CPU-visible buffer (before the parent's fence), then
+    // write them to sdmc after the fence wait.
+    void dump_record();
+    void dump_write(unsigned long long frame);
+
 private:
     static constexpr uint32_t kWidth = 256;
     static constexpr uint32_t kHeight = 192;
@@ -333,6 +340,16 @@ private:
     uint64_t bump_epoch_ = ~0ull;  // parent gpu_epoch() the offset belongs to
     uint32_t overflow_logged_ = 0; // overflow lines printed this epoch (capped)
     uint32_t overflow_count_ = 0;  // overflows this epoch
+
+    // Black-screen instrument: per-60-frame activity counters and the dump.
+    uint32_t diag_rows_ = 0;       // VRAM rows uploaded (BG + OBJ)
+    uint32_t diag_bgpal_ = 0;      // BG palette uploads
+    uint32_t diag_pre_[4] = {};    // prerender_layer calls per layer
+    uint32_t diag_comp_ = 0;       // compositor draws
+    DkMemBlock dump_mem_ = nullptr;
+    struct DumpItem { char name[24]; uint32_t off, w, h, bpp; };
+    DumpItem dump_items_[6] = {};
+    int dump_count_ = 0;
 
     // Slice 1 crash instrument (frames 1-120 [diag] log + zero-size guard).
     // diag_frame_ counts frames (incremented at update_and_render line 0).
