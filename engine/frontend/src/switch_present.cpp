@@ -156,6 +156,7 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
     glGenTextures(1, &soft_tex_);
     glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
     glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 256, 192, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    soft_scale_ = 1;
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
@@ -285,7 +286,13 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
     glActiveTexture(GL_TEXTURE0);
     if (frame.top && frame.bottom) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256, 192, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+        // (deko3d upscaled: the frames are (256 x 192) * scale. A new scale makes the texture again.)
+        const int k = std::clamp(frame.scale, 1, 4);
+        if (k != soft_scale_) {
+            soft_scale_ = k;
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 256 * k, 192 * k, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        }
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256 * k, 192 * k, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                         layer == 0 ? frame.top : frame.bottom);
     } else if (frame.gl_texture) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
@@ -659,8 +666,19 @@ bool GlPresenter::read_screens(const ntr::Frame& frame, std::vector<uint32_t>& o
         width = 256;
         height = 384;
         out.resize(size_t(width) * height);
-        std::memcpy(out.data(), frame.top, sizeof(uint32_t) * 256 * 192);
-        std::memcpy(out.data() + 256 * 192, frame.bottom, sizeof(uint32_t) * 256 * 192);
+        const int k = std::clamp(frame.scale, 1, 4);
+        if (k == 1) {
+            std::memcpy(out.data(), frame.top, sizeof(uint32_t) * 256 * 192);
+            std::memcpy(out.data() + 256 * 192, frame.bottom, sizeof(uint32_t) * 256 * 192);
+        } else {
+            // (deko3d upscaled: one pixel of each k x k block, so thumbnails and screenshots stay the DS's size)
+            for (int screen = 0; screen < 2; screen++) {
+                const uint32_t* src = screen ? frame.bottom : frame.top;
+                uint32_t* dst = out.data() + size_t(screen) * 256 * 192;
+                for (int y = 0; y < 192; y++)
+                    for (int x = 0; x < 256; x++) dst[y * 256 + x] = src[size_t(y * k) * 256 * k + size_t(x * k)];
+            }
+        }
         return true;
     }
     if (!context_ || !frame.gl_texture) return false;

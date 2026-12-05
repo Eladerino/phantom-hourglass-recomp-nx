@@ -78,6 +78,7 @@ private:
     static constexpr int kThumbLayers = 24;
     static constexpr int kHdAtlasSize = 1024;
     unsigned program_ = 0, vao_ = 0, vbo_ = 0, soft_tex_ = 0, font_tex_ = 0, hd_font_tex_ = 0, read_fbo_ = 0, thumb_tex_ = 0;
+    int soft_scale_ = 1;  // (Switch: soft_tex_'s size is (256 x 192) * this, the frames' Frame::scale (deko3d upscaled))
     // hold_wide(): each screen's last wide picture, a one-layer texture each (an Adreno 710 driver copies nothing into
     // a second layer), and a framebuffer to copy with
     unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;

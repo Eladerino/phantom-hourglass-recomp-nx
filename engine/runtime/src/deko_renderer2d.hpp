@@ -132,8 +132,10 @@ struct DekoCompositorConfig {
     uint32_t uBlendCnt;
     uint32_t uBlendEffect;  // (BlendCnt>>6) & 3
     uint32_t uBlendCoef[4]; // {EVA, EVB, EVY}
+    uint32_t uScaleFactor;  // the OBJ layer and the 3D picture are (256 x 192) * this
+    uint32_t _pad0[3];
 };
-static_assert(sizeof(DekoCompositorConfig) == 48, "sCompositorConfig size");
+static_assert(sizeof(DekoCompositorConfig) == 64, "sCompositorConfig size");
 static_assert((sizeof(DekoCompositorConfig) & 15) == 0, "sCompositorConfig alignment");
 
 // Parent final-pass config (melonDS GLRenderer::sFinalPassConfig,

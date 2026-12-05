@@ -41,7 +41,8 @@ uint32_t align_up(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
 // Construction / destruction
 // ---------------------------------------------------------------------------
 
-DekoRenderer::DekoRenderer(melonDS::NDS& nds) : melonDS::Renderer(nds.GPU) {
+DekoRenderer::DekoRenderer(melonDS::NDS& nds, int scale) : melonDS::Renderer(nds.GPU) {
+    scale_ = (uint32_t)std::clamp(scale, 1, (int)kMaxScale);
     // The CPU-side aux input buffers (GLRenderer::AuxInputBuffer): [0] VRAM
     // 256x256, [1] FIFO 256x192. Value-initialised (zeroed).
     aux_input_[0] = std::make_unique<uint16_t[]>(256 * 256);
@@ -237,7 +238,7 @@ bool DekoRenderer::make_targets() {
     // queue guarantees the copy completes before the next frame draws to
     // the same RT.
     for (int screen = 0; screen < 2; screen++) {
-        if (!make_image(kWidth, kHeight, DkImageFormat_RGBA8_Unorm,
+        if (!make_image(screen_w(), screen_h(), DkImageFormat_RGBA8_Unorm,
                         DkImageFlags_UsageRender | DkImageFlags_HwCompression,
                         &rt_[screen], &rt_mem_[screen])) {
             spike_log("render target %d alloc failed", screen);
@@ -248,7 +249,7 @@ bool DekoRenderer::make_targets() {
     // Readback staging: 2 frames x 2 screens, CpuCached|GpuUncached.
     for (int s = 0; s < 2; s++) {
         for (int screen = 0; screen < 2; screen++) {
-            staging_[s][screen] = make_memblock(kFrameBytes,
+            staging_[s][screen] = make_memblock(frame_bytes(),
                                                 DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
             if (!staging_[s][screen]) {
                 spike_log("staging alloc failed (slot %d screen %d)", s, screen);
@@ -412,14 +413,14 @@ void DekoRenderer::PostSavestate() {
 }
 
 void DekoRenderer::SetRenderSettings(melonDS::RendererSettings& settings) {
-    // 1x only in Phase 1 (the spike logged once when asked for anything
-    // else); the scale decision comes from Phase 2 measurement.
-    if (settings.ScaleFactor != 1) {
+    // The scale is fixed at construction (the targets are made in Init, before the core calls
+    // this): apply_video makes a new renderer for a new scale, so a mismatch here is a bug there.
+    if (settings.ScaleFactor != (int)scale_) {
         static bool logged = false;
         if (!logged) {
             logged = true;
-            spike_log("DekoRenderer is 1x only in Phase 1 (requested scale %u)",
-                      settings.ScaleFactor);
+            spike_log("DekoRenderer: asked for scale %d, built at %u (apply_video should have made a new renderer)",
+                      settings.ScaleFactor, scale_);
         }
     }
 }
@@ -626,9 +627,9 @@ void DekoRenderer::render_screen(int ystart, int yend) {
     dkImageViewDefaults(&bot_view, &rt_[1]);
     const DkImageView* targets[2] = {&top_view, &bot_view};
     dkCmdBufBindRenderTargets(cmd, targets, 2, nullptr);
-    const DkViewport vp{0, 0, (float)kWidth, (float)kHeight, 0, 1};
+    const DkViewport vp{0, 0, (float)screen_w(), (float)screen_h(), 0, 1};
     dkCmdBufSetViewports(cmd, 0, &vp, 1);
-    const DkScissor sc{0, (uint32_t)ystart, kWidth, (uint32_t)(yend - ystart)};
+    const DkScissor sc{0, (uint32_t)ystart * scale_, screen_w(), (uint32_t)(yend - ystart) * scale_};
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
 
     // Capture-aux: if the VRAM display source is a capture block, Slice 1
@@ -658,7 +659,7 @@ void DekoRenderer::render_screen(int ystart, int yend) {
         !shaders_->Compiled(DekoShaderId::FinalFS))
         return;
 
-    final_pass_config_.uScaleFactor = 1;
+    final_pass_config_.uScaleFactor = scale_;
     final_pass_config_.uDispModeA = (dispcnt_a_ >> 16) & 0x3;
     final_pass_config_.uDispModeB = (dispcnt_b_ >> 16) & 0x1;
     final_pass_config_.uBrightModeA = (master_brightness_a_ >> 14) & 0x3;
@@ -765,7 +766,7 @@ void DekoRenderer::VBlank() {
     for (int screen = 0; screen < 2; screen++) {
         DkImageView v;
         dkImageViewDefaults(&v, &rt_[screen]);
-        const DkImageRect rect{0, 0, 0, kWidth, kHeight, 1};
+        const DkImageRect rect{0, 0, 0, screen_w(), screen_h(), 1};
         const DkCopyBuf dst{dkMemBlockGetGpuAddr(staging_[s][screen]), 0, 0};
         dkCmdBufCopyImageToBuffer(cmd, &v, &rect, &dst, 0);
     }
@@ -777,15 +778,15 @@ void DekoRenderer::VBlank() {
     if (dump_frame && rend2d_a_ && rend2d_b_) {
         rend2d_a_->dump_record();
         rend2d_b_->dump_record();
-        if (!dump_mem_) dump_mem_ = make_memblock(3 * kFrameBytes,
+        if (!dump_mem_) dump_mem_ = make_memblock(3 * frame_bytes(),
                                                   DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
         if (dump_mem_) {
             const DkImage outs[3] = {rend2d_a_->output_image(), rend2d_b_->output_image(), *rend3d_->image()};
             for (int e = 0; e < 3; e++) {
                 DkImageView v;
                 dkImageViewDefaults(&v, &outs[e]);
-                const DkImageRect rect{0, 0, 0, kWidth, kHeight, 1};
-                const DkCopyBuf dst{dkMemBlockGetGpuAddr(dump_mem_) + e * kFrameBytes, 0, 0};
+                const DkImageRect rect{0, 0, 0, screen_w(), screen_h(), 1};
+                const DkCopyBuf dst{dkMemBlockGetGpuAddr(dump_mem_) + e * frame_bytes(), 0, 0};
                 dkCmdBufCopyImageToBuffer(cmd, &v, &rect, &dst, 0);
             }
         }
@@ -843,26 +844,26 @@ void DekoRenderer::VBlank() {
         std::fflush(stderr);
     }
     if (dump_frame && dump_mem_) {
-        dkMemBlockFlushCpuCache(dump_mem_, 0, 3 * kFrameBytes);
-        dkMemBlockFlushCpuCache(staging_[s][0], 0, kFrameBytes);
-        dkMemBlockFlushCpuCache(staging_[s][1], 0, kFrameBytes);
+        dkMemBlockFlushCpuCache(dump_mem_, 0, 3 * frame_bytes());
+        dkMemBlockFlushCpuCache(staging_[s][0], 0, frame_bytes());
+        dkMemBlockFlushCpuCache(staging_[s][1], 0, frame_bytes());
         mkdir("sdmc:/switch/ph-recomp/diag", 0777);
         const uint8_t* dump = static_cast<const uint8_t*>(dkMemBlockGetCpuAddr(dump_mem_));
-        const void* bufs[5] = {staging_cpu_[s][0], staging_cpu_[s][1], dump, dump + kFrameBytes, dump + 2 * kFrameBytes};
+        const void* bufs[5] = {staging_cpu_[s][0], staging_cpu_[s][1], dump, dump + frame_bytes(), dump + 2 * frame_bytes()};
         const char* names[5] = {"top", "bottom", "outA", "outB", "out3D"};
         for (int i = 0; i < 5; i++) {
             char path[96];
             std::snprintf(path, sizeof path, "sdmc:/switch/ph-recomp/diag/f%llu-%s.rgba",
                           (unsigned long long)f, names[i]);
             if (FILE* fp = std::fopen(path, "wb")) {
-                std::fwrite(bufs[i], 1, kFrameBytes, fp);
+                std::fwrite(bufs[i], 1, frame_bytes(), fp);
                 std::fclose(fp);
             }
         }
         if (rend2d_a_) rend2d_a_->dump_write((unsigned long long)f);
         if (rend2d_b_) rend2d_b_->dump_write((unsigned long long)f);
-        std::fprintf(stderr, "[diag] VBlank frame %llu dumped top/bottom/outA/outB/out3D (256x192 RGBA, %u B each) to sdmc:/switch/ph-recomp/diag\n",
-                     (unsigned long long)f, kFrameBytes);
+        std::fprintf(stderr, "[diag] VBlank frame %llu dumped top/bottom/outA/outB/out3D (%ux%u RGBA, %u B each) to sdmc:/switch/ph-recomp/diag\n",
+                     (unsigned long long)f, screen_w(), screen_h(), frame_bytes());
         std::fflush(stderr);
     }
     // Queue error state (a faulted queue still lets fence waits end, so a
@@ -998,6 +999,7 @@ void DekoRenderer::do_capture(int ystart, int yend) {
     cfg.srcb[2] = srcB == 0 ? 64 * (int)srcBoffset : 0;
     cfg.srcb[3] = (int)eva;
     cfg.misc[0] = (int)evb;
+    cfg.misc[1] = (int)scale_;  // the captures stay at the DS's size: source A is read at scale (one sample a pixel)
     for (int i = 0; i < 192; i++) cfg.srca_off[i >> 2][i & 3] = capture_srca_off_[i];
     const uint32_t cfg_size = align_up((uint32_t)sizeof(cfg), DK_UNIFORM_BUF_ALIGNMENT);
     const DkGpuAddr cfg_gpu = bump_alloc(cfg_size, DK_UNIFORM_BUF_ALIGNMENT);
@@ -1111,8 +1113,8 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     const auto w0 = std::chrono::steady_clock::now();
     dkFenceWait(&fence_[last_slot_], -1);
     wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
-    dkMemBlockFlushCpuCache(staging_[last_slot_][0], 0, kFrameBytes);
-    dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, kFrameBytes);
+    dkMemBlockFlushCpuCache(staging_[last_slot_][0], 0, frame_bytes());
+    dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, frame_bytes());
     *top = staging_cpu_[last_slot_][0];
     *bottom = staging_cpu_[last_slot_][1];
     // Black-screen instrument: what the frontend is handed, frames 1-5 and
@@ -1123,7 +1125,7 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
             const uint32_t* px = static_cast<const uint32_t*>(staging_cpu_[last_slot_][screen]);
             uint32_t nonblack = 0, orv = 0;
             uint64_t h = 1469598103934665603ull;
-            for (uint32_t i = 0; i < kWidth * kHeight; i++) {
+            for (uint32_t i = 0; i < screen_w() * screen_h(); i++) {
                 const uint32_t p = px[i];
                 if (p & 0x00FFFFFFu) nonblack++;
                 orv |= p;
@@ -1131,7 +1133,7 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
             }
             std::fprintf(stderr, "[diag] fb frame %llu %s nonblack %u or %08x mid %08x hash %016llx\n",
                          (unsigned long long)frame_, screen ? "bottom" : "top", nonblack, orv,
-                         px[96 * kWidth + 128], (unsigned long long)h);
+                         px[(screen_h() / 2) * screen_w() + screen_w() / 2], (unsigned long long)h);
         }
         std::fflush(stderr);
     }

@@ -41,7 +41,9 @@
 // output R/B-swapped (see deko_renderer.cpp).
 class DekoRenderer : public melonDS::Renderer {
 public:
-    explicit DekoRenderer(melonDS::NDS& nds);
+    // `scale`: the internal resolution (1-4), fixed for the renderer's life: apply_video makes a new
+    // renderer when it changes (as it does for a new widescreen width on the GL renderers).
+    explicit DekoRenderer(melonDS::NDS& nds, int scale = 1);
     ~DekoRenderer() override;
 
     bool Init() override;
@@ -80,12 +82,20 @@ public:
     const DkImage* capture256() const { return &cap256_; }
     const DkImage* capture128() const { return &cap128_; }
     bool need_partial_render() const { return need_partial_render_; }
+    // The internal resolution: each screen is (256 x 192) * scale(). The engines' OBJ layers and
+    // outputs, the 3D picture and the final targets are this size; the BG layers, the sprite atlas,
+    // the aux inputs and the display captures stay at the DS's own size.
+    uint32_t scale() const { return scale_; }
+    uint32_t screen_w() const { return kWidth * scale_; }
+    uint32_t screen_h() const { return kHeight * scale_; }
+    static constexpr uint32_t kMaxScale = 4;
 
 private:
     static constexpr uint32_t kWidth = 256;
     static constexpr uint32_t kHeight = 192;
     static constexpr uint32_t kPixels = kWidth * kHeight;
-    static constexpr uint32_t kFrameBytes = kPixels * 4;  // 196,608
+    static constexpr uint32_t kFrameBytes = kPixels * 4;  // 196,608 (at 1x; frame_bytes() at scale)
+    uint32_t frame_bytes() const { return kFrameBytes * scale_ * scale_; }
     static constexpr uint32_t kCodeSize = 1u << 20;       // DKSH code memory (8 shaders)
     static constexpr uint32_t kCmdSize = 1u << 20;        // the queue's own command memory (MKDD: CMD_SIZE)
     static constexpr uint32_t kCmdBufSize = 4u << 20;     // recorded commands, per slot (a 3D frame can have ~4,000 draws)
@@ -184,6 +194,7 @@ private:
                               kPDesc3D = 4, kPDescCap256 = 5, kPDescCapCopy = 6, kPDescCount = 7;
     bool alloc_capture_logged_ = false;
 
+    uint32_t scale_ = 1;  // see scale()
     bool ready_ = false;
     uint64_t frame_ = 0;
     // Slice 1 instrumentation: average VBlank render+readback time, logged every 60 frames.

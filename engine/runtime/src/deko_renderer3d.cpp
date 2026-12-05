@@ -131,9 +131,11 @@ void DekoRenderer3D::write_descriptor(uint32_t index, const DkImage* image) {
 bool DekoRenderer3D::Init() {
     if (ready_) return true;
     const uint32_t rt = DkImageFlags_UsageRender;
-    if (!make_image(kWidth, kHeight, 0, DkImageFormat_RGBA8_Unorm, rt, &color_, &color_mem_) ||
-        !make_image(kWidth, kHeight, 0, DkImageFormat_RGBA8_Unorm, rt, &attr_, &attr_mem_) ||
-        !make_image(kWidth, kHeight, 0, DkImageFormat_Z24S8, rt, &depth_, &depth_mem_) ||
+    // (The picture and its depth / attributes at the internal resolution; the clear bitmap is the DS's.)
+    const uint32_t sw = parent_.screen_w(), sh = parent_.screen_h();
+    if (!make_image(sw, sh, 0, DkImageFormat_RGBA8_Unorm, rt, &color_, &color_mem_) ||
+        !make_image(sw, sh, 0, DkImageFormat_RGBA8_Unorm, rt, &attr_, &attr_mem_) ||
+        !make_image(sw, sh, 0, DkImageFormat_Z24S8, rt, &depth_, &depth_mem_) ||
         !make_image(256, 256, 0, DkImageFormat_RGBA8_Uint, 0, &clear_color_, &clear_color_mem_) ||
         !make_image(256, 256, 0, DkImageFormat_R32_Uint, 0, &clear_depth_, &clear_depth_mem_)) {
         log3d("image creation failed");
@@ -336,8 +338,15 @@ void DekoRenderer3D::build_polygons() {
                 z = z > margin ? z - margin : 0;
             }
             Vtx o;
-            o.x = (uint16_t)vt->FinalPosition[0];
-            o.y = (uint16_t)vt->FinalPosition[1];
+            // (1/16 pixel units, the VS divides them back. Upscaled: the sub-pixel position the core
+            // keeps for the GL renderer (HiresPosition, 4 fraction bits), else the DS's own pixel.)
+            if (parent_.scale() > 1) {
+                o.x = (uint16_t)vt->HiresPosition[0];
+                o.y = (uint16_t)vt->HiresPosition[1];
+            } else {
+                o.x = (uint16_t)(vt->FinalPosition[0] << 4);
+                o.y = (uint16_t)(vt->FinalPosition[1] << 4);
+            }
             o.z = z;
             o.w = (uint32_t)std::max<melonDS::s32>(p->FinalW[j], 1);
             for (int c = 0; c < 3; c++) o.color[c] = (uint8_t)(vt->FinalColor[c] >> 1);
@@ -464,9 +473,9 @@ void DekoRenderer3D::bind_targets(bool with_depth_and_attr) {
     dkImageViewDefaults(&depth, &depth_);
     const DkImageView* targets[2] = {&color, &attr};
     dkCmdBufBindRenderTargets(cmd, targets, with_depth_and_attr ? 2 : 1, with_depth_and_attr ? &depth : nullptr);
-    const DkViewport vp{0, 0, (float)kWidth, (float)kHeight, 0, 1};
+    const DkViewport vp{0, 0, (float)parent_.screen_w(), (float)parent_.screen_h(), 0, 1};
     dkCmdBufSetViewports(cmd, 0, &vp, 1);
-    const DkScissor sc{0, 0, kWidth, kHeight};
+    const DkScissor sc{0, 0, parent_.screen_w(), parent_.screen_h()};
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
 }
 
@@ -788,6 +797,7 @@ void DekoRenderer3D::RenderFrame() {
     cfg.clear[0] = (GPU3D.RenderClearAttr2 >> 16) & 0xFF;
     cfg.clear[1] = (GPU3D.RenderClearAttr2 >> 24) & 0xFF;
     cfg.clear[2] = (GPU3D.RenderClearAttr1 >> 24) & 0x3F;
+    cfg.clear[3] = parent_.scale();  // (the edge and fog passes read the targets at this scale)
     std::memcpy(cpu, &cfg, sizeof(cfg));
 
     if (GPU3D.RenderDispCnt & (1 << 14)) update_clear_bitmap();

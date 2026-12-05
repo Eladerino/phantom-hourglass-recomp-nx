@@ -80,7 +80,8 @@ struct VideoSettings {
 
 // One finished frame of both screens.
 struct Frame {
-    // Software renderer: the two 256x192 screens (0xAARRGGBB); null for the GL renderers.
+    // Software renderer: the two 256x192 screens (0xAARRGGBB); deko3d (Switch): the same, (256 x 192) * scale each.
+    // Null for the GL renderers.
     const uint32_t* top = nullptr;
     const uint32_t* bottom = nullptr;
     // GL renderers: a GL_TEXTURE_2D_ARRAY of (256 x 192) * scale texels (wider with widescreen), layer 0 the top screen,

@@ -130,6 +130,7 @@ constexpr const char* kUBOCompositorConfig =
     "    int uBlendCnt;\n"
     "    int uBlendEffect;\n"
     "    ivec4 uBlendCoef;\n"
+    "    int uScaleFactor;\n"
     "};\n";
 
 // Palette unpack: raw RGB555 word -> 6-bit channels. Bit 15 is the green
@@ -508,6 +509,7 @@ constexpr const char* kCompositorFsSrc =
     "PLACEHOLDER_UBO_SCANLINE\n"
     "PLACEHOLDER_UBO_COMP\n"
     "int MosaicX = 0;\n"
+    "ivec2 Hires = ivec2(0);\n"  // this pixel in the (256 x 192) * scale picture (OBJ, 3D)
     "ivec3 ConvertColor(int col) {\n"
     "    ivec3 ret;\n"
     "    ret.r = (col & 0x1F) << 1;\n"
@@ -528,7 +530,7 @@ constexpr const char* kCompositorFsSrc =
     "    if (uBGConfig[0].Type == 6) {\n"
     "        int tx = bgoffset.x + x;\n"
     "        if (tx < 0 || tx >= 256) return ivec4(0);\n"
-    "        return LayerPixel(0, ivec2(tx, line));\n"
+    "        return LayerPixel(0, ivec2(bgoffset.x * uScaleFactor + Hires.x, Hires.y));\n"
     "    }\n"
     "    int mx = (uScanline[line].BGMosaicEnable[0] != 0) ? MosaicX : 0;\n"
     "    int tx = (bgoffset.x + x - mx) & (uBGConfig[0].Size.x - 1);\n"
@@ -613,8 +615,8 @@ constexpr const char* kCompositorFsSrc =
     "            objcolor = ivec4(0);\n"
     "        } else {\n"
     "            int mosx = int(texelFetch(u_mosaic, ivec2(curx, uScanline[line].MosaicSize.z), 0).r);\n"
-    "            uvec4 color = texelFetch(u_obj_color, ivec2(curx, line), 0);\n"
-    "            ivec4 flags = ivec4(texelFetch(u_obj_flags, ivec2(curx, line), 0));\n"
+    "            uvec4 color = texelFetch(u_obj_color, ivec2(curx, line) * uScaleFactor, 0);\n"
+    "            ivec4 flags = ivec4(texelFetch(u_obj_flags, ivec2(curx, line) * uScaleFactor, 0));\n"
     "            bool latch = false;\n"
     "            if (mosx == 0) latch = true;\n"
     "            else if (flags.g == 0) latch = true;\n"
@@ -629,6 +631,7 @@ constexpr const char* kCompositorFsSrc =
     "}\n"
     "ivec4 CompositeLayers() {\n"
     "    ivec2 coord = ivec2(v_uv * vec2(256, 192));\n"
+    "    Hires = ivec2(v_uv * vec2(256 * uScaleFactor, 192 * uScaleFactor));\n"
     "    int xpos = coord.x;\n"
     "    int line = coord.y;\n"
     "    if (uScanline[line].MosaicSize.x > 0)\n"
@@ -648,8 +651,8 @@ constexpr const char* kCompositorFsSrc =
     "    if (uScanline[line].MosaicSize.z > 0) {\n"
     "        CalcSpriteMosaic(xpos, line, objflags, objcolor);\n"
     "    } else {\n"
-    "        uvec4 c = texelFetch(u_obj_color, coord, 0);\n"
-    "        uvec4 f = texelFetch(u_obj_flags, coord, 0);\n"
+    "        uvec4 c = texelFetch(u_obj_color, Hires, 0);\n"
+    "        uvec4 f = texelFetch(u_obj_flags, Hires, 0);\n"
     "        objcolor = ivec4(ivec3(c.rgb) >> 2, int(c.a) >> 3);\n"
     "        objflags = ivec4(f);\n"
     "    }\n"
@@ -781,9 +784,10 @@ constexpr const char* kFinalFsSrc =
     "}\n"
     "void main() {\n"
     "    ivec2 coord = ivec2(v_uv * vec2(256, 192));\n"
+    "    ivec2 hires = ivec2(v_uv * vec2(256 * uScaleFactor, 192 * uScaleFactor));\n"
     "    int line = coord.y;\n"
-    "    ivec3 col_main = ivec3(texelFetch(u_main_a, coord, 0).rgb) >> 2;\n"
-    "    ivec3 col_sub = ivec3(texelFetch(u_main_b, coord, 0).rgb) >> 2;\n"
+    "    ivec3 col_main = ivec3(texelFetch(u_main_a, hires, 0).rgb) >> 2;\n"
+    "    ivec3 col_sub = ivec3(texelFetch(u_main_b, hires, 0).rgb) >> 2;\n"
     "    ivec3 output_main, output_sub;\n"
     "    if (uDispModeA == 0) {\n"
     "        output_main = ivec3(63);\n"
@@ -837,7 +841,7 @@ layout(std140, binding = 0) uniform ubCaptureConfig {
     ivec4 uDst;    // width, buffer height, first row of the capture, buffer height
     ivec4 uLines;  // ystart, yend, source A is 3D, destination mode
     ivec4 uSrcB;   // 0 = VRAM/FIFO (1555), 1 = capture; layer; row offset; EVA
-    ivec4 uMisc;   // EVB
+    ivec4 uMisc;   // EVB, scale (source A is (256 x 192) * scale; the capture is the DS's size)
     ivec4 uSrcAOffset[48];  // 3D horizontal scroll per line
 };
 layout(location = 0) in vec2 v_uv;
@@ -851,7 +855,7 @@ void main() {
     if (mode != 1) {
         int ax = p.x;
         if (uLines.z != 0) ax += uSrcAOffset[line >> 2][line & 3];
-        if (ax >= 0 && ax < 256) a = ivec4(texelFetch(u_srcA, ivec2(ax, line), 0));
+        if (ax >= 0 && ax < 256) a = ivec4(texelFetch(u_srcA, ivec2(ax, line) * uMisc.y, 0));
     }
     ivec4 b = ivec4(0);
     if (mode != 0) {
@@ -915,7 +919,8 @@ void main() {
     v_st = vec2(a_st) / 16.0;
     v_z = z;
     v_attr = a_attr;
-    gl_Position = vec4((float(a_pos.x) / 128.0 - 1.0) * w, (1.0 - float(a_pos.y) / 96.0) * w, z * w, w);
+    // (a_pos: 1/16 pixel units, DekoRenderer3D::build_polygons)
+    gl_Position = vec4((float(a_pos.x) / 2048.0 - 1.0) * w, (1.0 - float(a_pos.y) / 1536.0) * w, z * w, w);
 }
 )";
 
@@ -1019,11 +1024,11 @@ layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 oColor;
 int PolyId(ivec2 c) { return int(texelFetch(u_attr, c, 0).r * 63.0 + 0.5); }
 bool Edge(ivec2 c, int id, float depth) {
-    c = clamp(c, ivec2(0), ivec2(255, 191));
+    c = clamp(c, ivec2(0), ivec2(256 * int(uClear.w) - 1, 192 * int(uClear.w) - 1));
     return PolyId(c) != id && depth < texelFetch(u_depth, c, 0).r;
 }
 void main() {
-    ivec2 c = ivec2(v_uv * vec2(256.0, 192.0));
+    ivec2 c = ivec2(v_uv * vec2(256.0, 192.0) * float(uClear.w));
     int id = PolyId(c);
     float depth = texelFetch(u_depth, c, 0).r;
     if (!(Edge(c + ivec2(-1, 0), id, depth) || Edge(c + ivec2(1, 0), id, depth) ||
@@ -1045,7 +1050,7 @@ PLACEHOLDER_UBO_3D
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 oColor;
 void main() {
-    ivec2 c = ivec2(v_uv * vec2(256.0, 192.0));
+    ivec2 c = ivec2(v_uv * vec2(256.0, 192.0) * float(uClear.w));
     if (texelFetch(u_attr, c, 0).b < 0.5) discard;
     uint depth = uint(texelFetch(u_depth, c, 0).r * 16777215.0);
     int id = 0;
