@@ -368,6 +368,12 @@ Settings load_settings(const fs::path& p) {
         else if (k == "fps") s.fps = v == "1";
         else if (k == "renderer") s.gpu = v == "gpu" || v == "compute", s.compute = v == "compute";
 #ifdef __SWITCH__
+        // (Switch has no compute renderer: "compute" (the PC default, or a file a PC build wrote) means
+        // the GPU one, deko3d. Left as compute, apply_video fell back to Software and the menu then
+        // greyed GPU out for the whole run as a failed GPU renderer.)
+        if (k == "renderer") s.compute = false;
+#endif
+#ifdef __SWITCH__
         else if (k == "deko_scale") s.scale = std::atoi(v.c_str());
 #else
         else if (k == "scale") s.scale = std::atoi(v.c_str());
