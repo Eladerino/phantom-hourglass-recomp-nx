@@ -2344,11 +2344,18 @@ int main(int argc, char** argv) {
 #endif
     PH_BOOT_STEP("perf log");
     ntr::perf::set_enabled(perf_on);
+    PH_BOOT_STEP(perf_on ? "perf: set_render_timing (perf on)" : "perf: set_render_timing (perf off)");
     ntr::set_render_timing(perf_on);
     if (!testing) {
-        ntr::perf::start(data_dir, std::string(kTitle) + " on " + SDL_GetPlatform() + ", " +
-                                      std::to_string(SDL_GetNumLogicalCPUCores()) + " CPU threads");
+        PH_BOOT_STEP("perf: SDL_GetNumLogicalCPUCores");
+        const int cpu_threads = SDL_GetNumLogicalCPUCores();
+        PH_BOOT_STEP("perf: about string");
+        const std::string perf_about = std::string(kTitle) + " on " + SDL_GetPlatform() + ", " +
+                                       std::to_string(cpu_threads) + " CPU threads";
+        PH_BOOT_STEP("perf: start");
+        ntr::perf::start(data_dir, perf_about);
     }
+    PH_BOOT_STEP("renderer args");
     // "opengl" = "gpu" (melonDS's OpenGL renderer), the name ST and phoneperf use.
     if (renderer_arg == "gpu" || renderer_arg == "opengl") settings.gpu = true, settings.compute = false;
     else if (renderer_arg == "compute") settings.gpu = settings.compute = true;
@@ -2357,8 +2364,10 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
     settings.layout = Layout::Bottom;  // (on the phone the on-screen pad chooses the screens: it starts on the touch screen)
 #endif
+    PH_BOOT_STEP("pad fps");
     ntr::pad::fps = settings.fps;
     ntr::pad::fps_corner = settings.fps_corner;
+    PH_BOOT_STEP("hd text");
     ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
 
     // ---- window: the largest whole multiple of the DS screen that fits the desktop with room to spare ----
