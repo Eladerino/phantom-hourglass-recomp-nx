@@ -36,6 +36,22 @@ namespace fs = std::filesystem;
 namespace ntr::log {
 namespace {
 
+#ifdef __SWITCH__
+// Boot trace (Dec 5 2026 black-screen hang): the reader thread's first few lines, step by step, to the same
+// boot.txt as main.cpp's PH_BOOT_STEP (its own file, never stderr).
+std::atomic<int> g_boot_traced{0};
+void boot_step(const char* what) {
+    if (g_boot_traced.load() >= 24) return;
+    g_boot_traced++;
+    if (std::FILE* f = std::fopen("sdmc:/switch/ph-recomp/boot.txt", "a")) {
+        std::fprintf(f, "[boot] %llu ms log reader: %s\n", (unsigned long long)SDL_GetTicks(), what);
+        std::fclose(f);
+    }
+}
+#else
+inline void boot_step(const char*) {}
+#endif
+
 constexpr uintmax_t kMaxBytes = 1 << 20;  // log.txt over this becomes log.old.txt
 constexpr size_t kEarlyMax = 64 * 1024;   // the lines kept from before start()
 
@@ -80,6 +96,7 @@ void write_gpu() {  // (under the mutex)
 
 // One line, '\n' included.
 void write_line(const char* s, size_t n) {
+    boot_step("line received");
 #ifdef __ANDROID__
     const std::string text(s, n && s[n - 1] == '\n' ? n - 1 : n);
     __android_log_write(ANDROID_LOG_INFO, NTR_LOG_TAG, text.c_str());
@@ -100,14 +117,17 @@ void write_line(const char* s, size_t n) {
     localtime_r(&now, &tm);
 #endif
     std::strftime(stamp, sizeof stamp, "%H:%M:%S ", &tm);
+    boot_step("time stamp done, locking");
     std::lock_guard<std::mutex> lock(mutex);
     if (!file) {
         if (early.size() < kEarlyMax) early.append(stamp).append(s, n);
+        boot_step("no file yet (early)");
         return;
     }
     std::fputs(stamp, file);
     std::fwrite(s, 1, n, file);
     std::fflush(file);
+    boot_step("line written to log.txt");
     file_bytes += n + std::strlen(stamp);
     if (file_bytes > kMaxBytes) rotate();
 }
@@ -183,7 +203,10 @@ void start_pipe() {
 #ifdef __SWITCH__
     // (newlib on Switch has no pipe(): a connected socket pair is the same shape — two fds, and
     // read/write/close/dup2 all work on them, so the reader thread below is unchanged)
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) return;
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
+        boot_step("socketpair failed: no pipe");
+        return;
+    }
 #else
     if (pipe(fds) != 0) return;
 #endif
@@ -197,7 +220,8 @@ void start_pipe() {
     close(fds[1]);
 #endif
     const int in = fds[0];
-    std::thread([in] { read_pipe(in); }).detach();
+    boot_step("pipe up, starting reader thread");
+    std::thread([in] { boot_step("reader thread running"); read_pipe(in); boot_step("reader thread ended"); }).detach();
 #ifndef __ANDROID__
     std::atexit(finish);
 #endif
