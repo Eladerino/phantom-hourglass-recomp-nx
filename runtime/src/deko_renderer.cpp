@@ -49,14 +49,16 @@ DekoRenderer::DekoRenderer(melonDS::NDS& nds) : melonDS::Renderer(nds.GPU) {
 
     // The engines are owned by the base as unique_ptr<Renderer2D>; the
     // typed raw pointers below are non-owning aliases, null after
-    // cleanup() destroys the engines. Rend3D stays null in Slice 1 — the
-    // 3D layer shows the black3d texture; the 3D hooks are no-ops.
+    // cleanup() destroys the engines.
     auto a = std::make_unique<DekoRenderer2D>(GPU.GPU2D_A, *this);
     auto b = std::make_unique<DekoRenderer2D>(GPU.GPU2D_B, *this);
     rend2d_a_ = a.get();
     rend2d_b_ = b.get();
     Rend2D_A = std::move(a);
     Rend2D_B = std::move(b);
+    auto r3d = std::make_unique<DekoRenderer3D>(GPU.GPU3D, *this);
+    rend3d_ = r3d.get();
+    Rend3D = std::move(r3d);
 }
 
 DekoRenderer::~DekoRenderer() { cleanup(); }
@@ -180,7 +182,7 @@ bool DekoRenderer::make_resources() {
             spike_log("dkCmdBufCreate failed (slot %d)", s);
             return false;
         }
-        cmdmem_[s] = make_memblock(kCmdSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+        cmdmem_[s] = make_memblock(kCmdBufSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
         if (!cmdmem_[s]) {
             spike_log("cmdmem alloc failed (slot %d)", s);
             return false;
@@ -320,6 +322,11 @@ bool DekoRenderer::Init() {
     // the core runs frames.
     shaders_ = std::make_unique<DekoShaders>(device_, code_mem_, kCodeSize);
     shaders_->RegisterAll();
+    if (!rend3d_->Init()) {  // before the 2D engines: engine A samples its picture
+        spike_log("3D renderer Init failed");
+        cleanup();
+        return false;
+    }
     if (!rend2d_a_->Init() || !rend2d_b_->Init()) {
         spike_log("2D engine Init failed");
         cleanup();
@@ -330,7 +337,7 @@ bool DekoRenderer::Init() {
     // slot 0 needs its memory before the first frame records into it).
     for (int s = 0; s < 2; s++) {
         dkCmdBufClear(cmd_[s]);
-        dkCmdBufAddMemory(cmd_[s], cmdmem_[s], 0, kCmdSize - kCmdSlack);
+        dkCmdBufAddMemory(cmd_[s], cmdmem_[s], 0, kCmdBufSize - kCmdSlack);
     }
     ready_ = true;
     frame_ = 0;
@@ -338,7 +345,7 @@ bool DekoRenderer::Init() {
     last_slot_ = 0;
     vblank_s_ = 0;
     vblank_n_ = 0;
-    spike_log("ready (Slice 1: 2D engines + final composite + readback)");
+    spike_log("ready (2D engines, 3D renderer, final composite, readback)");
     return true;
 }
 
@@ -355,7 +362,7 @@ void DekoRenderer::Reset() {
     last_cap_line_ = 0;
     if (rend2d_a_) rend2d_a_->Reset();
     if (rend2d_b_) rend2d_b_->Reset();
-    // Rend3D is null in Slice 1 (the GL calls Rend3D->Reset() here; do not).
+    if (rend3d_) rend3d_->Reset();
 }
 
 void DekoRenderer::Stop() {
@@ -393,6 +400,8 @@ void DekoRenderer::cleanup() {
     // members — so destroy them explicitly FIRST, while the device still
     // exists, or their destructors would call dkMemBlockDestroy on a dead
     // device.
+    Rend3D.reset();
+    rend3d_ = nullptr;
     Rend2D_A.reset();
     Rend2D_B.reset();
     rend2d_a_ = nullptr;
@@ -721,15 +730,15 @@ void DekoRenderer::VBlank() {
     // engines' composited outputs (OutputTex A/B, RGBA8_Uint, DS 6-bit
     // values << 2), so the dump shows whether the engines or the final
     // pass lose the picture.
-    const bool dump_frame = (f == 60 || f == 120 || f == 600 || f == 1800);
+    const bool dump_frame = (f == 60 || f == 600 || f == 1800 || f == 3000);
     if (dump_frame && rend2d_a_ && rend2d_b_) {
         rend2d_a_->dump_record();
         rend2d_b_->dump_record();
-        if (!dump_mem_) dump_mem_ = make_memblock(2 * kFrameBytes,
+        if (!dump_mem_) dump_mem_ = make_memblock(3 * kFrameBytes,
                                                   DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
         if (dump_mem_) {
-            const DkImage outs[2] = {rend2d_a_->output_image(), rend2d_b_->output_image()};
-            for (int e = 0; e < 2; e++) {
+            const DkImage outs[3] = {rend2d_a_->output_image(), rend2d_b_->output_image(), *rend3d_->image()};
+            for (int e = 0; e < 3; e++) {
                 DkImageView v;
                 dkImageViewDefaults(&v, &outs[e]);
                 const DkImageRect rect{0, 0, 0, kWidth, kHeight, 1};
@@ -791,14 +800,14 @@ void DekoRenderer::VBlank() {
         std::fflush(stderr);
     }
     if (dump_frame && dump_mem_) {
-        dkMemBlockFlushCpuCache(dump_mem_, 0, 2 * kFrameBytes);
+        dkMemBlockFlushCpuCache(dump_mem_, 0, 3 * kFrameBytes);
         dkMemBlockFlushCpuCache(staging_[s][0], 0, kFrameBytes);
         dkMemBlockFlushCpuCache(staging_[s][1], 0, kFrameBytes);
         mkdir("sdmc:/switch/ph-recomp/diag", 0777);
-        const void* bufs[4] = {staging_cpu_[s][0], staging_cpu_[s][1], dkMemBlockGetCpuAddr(dump_mem_),
-                               static_cast<uint8_t*>(dkMemBlockGetCpuAddr(dump_mem_)) + kFrameBytes};
-        const char* names[4] = {"top", "bottom", "outA", "outB"};
-        for (int i = 0; i < 4; i++) {
+        const uint8_t* dump = static_cast<const uint8_t*>(dkMemBlockGetCpuAddr(dump_mem_));
+        const void* bufs[5] = {staging_cpu_[s][0], staging_cpu_[s][1], dump, dump + kFrameBytes, dump + 2 * kFrameBytes};
+        const char* names[5] = {"top", "bottom", "outA", "outB", "out3D"};
+        for (int i = 0; i < 5; i++) {
             char path[96];
             std::snprintf(path, sizeof path, "sdmc:/switch/ph-recomp/diag/f%llu-%s.rgba",
                           (unsigned long long)f, names[i]);
@@ -809,7 +818,7 @@ void DekoRenderer::VBlank() {
         }
         if (rend2d_a_) rend2d_a_->dump_write((unsigned long long)f);
         if (rend2d_b_) rend2d_b_->dump_write((unsigned long long)f);
-        std::fprintf(stderr, "[diag] VBlank frame %llu dumped top/bottom/outA/outB (256x192 RGBA, %u B each) to sdmc:/switch/ph-recomp/diag\n",
+        std::fprintf(stderr, "[diag] VBlank frame %llu dumped top/bottom/outA/outB/out3D (256x192 RGBA, %u B each) to sdmc:/switch/ph-recomp/diag\n",
                      (unsigned long long)f, kFrameBytes);
         std::fflush(stderr);
     }
@@ -832,7 +841,7 @@ void DekoRenderer::VBlank() {
     slot_ = next;
     gpu_epoch_++;
     dkCmdBufClear(cmd_[slot_]);
-    dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdSize - kCmdSlack);
+    dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdBufSize - kCmdSlack);
     if (diag_window) {
         std::fprintf(stderr, "[diag] VBlank frame %llu next slot %u primed\n",
                      (unsigned long long)f, slot_);

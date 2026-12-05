@@ -17,11 +17,11 @@ endif()
 # Phase 1 deko3d renderer (DEKO3D-PHASE1-DESIGN-20261201.md): the DekoRenderer plus the vendored uam
 # shader compiler, built always on Switch — the GPU-slot backend, not a build option. Slice 1
 # replaced the spike's test pattern with the real 2D renderer (DekoRenderer2D engines + compositor
-# + readback, deko_shaders.cpp owning the staged compile); Slice 2 adds the 3D layer.
+# + readback, deko_shaders.cpp owning the staged compile); Slice 2 added the 3D renderer.
 # Never built on host (deko3d.h is Switch-only).
 if(PH_SWITCH)
   add_subdirectory(third_party/uam)
-  target_sources(ntr_runtime PRIVATE src/deko_renderer.cpp src/deko_renderer2d.cpp src/deko_shaders.cpp src/uam_c.cpp)
+  target_sources(ntr_runtime PRIVATE src/deko_renderer.cpp src/deko_renderer2d.cpp src/deko_renderer3d.cpp src/deko_shaders.cpp src/uam_c.cpp)
   target_include_directories(ntr_runtime PRIVATE third_party/uam)  # uam_api.h for uam_c.cpp
   # PH_DEKO_DEBUG links deko3d's validating debug library (slower; stops with a message on misuse).
   option(PH_DEKO_DEBUG "Link the deko3d debug library" OFF)

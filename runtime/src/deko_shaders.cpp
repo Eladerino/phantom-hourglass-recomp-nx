@@ -792,6 +792,183 @@ constexpr const char* kFinalFsSrc =
     "    oBottomColor = vec4(vec3(float(bottom.b), float(bottom.g), float(bottom.r)) / 255.0, 1.0);\n"
     "}\n";
 
+// --- 3D (Slice 2) ----------------------------------------------------------
+// Port of melonDS's 3DRender*.glsl and 3DFinalPass*.glsl. The config block is
+// DekoRenderer3D::Config. Colours are 0..1; the picture is read back as
+// integers by the 2D compositor (6-bit colour, 5-bit alpha).
+constexpr const char* kUBO3D =
+R"(layout(std140, binding = 0) uniform ub3DConfig {
+    vec4 uToon[32];
+    vec4 uEdge[8];
+    vec4 uFogDensity[34];
+    uvec4 uMisc;
+    uvec4 uClear;
+};
+)";
+
+constexpr const char* kRender3DVsSrc =
+R"(#version 320 es
+layout(location = 0) in uvec2 a_pos;
+layout(location = 1) in uvec2 a_zw;
+layout(location = 2) in uvec4 a_color;
+layout(location = 3) in ivec2 a_st;
+layout(location = 4) in uvec2 a_attr;
+layout(location = 0) out vec4 v_color;
+layout(location = 1) out vec2 v_st;
+layout(location = 2) out float v_z;
+layout(location = 3) flat out uvec2 v_attr;
+void main() {
+    float w = float(a_zw.y) / 65536.0;
+    float z = float(a_zw.x) / 16777216.0;
+    v_color = vec4(a_color) / vec4(255.0, 255.0, 255.0, 31.0);
+    v_st = vec2(a_st) / 16.0;
+    v_z = z;
+    v_attr = a_attr;
+    gl_Position = vec4((float(a_pos.x) / 128.0 - 1.0) * w, (1.0 - float(a_pos.y) / 96.0) * w, z * w, w);
+}
+)";
+
+// MODE 0 = opaque pixels, 1 = translucent pixels, 2 = shadow mask.
+constexpr const char* kRender3DFsSrc =
+R"(#version 320 es
+PLACEHOLDER_DEFS
+precision highp int;
+precision highp float;
+precision highp usampler2DArray;
+layout(binding = 0) uniform usampler2DArray u_tex;
+PLACEHOLDER_UBO_3D
+layout(location = 0) in vec4 v_color;
+layout(location = 1) in vec2 v_st;
+layout(location = 2) in float v_z;
+layout(location = 3) flat in uvec2 v_attr;
+layout(location = 0) out vec4 oColor;
+layout(location = 1) out vec4 oAttr;
+int Wrap(int c, int size, uint repeat, uint mirror) {
+    if (repeat == 0u) return clamp(c, 0, size - 1);
+    if (mirror != 0u && (c & size) != 0) return size - 1 - (c & (size - 1));
+    return c & (size - 1);
+}
+vec4 FinalColor() {
+    vec4 vcol = v_color;
+    uint mode = (v_attr.x >> 4u) & 3u;
+    bool highlight = (uMisc.x & 2u) != 0u;
+    vec3 toon = vec3(0.0);
+    if (mode == 2u) {
+        toon = uToon[clamp(int(vcol.r * 31.0), 0, 31)].rgb;
+        vcol.rgb = highlight ? vcol.rrr : toon;
+    }
+    vec4 col = vcol;
+    uint tex = v_attr.y;
+    if ((tex & 0x40000u) != 0u) {
+        ivec2 size = ivec2(8 << int((tex >> 8u) & 7u), 8 << int((tex >> 11u) & 7u));
+        ivec2 st = ivec2(floor(v_st));
+        st.x = Wrap(st.x, size.x, tex & 0x4000u, tex & 0x10000u);
+        st.y = Wrap(st.y, size.y, tex & 0x8000u, tex & 0x20000u);
+        vec4 tcol = vec4(texelFetch(u_tex, ivec3(st, int(tex & 0xFFu)), 0)) / vec4(63.0, 63.0, 63.0, 31.0);
+        if ((mode & 1u) != 0u)
+            col = vec4(mix(vcol.rgb, tcol.rgb, tcol.a), vcol.a);
+        else
+            col = vcol * tcol;
+    }
+    if (mode == 2u && highlight) col.rgb = min(col.rgb + toon, vec3(1.0));
+    return col;
+}
+void main() {
+#if MODE == 2
+    oColor = vec4(0.0);
+    oAttr = vec4(0.0);
+#else
+    vec4 col = FinalColor();
+    int alpha = int(col.a * 31.0 + 0.5);
+    if (alpha <= int(uMisc.w)) discard;
+#if MODE == 0
+    if (alpha < 31) discard;
+#else
+    if (alpha >= 31) discard;
+#endif
+    oColor = col;
+    oAttr = vec4(float((v_attr.x >> 24u) & 63u) / 63.0, 0.0, float((v_attr.x >> 15u) & 1u), 1.0);
+#endif
+#ifdef WBUF
+    gl_FragDepth = v_z;
+#endif
+}
+)";
+
+constexpr const char* kClearBitmap3DFsSrc =
+R"(#version 320 es
+precision highp int;
+precision highp float;
+precision highp usampler2D;
+layout(binding = 0) uniform usampler2D u_color;
+layout(binding = 1) uniform usampler2D u_depth;
+PLACEHOLDER_UBO_3D
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 oColor;
+layout(location = 1) out vec4 oAttr;
+void main() {
+    ivec2 pos = (ivec2(v_uv * vec2(256.0, 192.0)) + ivec2(uClear.xy)) & 255;
+    uint depth = texelFetch(u_depth, pos, 0).r;
+    oColor = vec4(texelFetch(u_color, pos, 0)) / vec4(63.0, 63.0, 63.0, 31.0);
+    oAttr = vec4(float(uClear.z) / 63.0, 0.0, float(depth >> 24u), 1.0);
+    gl_FragDepth = float(depth & 0xFFFFFFu) / 16777216.0;
+}
+)";
+
+// A pixel is an edge when a neighbour belongs to another polygon ID and is farther away.
+constexpr const char* kEdge3DFsSrc =
+R"(#version 320 es
+precision highp int;
+precision highp float;
+precision highp sampler2D;
+layout(binding = 0) uniform sampler2D u_depth;
+layout(binding = 1) uniform sampler2D u_attr;
+PLACEHOLDER_UBO_3D
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 oColor;
+int PolyId(ivec2 c) { return int(texelFetch(u_attr, c, 0).r * 63.0 + 0.5); }
+bool Edge(ivec2 c, int id, float depth) {
+    c = clamp(c, ivec2(0), ivec2(255, 191));
+    return PolyId(c) != id && depth < texelFetch(u_depth, c, 0).r;
+}
+void main() {
+    ivec2 c = ivec2(v_uv * vec2(256.0, 192.0));
+    int id = PolyId(c);
+    float depth = texelFetch(u_depth, c, 0).r;
+    if (!(Edge(c + ivec2(-1, 0), id, depth) || Edge(c + ivec2(1, 0), id, depth) ||
+          Edge(c + ivec2(0, -1), id, depth) || Edge(c + ivec2(0, 1), id, depth)))
+        discard;
+    // Antialiasing makes the line half transparent.
+    oColor = vec4(uEdge[id >> 3].rgb, (uMisc.x & 16u) != 0u ? 0.5 : 1.0);
+}
+)";
+
+constexpr const char* kFog3DFsSrc =
+R"(#version 320 es
+precision highp int;
+precision highp float;
+precision highp sampler2D;
+layout(binding = 0) uniform sampler2D u_depth;
+layout(binding = 1) uniform sampler2D u_attr;
+PLACEHOLDER_UBO_3D
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 oColor;
+void main() {
+    ivec2 c = ivec2(v_uv * vec2(256.0, 192.0));
+    if (texelFetch(u_attr, c, 0).b < 0.5) discard;
+    uint depth = uint(texelFetch(u_depth, c, 0).r * 16777215.0);
+    int id = 0;
+    float frac = 0.0;
+    if (depth >= uMisc.y) {
+        uint d = ((depth - uMisc.y) >> 2u) << uMisc.z;
+        id = int(d >> 17u);
+        if (id >= 32) id = 32;
+        else frac = float(d & 0x1FFFFu) / 131072.0;
+    }
+    oColor = vec4(mix(uFogDensity[id].x, uFogDensity[id + 1].x, frac));
+}
+)";
+
 struct CompileWork {
     const char* src = nullptr;
     bool frag = false;
@@ -812,7 +989,7 @@ void compile_worker(void* arg) {
 // Replace the PLACEHOLDER_* lines in a shader source with the shared
 // snippet. The placeholders keep the per-shader sources readable without
 // duplicating the UBO declarations (which must stay identical everywhere).
-std::string expand_source(const char* src) {
+std::string expand_source(const char* src, const char* defs) {
     std::string s(src);
     auto replace = [&s](const char* placeholder, const char* snippet) {
         const std::string ph(placeholder);
@@ -824,6 +1001,8 @@ std::string expand_source(const char* src) {
     replace("PLACEHOLDER_UBO_SCANLINE", kUBOScanlineConfig);
     replace("PLACEHOLDER_UBO_COMP", kUBOCompositorConfig);
     replace("PLACEHOLDER_PAL", kPalUnpack);
+    replace("PLACEHOLDER_DEFS", defs ? defs : "");
+    replace("PLACEHOLDER_UBO_3D", kUBO3D);
     replace("PLACEHOLDER_VRAMREADS", kVRAMReads);
     return s;
 }
@@ -843,6 +1022,7 @@ void DekoShaders::RegisterAll() {
         const char* name;
         bool frag;
         const char* src;
+        const char* defs = nullptr;  // for PLACEHOLDER_DEFS
     } kShaders[] = {
         {DekoShaderId::FullscreenVS, "FullscreenVS", false, kFullscreenVsSrc},
         {DekoShaderId::FinalFS, "FinalFS", true, kFinalFsSrc},
@@ -852,6 +1032,16 @@ void DekoShaders::RegisterAll() {
         {DekoShaderId::SpriteVS, "SpriteVS", false, kSpriteVsSrc},
         {DekoShaderId::SpriteFS, "SpriteFS", true, kSpriteFsSrc},
         {DekoShaderId::CompositorFS, "CompositorFS", true, kCompositorFsSrc},
+        {DekoShaderId::Render3DVS, "Render3DVS", false, kRender3DVsSrc},
+        {DekoShaderId::Opaque3DZFS, "Opaque3DZFS", true, kRender3DFsSrc, "#define MODE 0"},
+        {DekoShaderId::Translucent3DZFS, "Translucent3DZFS", true, kRender3DFsSrc, "#define MODE 1"},
+        {DekoShaderId::ShadowMask3DZFS, "ShadowMask3DZFS", true, kRender3DFsSrc, "#define MODE 2"},
+        {DekoShaderId::Opaque3DWFS, "Opaque3DWFS", true, kRender3DFsSrc, "#define MODE 0\n#define WBUF"},
+        {DekoShaderId::Translucent3DWFS, "Translucent3DWFS", true, kRender3DFsSrc, "#define MODE 1\n#define WBUF"},
+        {DekoShaderId::ShadowMask3DWFS, "ShadowMask3DWFS", true, kRender3DFsSrc, "#define MODE 2\n#define WBUF"},
+        {DekoShaderId::ClearBitmap3DFS, "ClearBitmap3DFS", true, kClearBitmap3DFsSrc},
+        {DekoShaderId::Edge3DFS, "Edge3DFS", true, kEdge3DFsSrc},
+        {DekoShaderId::Fog3DFS, "Fog3DFS", true, kFog3DFsSrc},
     };
     static_assert(sizeof(kShaders) / sizeof(kShaders[0]) == kNumShaders,
                   "shader list must cover every DekoShaderId");
@@ -860,7 +1050,7 @@ void DekoShaders::RegisterAll() {
     // stay valid for the lifetime of the process.)
     static std::vector<std::string> expanded;
     if (expanded.empty()) {
-        for (const auto& s : kShaders) expanded.push_back(expand_source(s.src));
+        for (const auto& s : kShaders) expanded.push_back(expand_source(s.src, s.defs));
     }
     for (uint32_t i = 0; i < kNumShaders; i++) {
         entries_[i].name = kShaders[i].name;

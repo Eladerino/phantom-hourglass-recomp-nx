@@ -20,7 +20,7 @@
 //  * Display-capture retyping (LayerPre Type 7/8, sprite Type 3/4) is
 //    skipped in Slice 1 (DoCapture is a no-op, so no capture block can
 //    exist); direct-colour bitmaps stay Type 5 / Type 2.
-//  * The 3D layer (Type 6, BG0) samples an opaque-black texture.
+//  * The 3D layer (Type 6, BG0) samples the 3D renderer's picture.
 //  * Colour-write masks are pipeline state in deko3d (DkColorWriteState),
 //    not dynamic glColorMaski calls; the three sprite passes re-bind it.
 #include "deko_renderer2d.hpp"
@@ -293,6 +293,11 @@ void DekoRenderer2D::write_descriptors() {
     for (uint32_t i = 0; i < kDescImageCount; i++) {
         DkImageView v;
         dkImageViewDefaults(&v, images[i]);
+        if (i == kDescBlack3D && GPU2D.Num == 0 && parent_.image3d()) {
+            // Drawn as RGBA8_Unorm (it blends), read as integers like every other layer.
+            dkImageViewDefaults(&v, parent_.image3d());
+            v.format = DkImageFormat_RGBA8_Uint;
+        }
         DkImageDescriptor d;
         dkImageDescriptorInitialize(&d, &v, false, false);
         std::memcpy(cpu + i * sizeof(DkImageDescriptor), &d, sizeof d);
@@ -602,7 +607,7 @@ void DekoRenderer2D::bind_compositor_state(DkGpuAddr layer_cfg, DkGpuAddr scanli
     for (int i = 0; i < 4; i++) {
         uint32_t desc = kDescPoolBase + bg_layer_pool_idx_[i];
         if (i == 0 && (dispcnt_ & (1 << 3)))
-            desc = kDescBlack3D;  // 3D layer stand-in (Slice 1)
+            desc = kDescBlack3D;  // the 3D picture (engine A)
         dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kCompBG0 + (uint32_t)i,
                             dkMakeTextureHandle(desc, 0));
     }

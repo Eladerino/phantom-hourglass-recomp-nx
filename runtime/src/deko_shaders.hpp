@@ -38,6 +38,17 @@ enum class DekoShaderId : uint8_t {
     SpriteVS,
     SpriteFS,
     CompositorFS,
+    // The 3D renderer's (Slice 2). Z/W: depth-buffering mode. Keep Render3DVS first and these last.
+    Render3DVS,
+    Opaque3DZFS,
+    Translucent3DZFS,
+    ShadowMask3DZFS,
+    Opaque3DWFS,
+    Translucent3DWFS,
+    ShadowMask3DWFS,
+    ClearBitmap3DFS,
+    Edge3DFS,
+    Fog3DFS,
     kCount,
 };
 

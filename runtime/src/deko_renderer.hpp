@@ -32,6 +32,7 @@
 
 #include "GPU.h"  // melonDS::Renderer (melonds_core exposes src/ as include)
 #include "deko_renderer2d.hpp"  // DekoLayerConfig etc. (FinalPassConfig)
+#include "deko_renderer3d.hpp"
 #include "deko_shaders.hpp"
 
 // One 256x192 DS screen, in the exact layout the software renderer returns:
@@ -50,9 +51,10 @@ public:
     void SetRenderSettings(melonDS::RendererSettings& settings) override;
     void DrawScanline(melonDS::u32 line) override;
     void DrawSprites(melonDS::u32 line) override;
-    void Start3DRendering() override {}      // MUST override: the base derefs a null Rend3D
-    void Finish3DRendering() override {}     // (the core calls all three every frame;
-    void Restart3DRendering() override {}    // GPU.cpp:1165/1193/1289/1343)
+    // (The core calls all three every frame; Rend3D is null after Stop().)
+    void Start3DRendering() override { if (Rend3D) Rend3D->RenderFrame(); }
+    void Finish3DRendering() override {}
+    void Restart3DRendering() override {}
     void VBlank() override;
     void VBlankEnd() override;
     void AllocCapture(melonDS::u32 bank, melonDS::u32 start, melonDS::u32 len) override;
@@ -72,6 +74,8 @@ public:
     uint64_t gpu_epoch() const { return gpu_epoch_; }
     uint32_t aux_usage_mask() const { return aux_usage_mask_; }
     DekoShaders& shaders() { return *shaders_; }
+    // The 3D picture, for engine A's BG0 (null before the 3D renderer exists).
+    const DkImage* image3d() const { return rend3d_ ? rend3d_->image() : nullptr; }
     bool need_partial_render() const { return need_partial_render_; }
 
 private:
@@ -80,7 +84,8 @@ private:
     static constexpr uint32_t kPixels = kWidth * kHeight;
     static constexpr uint32_t kFrameBytes = kPixels * 4;  // 196,608
     static constexpr uint32_t kCodeSize = 1u << 20;       // DKSH code memory (8 shaders)
-    static constexpr uint32_t kCmdSize = 1u << 20;        // command memory, per slot (MKDD: CMD_SIZE)
+    static constexpr uint32_t kCmdSize = 1u << 20;        // the queue's own command memory (MKDD: CMD_SIZE)
+    static constexpr uint32_t kCmdBufSize = 4u << 20;     // recorded commands, per slot (a 3D frame can have ~4,000 draws)
     static constexpr uint32_t kCmdSlack = 256;            // deko3d writes a few words past a piece's end (MKDD)
     static constexpr uint32_t kParentBumpSize = 256u << 10;  // per-slot bump (FinalPassConfig versions)
     static constexpr uint32_t kAuxStagingSize = 256u << 10;  // per-slot aux staging (128 KiB VRAM + 96 KiB FIFO)
@@ -146,6 +151,7 @@ private:
     // The engines, typed (the base owns the same objects as Rend2D_A/B).
     DekoRenderer2D* rend2d_a_ = nullptr;
     DekoRenderer2D* rend2d_b_ = nullptr;
+    DekoRenderer3D* rend3d_ = nullptr;
 
     // Final-pass state (GLRenderer members, same names where they map).
     DekoFinalPassConfig final_pass_config_ = {};
