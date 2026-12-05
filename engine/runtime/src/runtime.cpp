@@ -44,6 +44,7 @@ extern u64 FfccEventFuncCalls[][MaxEventFunctions];  // (event split: firings pe
 // target, bit 0 = Thumb. Null = off: one load and compare per ARM7 jump.)
 extern void (*FfccArm7JumpHook)(void* context, u32 r15, u32 to);
 extern void* FfccArm7JumpHookContext;
+extern s32 FfccMaxIterationCycles;  // (sync interval: NDS.cpp NextTarget cap, settings sync_cycles)
 
 // ARM7 idle-loop skip (arm7_idle.hpp): called by the patched ARMv4::Execute at every instruction boundary while
 // FfccArm7IdleN > 0. True = the ARM7 sits in a proven fixed point: jump to the slice target.
@@ -174,6 +175,8 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 
     // --frame-time (sys split): melonDS times each fired scheduler event inside RunSystem only while this is set.
     melonDS::FfccFrameTimeEvents = options.frame_time;
+    melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
+    if (options.sync_cycles != 64) log("sync: CPU sync interval %d system cycles (melonDS default 64)\n", melonDS::FfccMaxIterationCycles);
     if (options.frame_time) calibrate_probe_clock();
 
     melonDS::NDSCart::NDSCartArgs cart_args;

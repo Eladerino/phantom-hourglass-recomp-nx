@@ -7,7 +7,7 @@
 // the slice target is exactly what spinning would reach, minus the host time.
 //
 // Proof, per candidate address (the patched ARMv4::Execute calls melonDS::FfccArm7IdleCheck at every instruction
-// boundary while FfccArm7IdleN > 0; off: one load and branch):
+// boundary while FfccArm7IdleN > 0 and R[15] equals a candidate, compared inline; off: one load and branch):
 //   first arrival in a slice  -> snapshot R0-R14, CPSR and FfccArm7Touch;
 //   next arrival, same slice  -> skip if all are identical.
 // FfccArm7Touch counts every ARM7 store and every read of a value that moves with the timestamp inside a slice (the
@@ -27,6 +27,7 @@
 
 namespace melonDS {
 extern int FfccArm7IdleN;
+extern uint32_t FfccArm7IdlePcs[4];  // (the candidates' R[15], compared inline in ARMv4::Execute; unused = ~0)
 extern uint64_t FfccArm7Touch;
 }  // namespace melonDS
 
@@ -83,6 +84,7 @@ struct State {
             n++;
         }
         std::copy(next, next + kMaxCands, cands);
+        for (int i = 0; i < kMaxCands; i++) melonDS::FfccArm7IdlePcs[i] = i < n ? cands[i].r15 : 0xFFFFFFFFu;
         melonDS::FfccArm7IdleN = n;
         std::fill(std::begin(table), std::end(table), Slot{});
         samples = 0;
