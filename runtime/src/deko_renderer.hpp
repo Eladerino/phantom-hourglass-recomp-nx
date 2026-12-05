@@ -20,12 +20,6 @@
 // (the in-order queue guarantees the copy completes before the next frame's
 // draw to the same RT); the staging buffers are (2 frames x 2 screens).
 //
-// DISCRIMINATOR TEST (Slice 1 crash, frame 2): single-slot mode is
-// currently forced in VBlank() — slot 0 always, wait on the just-submitted
-// fence, no slot advance. The two-slot description above is the design;
-// the single-slot block in VBlank() is the test. Revert it to restore
-// the two-slot flow.
-//
 // Built always on Switch (runtime/CMakeLists.txt); never included on host
 // builds. The only files in the runtime that include <deko3d.h> are
 // deko_renderer.* and deko_renderer2d.*.
@@ -72,10 +66,9 @@ public:
     DkDevice device() const { return device_; }
     DkCmdBuf cmd() const { return cmd_[slot_]; }
     uint32_t slot() const { return slot_; }
-    // Bumps once per VBlank, right after the fence wait proves the frame's GPU
-    // work is done. The per-frame staging (both bumps, the frame UBO versions)
-    // resets on a change of this, not of slot(): the single-slot build never
-    // changes slot(), so keying on it made the bumps accumulate across frames.
+    // Bumps once per VBlank, when recording moves to the other slot (whose last
+    // frame's fence has passed). The per-frame staging (both bumps, the frame
+    // UBO versions) resets on a change of this.
     uint64_t gpu_epoch() const { return gpu_epoch_; }
     uint32_t aux_usage_mask() const { return aux_usage_mask_; }
     DekoShaders& shaders() { return *shaders_; }
@@ -172,5 +165,6 @@ private:
     uint64_t frame_ = 0;
     // Slice 1 instrumentation: average VBlank render+readback time, logged every 60 frames.
     double vblank_s_ = 0;
+    double wait_s_ = 0;  // GetFramebuffers' fence waits
     uint64_t vblank_n_ = 0;
 };

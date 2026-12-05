@@ -386,6 +386,8 @@ void DekoRenderer::SetRenderSettings(melonDS::RendererSettings& settings) {
 
 void DekoRenderer::cleanup() {
     if (!device_ && !queue_) return;
+    // A frame may still be running (VBlank no longer waits for its own).
+    if (queue_) dkQueueWaitIdle(queue_);
     // DESTRUCTION ORDER (critical): the engines are owned by the base as
     // unique_ptr<Renderer2D> and would be destroyed AFTER this class's
     // members — so destroy them explicitly FIRST, while the device still
@@ -742,6 +744,9 @@ void DekoRenderer::VBlank() {
         std::fflush(stderr);
     }
 
+    // The next frame can be submitted while this one is still running and
+    // draws to the same targets: keep the readback copies ahead of it.
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
     dkCmdBufSignalFence(cmd, &fence_[s], true);
     if (diag_window) {
         std::fprintf(stderr, "[diag] VBlank frame %llu fence signaled\n",
@@ -764,19 +769,9 @@ void DekoRenderer::VBlank() {
     last_slot_ = s;
     frame_++;
 
-    // DISCRIMINATOR TEST (Slice 1 crash, frame 2): single-slot mode — force
-    // slot 0 always (the spike's serialize-per-frame pattern via the fence).
-    // Frame 2 is the first frame ever to record into and submit from cmd_[1];
-    // the two-cmdbuf / slot-1 first-use pattern is Slice-1-new and unproven
-    // past frame 1. Staying on cmd_[0] tests whether that pattern is the
-    // crash. Wait on the JUST-submitted slot's own fence, then Clear +
-    // AddMemory cmd_[0] after its own fence signals. The fence wait also
-    // serializes the per-slot resources (bump, aux staging, scanline UBOs):
-    // the previous frame's GPU work is done before the next frame records
-    // into slot 0 again. Revert: delete this block and restore the two-slot
-    // block below it.
-    dkFenceWait(&fence_[s], -1);
-    fenced_[s] = false;
+    // The dump below reads this frame's staging on the CPU, so it has to be
+    // finished; every other frame is waited for in GetFramebuffers.
+    if (dump_frame) dkFenceWait(&fence_[s], -1);
     // Staging used by the frame just finished (bytes): frames 1-120, then
     // every 60th, so a busy frame's size shows before it can overflow.
     if (diag_window || (f % 60) == 0) {
@@ -818,52 +813,41 @@ void DekoRenderer::VBlank() {
                      (unsigned long long)f, kFrameBytes);
         std::fflush(stderr);
     }
-    // The frame's GPU work is done: the per-frame staging may be reused.
-    gpu_epoch_++;
-    if (diag_window) {
-        std::fprintf(stderr, "[diag] VBlank frame %llu fence waited\n",
-                     (unsigned long long)f);
-        std::fflush(stderr);
-    }
-    // Claude's debug-library discriminator: after the fence wait, log
-    // whether the queue is in an error state. A faulted queue advances
-    // its completion counter so waits end, so "fence waited" alone does
-    // not prove the frame's GPU work finished cleanly.
-    if (diag_window) {
+    // Queue error state (a faulted queue still lets fence waits end, so a
+    // passed fence does not prove the GPU work finished cleanly). This
+    // frame may still be running, so a fault can show a frame or two late.
+    if (diag_window || (f % 60) == 0) {
         std::fprintf(stderr, "[diag] VBlank frame %llu queue error state: %d\n",
                      (unsigned long long)f, dkQueueIsInErrorState(queue_) ? 1 : 0);
         std::fflush(stderr);
     }
-    // slot_ stays 0; do not advance.
-    dkCmdBufClear(cmd_[0]);
-    dkCmdBufAddMemory(cmd_[0], cmdmem_[0], 0, kCmdSize - kCmdSlack);
+    // Record the next frame into the other slot. Its cmdbuf, bumps, aux
+    // staging and scanline UBOs were last used two frames ago; wait for that
+    // frame's fence before reusing them. The bumps reset on gpu_epoch_.
+    const uint32_t next = s ^ 1;
+    if (fenced_[next]) {
+        dkFenceWait(&fence_[next], -1);
+        fenced_[next] = false;
+    }
+    slot_ = next;
+    gpu_epoch_++;
+    dkCmdBufClear(cmd_[slot_]);
+    dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdSize - kCmdSlack);
     if (diag_window) {
-        std::fprintf(stderr, "[diag] VBlank frame %llu cmdbuf re-primed\n",
-                     (unsigned long long)f);
+        std::fprintf(stderr, "[diag] VBlank frame %llu next slot %u primed\n",
+                     (unsigned long long)f, slot_);
         std::fflush(stderr);
     }
-
-    // DISCRIMINATOR: two-slot path disabled (see the single-slot block
-    // above). Revert by deleting that block and uncommenting this one.
-    // The other slot's resources (bump, aux staging, scanline UBOs) are
-    // reused by the next frame's recording; wait until its fence passes.
-    // const uint32_t next = s ^ 1;
-    // if (fenced_[next]) {
-    //     dkFenceWait(&fence_[next], -1);
-    //     fenced_[next] = false;
-    // }
-    // slot_ = next;
-    // gpu_epoch_++;  (keep: the bumps reset on the epoch, not the slot)
-    // dkCmdBufClear(cmd_[slot_]);
-    // dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdSize - kCmdSlack);
 
     const auto t1 = std::chrono::steady_clock::now();
     vblank_s_ += std::chrono::duration<double>(t1 - t0).count();
     vblank_n_++;
     if (vblank_n_ >= 60) {
-        spike_log("vblank render+readback avg %.3f ms over %llu frames",
+        spike_log("vblank submit avg %.3f ms, framebuffer wait avg %.3f ms over %llu frames",
                   vblank_s_ / static_cast<double>(vblank_n_) * 1000.0,
+                  wait_s_ / static_cast<double>(vblank_n_) * 1000.0,
                   static_cast<unsigned long long>(vblank_n_));
+        wait_s_ = 0;
         vblank_s_ = 0;
         vblank_n_ = 0;
     }
@@ -912,7 +896,9 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     }
     // Wait on the most recently submitted frame's fence, flush the CPU
     // cache, return that frame's staging pointers.
+    const auto w0 = std::chrono::steady_clock::now();
     dkFenceWait(&fence_[last_slot_], -1);
+    wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
     dkMemBlockFlushCpuCache(staging_[last_slot_][0], 0, kFrameBytes);
     dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, kFrameBytes);
     *top = staging_cpu_[last_slot_][0];
