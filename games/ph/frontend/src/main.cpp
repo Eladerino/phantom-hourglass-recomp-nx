@@ -321,6 +321,7 @@ struct Settings {
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     bool frame_time = false;  // log a per-frame time split every 60 frames (a flight toggle, not a menu row)
+    bool deko_diag = false;   // deko3d's bring-up [diag] lines and frame dumps (a flight toggle, not a menu row; Switch)
     bool gx_probe = false;     // log the gx-probe scene-match stats and the gx-interp counts every 60 frames
                                // (a flight toggle, not a menu row; the gx-interp line needs interpolate on too).
     bool trace_files = false;  // log "frame N: cart read <offset> <file>" each time the cart read moves to another
@@ -374,6 +375,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "join_screens") s.join_screens = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "gx_probe") s.gx_probe = v == "1";
+        else if (k == "deko_diag") s.deko_diag = v == "1";
         else if (k == "trace_files") s.trace_files = v == "1";
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
         else if (k == "gyro") s.gyro = v == "1";
@@ -419,6 +421,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "frame_time=" << (s.frame_time ? 1 : 0) << "\n";
+    f << "deko_diag=" << (s.deko_diag ? 1 : 0) << "\n";
     f << "gx_probe=" << (s.gx_probe ? 1 : 0) << "\n";
     f << "trace_files=" << (s.trace_files ? 1 : 0) << "\n";
     f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
@@ -452,6 +455,7 @@ ntr::VideoSettings video_for(const Settings& s) {
                           : s.textures == 2 ? ntr::TextureSmoothing::Sharp
                           : s.textures == 3 ? ntr::TextureSmoothing::Xbr : ntr::TextureSmoothing::Off;
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
+    v.deko_diag = s.deko_diag;
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.interp;  // (3D at 60 fps: the geometry engine blends scenes; needs no GPU
                                // renderer — apply_video creates gx::Streams for it regardless of renderer.

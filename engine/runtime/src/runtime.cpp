@@ -1476,6 +1476,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     // (deko3d: its targets are made at one scale, so a new scale is a new renderer, as a new width is.)
     if (s.renderer == Renderer::Deko) s.scale = std::clamp(s.scale, 1, int(DekoRenderer::kMaxScale));
     const bool deko_rescale = s.renderer == Renderer::Deko && video_applied_ && s.scale != video_.scale;
+    g_deko_diag = s.deko_diag;
 #else
     const bool deko_rescale = false;
 #endif

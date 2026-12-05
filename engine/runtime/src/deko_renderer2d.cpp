@@ -51,6 +51,7 @@ void deko2d_log(int num, const char* fmt, ...) {
 // Slice 1 crash instrument log: "[diag] [2D-A] ..." so the lines are
 // greppable as [diag] (like the parent's) and carry the engine tag.
 void deko2d_diag(int num, const char* fmt, ...) {
+    if (!g_deko_diag) return;  // (deko_renderer.hpp: off unless settings.ini deko_diag=1)
     std::va_list ap;
     va_start(ap, fmt);
     std::fprintf(stderr, "[diag] [2D-%c] ", num ? 'B' : 'A');

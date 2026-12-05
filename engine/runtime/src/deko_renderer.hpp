@@ -39,6 +39,12 @@
 // 32-bit BGRA values (bytes [BB, GG, RR, AA], little-endian) — the presenter
 // uploads them as GL_RGBA with a shader swizzle, so the fragment shader must
 // output R/B-swapped (see deko_renderer.cpp).
+// The deko3d bring-up instruments ([diag] stderr lines, the per-frame framebuffer hash and the frame
+// dumps to sdmc:/switch/ph-recomp/diag): off unless VideoSettings::deko_diag (settings.ini deko_diag=1).
+// Each [diag] line is an unbuffered SD write on the game thread (16-18 a frame at boot, 22-26 ms VBlank
+// windows in the 274f18c release log), so release runs keep them off.
+extern bool g_deko_diag;
+
 class DekoRenderer : public melonDS::Renderer {
 public:
     // `scale`: the internal resolution (1-4), fixed for the renderer's life: apply_video makes a new

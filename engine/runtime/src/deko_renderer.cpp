@@ -37,6 +37,8 @@ uint32_t align_up(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
 
 }  // namespace
 
+bool g_deko_diag = false;
+
 // ---------------------------------------------------------------------------
 // Construction / destruction
 // ---------------------------------------------------------------------------
@@ -340,7 +342,7 @@ void DekoRenderer::write_descriptors() {
 // ---------------------------------------------------------------------------
 
 bool DekoRenderer::Init() {
-    std::fprintf(stderr, "[diag] DekoRenderer::Init entry\n");
+    if (g_deko_diag) std::fprintf(stderr, "[diag] DekoRenderer::Init entry\n");
     if (ready_) return true;
     if (!make_resources()) {
         cleanup();
@@ -726,7 +728,7 @@ void DekoRenderer::VBlank() {
     // frame_ counts completed frames, so the frame being submitted is
     // frame_+1 (matching the engines' diag_frame_). The log's last line
     // pins the exact crash frame.
-    if (frame_ + 1 <= 120) {
+    if (g_deko_diag && frame_ + 1 <= 120) {
         std::fprintf(stderr, "[diag] VBlank entry frame %llu\n",
                      (unsigned long long)(frame_ + 1));
         std::fflush(stderr);
@@ -739,7 +741,8 @@ void DekoRenderer::VBlank() {
     // crash is in frames 2-59, so the window covers it). If the single-slot
     // build still crashes, the last marker pins the crash to a sub-region.
     const uint64_t f = frame_ + 1;
-    const bool diag_window = (f <= 120);
+    const bool diag_window = g_deko_diag && (f <= 120);
+    const bool diag_60 = g_deko_diag && (diag_window || (f % 60) == 0);
 
     Rend2D_A->VBlank();
     Rend2D_B->VBlank();
@@ -774,7 +777,7 @@ void DekoRenderer::VBlank() {
     // engines' composited outputs (OutputTex A/B, RGBA8_Uint, DS 6-bit
     // values << 2), so the dump shows whether the engines or the final
     // pass lose the picture.
-    const bool dump_frame = (f == 60 || f == 600 || f == 1800 || f == 3000);
+    const bool dump_frame = g_deko_diag && (f == 60 || f == 600 || f == 1800 || f == 3000);
     if (dump_frame && rend2d_a_ && rend2d_b_) {
         rend2d_a_->dump_record();
         rend2d_b_->dump_record();
@@ -827,7 +830,7 @@ void DekoRenderer::VBlank() {
     if (dump_frame) dkFenceWait(&fence_[s], -1);
     // Staging used by the frame just finished (bytes): frames 1-120, then
     // every 60th, so a busy frame's size shows before it can overflow.
-    if (diag_window || (f % 60) == 0) {
+    if (diag_60) {
         std::fprintf(stderr, "[diag] VBlank frame %llu staging used: 2D-A %u 2D-B %u (of %u) parent %u (of %u)\n",
                      (unsigned long long)f, rend2d_a_ ? rend2d_a_->bump_used() : 0u,
                      rend2d_b_ ? rend2d_b_->bump_used() : 0u, DekoRenderer2D::bump_capacity(),
@@ -836,7 +839,7 @@ void DekoRenderer::VBlank() {
     }
     // Black-screen instrument: the registers the final pass uses, every
     // 60th frame (frames 1-5 too).
-    if (f <= 5 || (f % 60) == 0) {
+    if (g_deko_diag && (f <= 5 || (f % 60) == 0)) {
         std::fprintf(stderr, "[diag] VBlank frame %llu final: ScreensEnabled=%d DispCntA=0x%08x DispCntB=0x%08x MBrightA=0x%04x MBrightB=0x%04x ScreenSwap=%d aux=0x%x\n",
                      (unsigned long long)f, int(GPU.ScreensEnabled), dispcnt_a_, dispcnt_b_,
                      unsigned(master_brightness_a_), unsigned(master_brightness_b_),
@@ -869,7 +872,7 @@ void DekoRenderer::VBlank() {
     // Queue error state (a faulted queue still lets fence waits end, so a
     // passed fence does not prove the GPU work finished cleanly). This
     // frame may still be running, so a fault can show a frame or two late.
-    if (diag_window || (f % 60) == 0) {
+    if (diag_60) {
         std::fprintf(stderr, "[diag] VBlank frame %llu queue error state: %d\n",
                      (unsigned long long)f, dkQueueIsInErrorState(queue_) ? 1 : 0);
         std::fflush(stderr);
@@ -1103,7 +1106,7 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     // whose GPU work just completed. The crash is in the VBlank ->
     // GetFramebuffers region on frame 2, so the entry/return pair brackets
     // it; the log's last line pins the exact crash frame.
-    if (frame_ >= 1 && frame_ <= 120) {
+    if (g_deko_diag && frame_ >= 1 && frame_ <= 120) {
         std::fprintf(stderr, "[diag] GetFramebuffers entry frame %llu\n",
                      (unsigned long long)frame_);
         std::fflush(stderr);
@@ -1120,7 +1123,7 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     // Black-screen instrument: what the frontend is handed, frames 1-5 and
     // every 60th. nonblack = pixels with any RGB bit set; or = OR of every
     // pixel; mid = the pixel at (128, 96); hash = FNV-1a over the frame.
-    if (frame_ <= 5 || (frame_ % 60) == 0) {
+    if (g_deko_diag && (frame_ <= 5 || (frame_ % 60) == 0)) {
         for (int screen = 0; screen < 2; screen++) {
             const uint32_t* px = static_cast<const uint32_t*>(staging_cpu_[last_slot_][screen]);
             uint32_t nonblack = 0, orv = 0;
@@ -1141,7 +1144,7 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     // 1-120). frame_ counts completed frames, so this is the frame whose
     // GPU work just completed. The log's last line pins the exact crash
     // frame.
-    if (frame_ >= 1 && frame_ <= 120) {
+    if (g_deko_diag && frame_ >= 1 && frame_ <= 120) {
         std::fprintf(stderr, "[diag] GetFramebuffers return frame %llu\n",
                      (unsigned long long)frame_);
         std::fflush(stderr);
