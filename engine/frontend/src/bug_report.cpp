@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "cpu_info.hpp"
+#include "cpu_threads.hpp"
 #include "log_file.hpp"
 
 #ifdef _WIN32
@@ -120,7 +121,7 @@ fs::path write_bug_report(const BugReportInfo& info, std::string& error) {
     out << "Written:  " << now_text("%Y-%m-%d %H:%M:%S") << "\n";
     out << "App:      " NTR_BUILD_LABEL "\n";
     out << "ROM:      " << info.rom_code << " " << info.rom_release << ", SHA-1 " << info.rom_sha1 << "\n";
-    out << "System:   " << os_name() << ", " << SDL_GetNumLogicalCPUCores() << " CPU threads, " << SDL_GetSystemRAM()
+    out << "System:   " << os_name() << ", " << ntr::cpu_threads() << " CPU threads, " << SDL_GetSystemRAM()
         << " MB RAM\n";
     const std::string cpu = ntr::cpu_model();
     out << "CPU:      " << (cpu.empty() ? "(not known)" : cpu) << "\n";

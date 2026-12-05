@@ -64,6 +64,7 @@
 #include <vector>
 
 #include "cpu_info.hpp"
+#include "cpu_threads.hpp"
 #include "achievements.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
@@ -2235,7 +2236,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s, %s\n", kTitle, SDL_GetPlatform());
         PH_BOOT_STEP("cpu_model");
         if (const std::string cpu = ntr::cpu_model(); !cpu.empty())
-            std::fprintf(stderr, "cpu: %s, %d threads\n", cpu.c_str(), SDL_GetNumLogicalCPUCores());
+            std::fprintf(stderr, "cpu: %s, %d threads\n", cpu.c_str(), ntr::cpu_threads());
     }
 #ifdef __ANDROID__
     // A shell APK (built with -PphShell) carries no game: the game is built on the phone from the player's ROM into
@@ -2369,8 +2370,8 @@ int main(int argc, char** argv) {
     PH_BOOT_STEP(perf_on ? "perf: set_render_timing (perf on)" : "perf: set_render_timing (perf off)");
     ntr::set_render_timing(perf_on);
     if (!testing) {
-        PH_BOOT_STEP("perf: SDL_GetNumLogicalCPUCores");
-        const int cpu_threads = SDL_GetNumLogicalCPUCores();
+        PH_BOOT_STEP("perf: cpu_threads");
+        const int cpu_threads = ntr::cpu_threads();
         PH_BOOT_STEP("perf: about string");
         const std::string perf_about = std::string(kTitle) + " on " + SDL_GetPlatform() + ", " +
                                        std::to_string(cpu_threads) + " CPU threads";
