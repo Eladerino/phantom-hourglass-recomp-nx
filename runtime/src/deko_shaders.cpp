@@ -55,6 +55,9 @@ uint64_t shader_key(bool frag, const char* src) {
 // deko_renderer2d.hpp (std140). Note the std140 array rule: arrays of
 // scalars/vec2/vec4 stride 16 bytes, so uScreenSwap is uvec4[48] and
 // uMosaicLine is ivec4[48], matching the GL shaders' declarations.
+// Same trap for padding: "uint _pad0[3]" is 48 bytes in std140, not 12, so
+// no padding array may sit in front of another member (std140 already aligns
+// the array of structs after uVRAMMask to 16).
 // ---------------------------------------------------------------------------
 
 constexpr const char* kFullscreenVsSrc =
@@ -79,7 +82,6 @@ constexpr const char* kUBOLayerConfig =
     "};\n"
     "layout(std140, binding = 0) uniform ubLayerConfig {\n"
     "    uint uVRAMMask;\n"
-    "    uint _pad0[3];\n"
     "    DekoBGConfig uBGConfig[4];\n"
     "};\n";
 
@@ -100,7 +102,6 @@ constexpr const char* kUBOSpriteConfig =
     "};\n"
     "layout(std140, binding = 0) uniform ubSpriteConfig {\n"
     "    uint uVRAMMask;\n"
-    "    uint _pad0[3];\n"
     "    ivec4 uRotscale[32];\n"
     "    DekoOAM uOAM[128];\n"
     "};\n";

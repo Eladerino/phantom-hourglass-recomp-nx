@@ -719,7 +719,7 @@ void DekoRenderer::VBlank() {
     // engines' composited outputs (OutputTex A/B, RGBA8_Uint, DS 6-bit
     // values << 2), so the dump shows whether the engines or the final
     // pass lose the picture.
-    const bool dump_frame = (f == 600 || f == 1800);
+    const bool dump_frame = (f == 60 || f == 120 || f == 600 || f == 1800);
     if (dump_frame && rend2d_a_ && rend2d_b_) {
         if (!dump_mem_) dump_mem_ = make_memblock(2 * kFrameBytes,
                                                   DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
