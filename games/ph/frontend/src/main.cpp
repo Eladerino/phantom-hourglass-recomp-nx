@@ -3059,9 +3059,9 @@ int main(int argc, char** argv) {
                     if (menu.open) {  // the gamepad drives the menu as the keyboard does
                         SDL_Scancode k = SDL_SCANCODE_UNKNOWN;
                         // (fork: L3/R3 are not in the map — ds is -1 for them — so they keep their own
-                        // menu keys here: L3 is Tab, R3 saves a state.)
+                        // menu keys here: L3 is Tab. R3 no longer saves a state: X does, as the save page says.)
                         if (b == SDL_GAMEPAD_BUTTON_LEFT_STICK) k = SDL_SCANCODE_TAB;
-                        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK) k = SDL_SCANCODE_S;
+                        else if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK) k = SDL_SCANCODE_UNKNOWN;
                         else switch (ds) {  // (by the map: the DS's A chooses wherever the player put it)
                             case ntr::kDsUp: k = SDL_SCANCODE_UP; break;
                             case ntr::kDsDown: k = SDL_SCANCODE_DOWN; break;

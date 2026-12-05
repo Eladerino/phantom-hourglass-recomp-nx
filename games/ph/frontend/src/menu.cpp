@@ -701,7 +701,7 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
         chip(gl, g.buttons[0], "Save to " + std::to_string(s.slot), false, true, text, ui);
         chip(gl, g.buttons[1], "Load " + std::to_string(s.slot), false, used, text, ui);
 #ifdef __SWITCH__
-        // (The pad's keys here: X (or R3) is S, A is Enter, Y is L (main.cpp's menu translation).)
+        // (The pad's keys here: X is S, A is Enter, Y is L (main.cpp's menu translation).)
         gl.text(p.x + pad, win_h - pad - small * 2.6f, small, "D-pad: slot. X: save. A or Y: load.", kHint);
         gl.text(p.x + pad, win_h - pad - small, small, "B: close. Select: page.", kHint);
 #else
