@@ -73,8 +73,9 @@ private:
         float fog_density[34][4];  // .x
         uint32_t misc[4];          // DISP3DCNT, fog offset, fog shift, alpha ref
         uint32_t clear[4];         // clear bitmap x offset, y offset, clear polygon ID, scale
+        uint32_t tex[4];           // texture smoothing (0 off, 1 smooth, 2 sharp, 3 xBR: FfccSmoothTex), 0, 0, 0
     };
-    static_assert(sizeof(Config) == (32 + 8 + 34 + 2) * 16);
+    static_assert(sizeof(Config) == (32 + 8 + 34 + 3) * 16);
 
     struct Vtx {
         uint16_t x, y;

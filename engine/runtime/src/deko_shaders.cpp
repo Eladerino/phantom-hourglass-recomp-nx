@@ -898,6 +898,7 @@ R"(layout(std140, binding = 0) uniform ub3DConfig {
     vec4 uFogDensity[34];
     uvec4 uMisc;
     uvec4 uClear;
+    uvec4 uTex;
 };
 )";
 
@@ -944,6 +945,100 @@ int Wrap(int c, int size, uint repeat, uint mirror) {
     if (mirror != 0u && (c & size) != 0) return size - 1 - (c & (size - 1));
     return c & (size - 1);
 }
+// Texture smoothing (uTex.x: 1 smooth, 2 sharp, 3 xBR): third_party/ffcc_smooth_tex.glsl, the GL renderer's,
+// ported to texelFetch. Each texel is fetched on its own through TexFetch (the DS's repeat, flip and clamp, as
+// the GL's sampler does), so the blends see the same neighbours. p: the point in texels (v_st).
+vec4 TexFetch(ivec2 c) {
+    uint tex = v_attr.y;
+    ivec2 size = ivec2(8 << int((tex >> 8u) & 7u), 8 << int((tex >> 11u) & 7u));
+    c.x = Wrap(c.x, size.x, tex & 0x4000u, tex & 0x10000u);
+    c.y = Wrap(c.y, size.y, tex & 0x8000u, tex & 0x20000u);
+    return vec4(texelFetch(u_tex, ivec3(c, int(tex & 0xFFu)), 0));
+}
+vec4 XbrFetch(vec2 cell) { return TexFetch(ivec2(cell)) / vec4(63.0, 63.0, 63.0, 31.0); }
+float XbrDiff(vec4 a, vec4 b) {
+    vec3 d = a.rgb - b.rgb;
+    vec3 yuv = vec3(dot(d, vec3(0.299, 0.587, 0.114)), dot(d, vec3(-0.169, -0.331, 0.5)), dot(d, vec3(0.5, -0.419, -0.081)));
+    return dot(abs(yuv), vec3(1.0, 0.25, 0.25)) * min(a.a, b.a) + abs(a.a - b.a);
+}
+bool XbrNeq(vec4 a, vec4 b) { return XbrDiff(a, b) > 0.06; }
+float XbrCorner(vec4 E, vec4 F, vec4 H, vec4 I, vec4 B, vec4 D, vec4 C, vec4 G, vec4 F4, vec4 I4, vec4 H5, vec4 I5,
+                vec2 q, float px, out vec4 col) {
+    col = (XbrDiff(E, F) <= XbrDiff(E, H)) ? F : H;
+    bool restricted = XbrNeq(E, F) && XbrNeq(E, H) &&
+        ((XbrNeq(F, B) && XbrNeq(H, D)) ||
+         (!XbrNeq(E, I) && XbrNeq(F, I4) && XbrNeq(H, I5)) || !XbrNeq(E, G) || !XbrNeq(E, C));
+    if (!restricted) return 0.0;
+    float wd1 = XbrDiff(E, C) + XbrDiff(E, G) + XbrDiff(I, F4) + XbrDiff(I, H5) + 4.0 * XbrDiff(H, F);
+    float wd2 = XbrDiff(H, D) + XbrDiff(H, I5) + XbrDiff(F, I4) + XbrDiff(F, B) + 4.0 * XbrDiff(E, I);
+    if (!(wd1 < wd2)) return 0.0;
+    float hf = XbrDiff(F, G), vc = XbrDiff(H, C);
+    bool shallow = 2.0 * hf <= vc && XbrNeq(E, G) && XbrNeq(D, G);
+    bool steep = hf >= 2.0 * vc && XbrNeq(E, C) && XbrNeq(B, C);
+    float w = clamp((q.x + q.y - 1.5) / (1.41421 * px) + 0.5, 0.0, 1.0);
+    if (shallow) w = max(w, clamp((q.y + 0.5 * q.x - 1.0) / (1.11803 * px) + 0.5, 0.0, 1.0));
+    if (steep) w = max(w, clamp((q.x + 0.5 * q.y - 1.0) / (1.11803 * px) + 0.5, 0.0, 1.0));
+    return w;
+}
+vec4 XbrTexel(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 fp = p - cell;
+    vec2 fw = fwidth(p);
+    float px = max(max(fw.x, fw.y), 1.0 / 64.0);
+    vec4 e = XbrFetch(cell);
+    if (px >= 1.0) return e;  // (shown at its size or smaller: the DS's own nearest texel)
+    vec4 a1 = XbrFetch(cell + vec2(-1.0, -2.0)), b1 = XbrFetch(cell + vec2(0.0, -2.0)), c1 = XbrFetch(cell + vec2(1.0, -2.0));
+    vec4 a0 = XbrFetch(cell + vec2(-2.0, -1.0)), a = XbrFetch(cell + vec2(-1.0, -1.0)), b = XbrFetch(cell + vec2(0.0, -1.0)),
+         c = XbrFetch(cell + vec2(1.0, -1.0)), c4 = XbrFetch(cell + vec2(2.0, -1.0));
+    vec4 d0 = XbrFetch(cell + vec2(-2.0, 0.0)), d = XbrFetch(cell + vec2(-1.0, 0.0)), f = XbrFetch(cell + vec2(1.0, 0.0)),
+         f4 = XbrFetch(cell + vec2(2.0, 0.0));
+    vec4 g0 = XbrFetch(cell + vec2(-2.0, 1.0)), g = XbrFetch(cell + vec2(-1.0, 1.0)), h = XbrFetch(cell + vec2(0.0, 1.0)),
+         i = XbrFetch(cell + vec2(1.0, 1.0)), i4 = XbrFetch(cell + vec2(2.0, 1.0));
+    vec4 g5 = XbrFetch(cell + vec2(-1.0, 2.0)), h5 = XbrFetch(cell + vec2(0.0, 2.0)), i5 = XbrFetch(cell + vec2(1.0, 2.0));
+    vec4 col, best = e;
+    float wbest = 0.0, wk;
+    wk = XbrCorner(e, f, h, i, b, d, c, g, f4, i4, h5, i5, fp, px, col);
+    if (wk > wbest) { wbest = wk; best = col; }
+    wk = XbrCorner(e, d, h, g, b, f, a, i, d0, g0, h5, g5, vec2(1.0 - fp.x, fp.y), px, col);
+    if (wk > wbest) { wbest = wk; best = col; }
+    wk = XbrCorner(e, f, b, c, h, d, i, a, f4, c4, b1, c1, vec2(fp.x, 1.0 - fp.y), px, col);
+    if (wk > wbest) { wbest = wk; best = col; }
+    wk = XbrCorner(e, d, b, a, h, f, g, c, d0, a0, b1, a1, vec2(1.0 - fp.x, 1.0 - fp.y), px, col);
+    if (wk > wbest) { wbest = wk; best = col; }
+    float we = (1.0 - wbest) * e.a, wb = wbest * best.a;
+    vec3 rgb = (we + wb > 1.0 / 1024.0) ? (e.rgb * we + best.rgb * wb) / (we + wb) : e.rgb;
+    float alpha = mix(e.a, best.a, wbest);
+    bool solid = (e.a == 0.0 || e.a == 1.0) && (best.a == 0.0 || best.a == 1.0);
+    if (solid) alpha = alpha >= 0.5 ? 1.0 : 0.0;
+    return vec4(rgb, alpha);
+}
+vec4 SmoothTexel(vec2 st) {
+    if (uTex.x == 3u) return XbrTexel(st);
+    vec2 p = st - 0.5;
+    vec2 base = floor(p);
+    vec2 f = p - base;
+    vec2 fs = f;  // sharpened blend for the colours; a cut-out's shape always follows the smooth blend
+    if (uTex.x == 2u) {
+        vec2 w = clamp(fwidth(st), vec2(1.0 / 256.0), vec2(1.0));
+        fs = clamp((f - 0.5) / w + 0.5, 0.0, 1.0);
+    }
+    ivec2 o = ivec2(base);
+    vec4 t00 = TexFetch(o);
+    vec4 t10 = TexFetch(o + ivec2(1, 0));
+    vec4 t01 = TexFetch(o + ivec2(0, 1));
+    vec4 t11 = TexFetch(o + ivec2(1, 1));
+    vec4 a4 = vec4(t00.a, t10.a, t01.a, t11.a) / 31.0;
+    vec4 w4 = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    float cover = dot(w4, a4);
+    vec4 ws = vec4((1.0 - fs.x) * (1.0 - fs.y), fs.x * (1.0 - fs.y), (1.0 - fs.x) * fs.y, fs.x * fs.y);
+    if (dot(ws, a4) < 1.0 / 64.0) ws = w4;
+    vec4 wa = ws * a4;
+    vec3 rgb = (wa.x * t00.rgb + wa.y * t10.rgb + wa.z * t01.rgb + wa.w * t11.rgb) / max(dot(wa, vec4(1.0)), 1.0 / 1024.0) / 63.0;
+    if (cover < 1.0 / 1024.0) rgb = t00.rgb / 63.0;
+    bool solid = all(equal(a4 * (1.0 - a4), vec4(0.0)));
+    float a = solid ? (cover >= 0.5 ? 1.0 : 0.0) : cover;
+    return vec4(rgb, a);
+}
 vec4 FinalColor() {
     vec4 vcol = v_color;
     uint mode = (v_attr.x >> 4u) & 3u;
@@ -957,10 +1052,15 @@ vec4 FinalColor() {
     uint tex = v_attr.y;
     if ((tex & 0x40000u) != 0u) {
         ivec2 size = ivec2(8 << int((tex >> 8u) & 7u), 8 << int((tex >> 11u) & 7u));
-        ivec2 st = ivec2(floor(v_st));
-        st.x = Wrap(st.x, size.x, tex & 0x4000u, tex & 0x10000u);
-        st.y = Wrap(st.y, size.y, tex & 0x8000u, tex & 0x20000u);
-        vec4 tcol = vec4(texelFetch(u_tex, ivec3(st, int(tex & 0xFFu)), 0)) / vec4(63.0, 63.0, 63.0, 31.0);
+        vec4 tcol;
+        if (uTex.x != 0u) {
+            tcol = SmoothTexel(v_st);
+        } else {
+            ivec2 st = ivec2(floor(v_st));
+            st.x = Wrap(st.x, size.x, tex & 0x4000u, tex & 0x10000u);
+            st.y = Wrap(st.y, size.y, tex & 0x8000u, tex & 0x20000u);
+            tcol = vec4(texelFetch(u_tex, ivec3(st, int(tex & 0xFFu)), 0)) / vec4(63.0, 63.0, 63.0, 31.0);
+        }
         if ((mode & 1u) != 0u)
             col = vec4(mix(vcol.rgb, tcol.rgb, tcol.a), vcol.a);
         else
