@@ -2,6 +2,11 @@
 #include "ntr/rom.hpp"
 
 #include <cstring>
+#ifdef __SWITCH__
+extern "C" {  // (libnx's own headers leave the C linkage to <switch.h>)
+#include <switch/crypto/sha1.h>  // libnx: SHA-1 on the A57 crypto extension
+}
+#endif
 
 namespace ntr {
 namespace {
@@ -30,6 +35,11 @@ void sha1_block(uint32_t h[5], const uint8_t* p) {
 }  // namespace
 
 Sha1Digest sha1(std::span<const uint8_t> data) {
+#ifdef __SWITCH__
+    Sha1Digest hw;
+    sha1CalculateHash(hw.data(), data.data(), data.size());
+    return hw;
+#endif
     uint32_t h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
     size_t full = data.size() / 64;
     for (size_t i = 0; i < full; i++) sha1_block(h, data.data() + i * 64);
