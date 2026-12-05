@@ -208,6 +208,10 @@ public:
     void dump_record();
     void dump_write(unsigned long long frame);
 
+    // A capture block was allocated: layers and sprites may now read one
+    // (GLRenderer::AllocCapture sets the same two flags).
+    void MarkCaptureDirty() { layer_config_dirty_ = sprite_config_dirty_ = true; }
+
 private:
     static constexpr uint32_t kWidth = 256;
     static constexpr uint32_t kHeight = 192;
@@ -234,7 +238,9 @@ private:
     static constexpr uint32_t kDescOBJFlags = 28;
     static constexpr uint32_t kDescMosaicTex = 29;
     static constexpr uint32_t kDescBlack3D = 30;
-    static constexpr uint32_t kDescImageCount = 31;
+    static constexpr uint32_t kDescCap128 = 31;  // the parent's display captures
+    static constexpr uint32_t kDescCap256 = 32;
+    static constexpr uint32_t kDescImageCount = 33;
 
     // Per-slot bump staging (2 MiB per slot): VRAM/palette uploads, UBO
     // versions, param UBOs and sprite vertex data for one frame. Reset

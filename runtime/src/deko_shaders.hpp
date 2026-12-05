@@ -38,6 +38,7 @@ enum class DekoShaderId : uint8_t {
     SpriteVS,
     SpriteFS,
     CompositorFS,
+    CaptureFS,  // display capture (Slice 3)
     // The 3D renderer's (Slice 2). Z/W: depth-buffering mode. Keep Render3DVS first and these last.
     Render3DVS,
     Opaque3DZFS,
@@ -67,6 +68,7 @@ constexpr uint32_t kSpriteParams = 2;
 constexpr uint32_t kScanlineConfig = 1;
 constexpr uint32_t kCompositorConfig = 2;
 constexpr uint32_t kFinalPassConfig = 0;
+constexpr uint32_t kCaptureConfig = 0;
 }  // namespace deko_ub
 
 // Texture binding points, per program (each program has its own namespace).
@@ -82,6 +84,8 @@ constexpr uint32_t kLayerPrePal = 1;
 constexpr uint32_t kSpritePreVRAM = 0;
 constexpr uint32_t kSpritePrePal = 1;
 constexpr uint32_t kSpriteAtlas = 0;
+constexpr uint32_t kSpriteCap128 = 1;  // display captures (Slice 3)
+constexpr uint32_t kSpriteCap256 = 2;
 constexpr uint32_t kCompBG0 = 0;
 constexpr uint32_t kCompBG1 = 1;
 constexpr uint32_t kCompBG2 = 2;
@@ -89,6 +93,11 @@ constexpr uint32_t kCompBG3 = 3;
 constexpr uint32_t kCompOBJColor = 4;
 constexpr uint32_t kCompOBJFlags = 5;
 constexpr uint32_t kCompMosaic = 6;
+constexpr uint32_t kCompCap128 = 7;
+constexpr uint32_t kCompCap256 = 8;
+constexpr uint32_t kCaptureSrcA = 0;     // engine A output or the 3D picture
+constexpr uint32_t kCaptureSrcB = 1;     // aux VRAM or FIFO (R16, 1555)
+constexpr uint32_t kCaptureSrcBCap = 2;  // a capture used as source B
 constexpr uint32_t kFinalMainA = 0;
 constexpr uint32_t kFinalMainB = 1;
 constexpr uint32_t kFinalAuxVRAM = 2;

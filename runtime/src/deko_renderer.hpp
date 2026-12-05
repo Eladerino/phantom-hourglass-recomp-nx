@@ -76,6 +76,9 @@ public:
     DekoShaders& shaders() { return *shaders_; }
     // The 3D picture, for engine A's BG0 (null before the 3D renderer exists).
     const DkImage* image3d() const { return rend3d_ ? rend3d_->image() : nullptr; }
+    // Display captures (RGBA8_Uint arrays): 4 banks of 256x256, 16 blocks of 128x128.
+    const DkImage* capture256() const { return &cap256_; }
+    const DkImage* capture128() const { return &cap128_; }
     bool need_partial_render() const { return need_partial_render_; }
 
 private:
@@ -92,6 +95,8 @@ private:
 
     void cleanup();  // idempotent: destroys everything Init() made, in reverse order
     bool make_resources();   // device/queue/cmdbufs/descriptors/code memory (Init step 1)
+    bool make_array_image(uint32_t w, uint32_t h, uint32_t layers, DkImage* out, DkMemBlock* mem_out);
+    void do_capture(int ystart, int yend);  // GLRenderer::DoCapture
     bool make_targets();     // RTs + staging + aux textures + bump (Init step 2)
     void write_descriptors();  // engine outputs + aux textures + sampler (after engines Init)
     DkMemBlock make_memblock(uint32_t size, uint32_t flags);
@@ -134,6 +139,15 @@ private:
     DkMemBlock aux_fifo_mem_ = {};
     // CPU-side aux input, filled per line in DrawScanline (GL verbatim).
     std::unique_ptr<uint16_t[]> aux_input_[2];  // [0] VRAM 256x256, [1] FIFO 256x192
+
+    // Display capture (GLRenderer CaptureOutput256/128Tex, CaptureVRAMTex).
+    // RGBA8_Uint: colour 6-bit << 2 (or 5-bit << 3), alpha 0 or 255.
+    DkImage cap256_ = {}, cap128_ = {}, capcopy_ = {};
+    DkMemBlock cap256_mem_ = nullptr, cap128_mem_ = nullptr, capcopy_mem_ = nullptr;
+    DkMemBlock capture_rb_mem_ = nullptr;  // SyncVRAMCapture readback
+    int32_t capture_srca_off_[192] = {};   // 3D scroll per line (CaptureConfig.uSrcAOffset)
+    int aux0_vram_cap_ = -1;               // GLRenderer::Aux0VRAMCap
+    uint64_t capture_spans_ = 0, capture_syncs_ = 0, capture_logged_ = 0;
     // Per-slot staging for the aux upload (see render_screen: a single
     // buffer would race — the span copies are recorded during the frame
     // while the previous frame may still be executing).
@@ -165,6 +179,9 @@ private:
     int last_cap_line_ = 0;
     uint32_t aux_usage_mask_ = 0;
     bool vramcap_logged_ = false;
+    // The parent's image descriptors.
+    static constexpr uint32_t kPDescOutA = 0, kPDescOutB = 1, kPDescAuxVRAM = 2, kPDescAuxFIFO = 3,
+                              kPDesc3D = 4, kPDescCap256 = 5, kPDescCapCopy = 6, kPDescCount = 7;
     bool alloc_capture_logged_ = false;
 
     bool ready_ = false;

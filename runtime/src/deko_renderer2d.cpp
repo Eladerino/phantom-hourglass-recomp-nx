@@ -17,8 +17,8 @@
 //    stale depth values and make re-drawn sprites fail the LESS test.
 //  * The GL's bgExtPalDirty.CheckRange(pal, pal+16) reads past the 64-bit
 //    field when pal >= 48; the port checks exactly the layer's 16 palettes.
-//  * Display-capture retyping (LayerPre Type 7/8, sprite Type 3/4) is
-//    skipped in Slice 1 (DoCapture is a no-op, so no capture block can
+//  * Display-capture retyping (BG Type 7/8, sprite Type 3/4) reads the
+//    parent's capture textures (Slice 3); before Slice 3 (no capture block could
 //    exist); direct-colour bitmaps stay Type 5 / Type 2.
 //  * The 3D layer (Type 6, BG0) samples the 3D renderer's picture.
 //  * Colour-write masks are pipeline state in deko3d (DkColorWriteState),
@@ -290,6 +290,8 @@ void DekoRenderer2D::write_descriptors() {
     images[kDescOBJFlags] = &obj_flags_;
     images[kDescMosaicTex] = &mosaic_tex_;
     images[kDescBlack3D] = &black3d_;
+    images[kDescCap128] = parent_.capture128();
+    images[kDescCap256] = parent_.capture256();
     for (uint32_t i = 0; i < kDescImageCount; i++) {
         DkImageView v;
         dkImageViewDefaults(&v, images[i]);
@@ -580,6 +582,10 @@ void DekoRenderer2D::bind_sprite_state(DkGpuAddr sprite_cfg, DkGpuAddr mosaic_cf
     dkCmdBufBindSamplerDescriptorSet(cmd, smp_desc_, 1);
     dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kSpriteAtlas,
                         dkMakeTextureHandle(kDescSpriteTex, 0));
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kSpriteCap128,
+                        dkMakeTextureHandle(kDescCap128, 0));
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kSpriteCap256,
+                        dkMakeTextureHandle(kDescCap256, 0));
     // The bound size is the allocated live prefix, not the full struct.
     dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, deko_ub::kSpriteConfig, sprite_cfg,
                               sprite_cfg_size_);
@@ -617,6 +623,10 @@ void DekoRenderer2D::bind_compositor_state(DkGpuAddr layer_cfg, DkGpuAddr scanli
                         dkMakeTextureHandle(kDescOBJFlags, 0));
     dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kCompMosaic,
                         dkMakeTextureHandle(kDescMosaicTex, 0));
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kCompCap128,
+                        dkMakeTextureHandle(kDescCap128, 0));
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kCompCap256,
+                        dkMakeTextureHandle(kDescCap256, 0));
     dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, deko_ub::kLayerConfig, layer_cfg,
                               sizeof(DekoLayerConfig));
     dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, deko_ub::kScanlineConfig, scanline_cfg,
@@ -1250,6 +1260,11 @@ void DekoRenderer2D::update_scanline_config(int line) {
 }
 
 void DekoRenderer2D::update_layer_config() {
+    // which parts of VRAM hold display captures
+    const int capturemask = GPU2D.Num ? 0x7 : 0x1F;
+    int captureinfo[32];
+    GPU2D.GetCaptureInfo_BG(captureinfo);
+
     uint32_t tilebase, mapbase;
     if (!GPU2D.Num) {
         tilebase = ((GPU2D.DispCnt >> 24) & 0x7) << 16;
@@ -1381,11 +1396,29 @@ void DekoRenderer2D::update_layer_config() {
                 bg_vram_range_[layer][3] = mapsz;
 
                 if (bgcnt & (1 << 2)) {
-                    // Direct-colour bitmap. The GL consults the capture-block
-                    // table here and may retype the layer as Type 7/8; in
-                    // Slice 1 no capture can exist (DoCapture is a no-op),
-                    // so the layer stays Type 5.
-                    cfg.Type = 5;
+                    // Direct-colour bitmap. If it is 128 or 256 wide it may be
+                    // a display capture: then it reads the capture texture.
+                    int capblock = -1;
+                    if ((cfg.Size[0] == 128) || (cfg.Size[0] == 256)) {
+                        uint32_t startaddr = mapoffset >> 14;
+                        uint32_t endaddr = (mapoffset + (mapsz << 1) + 0x3FFF) >> 14;
+                        for (uint32_t b = startaddr; b < endaddr; b++) {
+                            int blk = captureinfo[b & capturemask];
+                            if (blk != -1) capblock = blk;
+                        }
+                    }
+                    if (capblock != -1) {
+                        if (cfg.Size[0] == 128) {
+                            cfg.Type = 7;
+                            tileoffset = capblock;
+                            mapoffset = (mapoffset >> 8) & 0x7F;
+                        } else {
+                            cfg.Type = 8;
+                            tileoffset = capblock >> 2;
+                            mapoffset = (mapoffset >> 9) & 0xFF;
+                        }
+                    } else
+                        cfg.Type = 5;
                 } else
                     cfg.Type = 4;
 
@@ -1478,6 +1511,11 @@ void DekoRenderer2D::update_layer_config() {
 void DekoRenderer2D::update_oam(int ystart, int yend) {
     auto& cfg = sprite_config_;
     uint16_t* oam = oam_;
+
+    // which parts of VRAM hold display captures
+    const int capturemask = GPU2D.Num ? 0x7 : 0xF;
+    int captureinfo[16];
+    GPU2D.GetCaptureInfo_OBJ(captureinfo);
 
     for (int i = 0; i < 32; i++) {
         int16_t* rotscale = (int16_t*)&oam[(i * 16) + 3];
@@ -1586,9 +1624,26 @@ void DekoRenderer2D::update_oam(int ystart, int yend) {
                     tilestride = 128 * 2;
                 }
 
-                // The GL consults the capture-block table here and may
-                // retype the sprite as Type 3/4; in Slice 1 no capture can
-                // exist (DoCapture is a no-op), so it stays Type 2.
+                // A 128- or 256-wide direct-colour bitmap may be a display
+                // capture: then it reads the capture texture.
+                int capblock = -1;
+                uint32_t startaddr = tileoffset >> 14;
+                uint32_t endaddr = (tileoffset + (uint32_t)height * tilestride + 0x3FFF) >> 14;
+                for (uint32_t b = startaddr; b < endaddr; b++) {
+                    int blk = captureinfo[b & capturemask];
+                    if (blk != -1) capblock = blk;
+                }
+                if (capblock != -1) {
+                    if (!is256) {
+                        sprcfg.Type = 3;
+                        tilestride = capblock;
+                        tileoffset &= 0x7FFF;
+                    } else {
+                        sprcfg.Type = 4;
+                        tilestride = capblock >> 2;
+                        tileoffset &= 0x1FFFF;
+                    }
+                }
                 sprcfg.TileOffset = tileoffset;
                 sprcfg.TileStride = tilestride;
             }

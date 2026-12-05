@@ -136,6 +136,29 @@ void* DekoRenderer::bump_cpu(DkGpuAddr gpu) const {
            static_cast<uint32_t>(gpu - dkMemBlockGetGpuAddr(bump_[bump_slot_]));
 }
 
+// Array render targets for display capture (2D or 2D array, RGBA8_Uint).
+bool DekoRenderer::make_array_image(uint32_t w, uint32_t h, uint32_t layers, DkImage* out,
+                                    DkMemBlock* mem_out) {
+    DkImageLayoutMaker m;
+    dkImageLayoutMakerDefaults(&m, device_);
+    m.type = DkImageType_2DArray;
+    m.format = DkImageFormat_RGBA8_Uint;
+    m.dimensions[0] = w;
+    m.dimensions[1] = h;
+    m.dimensions[2] = layers;
+    m.mipLevels = 1;
+    m.flags = DkImageFlags_UsageRender;
+    DkImageLayout lay;
+    dkImageLayoutInitialize(&lay, &m);
+    const uint32_t size = align_up((uint32_t)dkImageLayoutGetSize(&lay),
+                                   (uint32_t)dkImageLayoutGetAlignment(&lay));
+    DkMemBlock mem = make_memblock(size, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
+    if (!mem) return false;
+    dkImageInitialize(out, &lay, mem, 0);
+    *mem_out = mem;
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // Resource creation (Init steps 1 and 2)
 // ---------------------------------------------------------------------------
@@ -189,15 +212,15 @@ bool DekoRenderer::make_resources() {
         }
     }
 
-    // Descriptor memory: 4 image + 1 sampler descriptors (4 bytes each).
-    desc_mem_ = make_memblock(5 * sizeof(DkImageDescriptor),
+    // Descriptor memory: kPDescCount image + 1 sampler descriptors.
+    desc_mem_ = make_memblock((kPDescCount + 1) * sizeof(DkImageDescriptor),
                               DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
     if (!desc_mem_) {
         spike_log("desc mem alloc failed");
         return false;
     }
     img_desc_ = dkMemBlockGetGpuAddr(desc_mem_);
-    smp_desc_ = img_desc_ + 4 * sizeof(DkImageDescriptor);
+    smp_desc_ = img_desc_ + kPDescCount * sizeof(DkImageDescriptor);
 
     // Code memory for the DKSH shader cache (8 shaders).
     code_mem_ = make_memblock(kCodeSize, DkMemBlockFlags_Code | DkMemBlockFlags_GpuCached);
@@ -246,6 +269,14 @@ bool DekoRenderer::make_targets() {
         return false;
     }
 
+    // Display capture targets (before the engines' Init: they sample them).
+    if (!make_array_image(256, 256, 4, &cap256_, &cap256_mem_) ||
+        !make_array_image(128, 128, 16, &cap128_, &cap128_mem_) ||
+        !make_array_image(256, 256, 1, &capcopy_, &capcopy_mem_)) {
+        spike_log("capture texture alloc failed");
+        return false;
+    }
+
     // Per-slot aux staging (2 x 256 KiB: VRAM layer at offset 0, 128 KiB;
     // FIFO layer at 128 KiB, 96 KiB). Per-slot, not single: the span copies
     // are recorded during the frame while the previous frame may still be
@@ -281,10 +312,12 @@ void DekoRenderer::write_descriptors() {
     uint8_t* cpu = static_cast<uint8_t*>(dkMemBlockGetCpuAddr(desc_mem_));
     DkImage out_a = rend2d_a_->output_image();
     DkImage out_b = rend2d_b_->output_image();
-    const DkImage* images[4] = {&out_a, &out_b, &aux_vram_, &aux_fifo_};
-    for (int i = 0; i < 4; i++) {
+    const DkImage* images[kPDescCount] = {&out_a, &out_b, &aux_vram_, &aux_fifo_,
+                                          rend3d_->image(), &cap256_, &capcopy_};
+    for (uint32_t i = 0; i < kPDescCount; i++) {
         DkImageView v;
         dkImageViewDefaults(&v, images[i]);
+        if (i == kPDesc3D) v.format = DkImageFormat_RGBA8_Uint;  // drawn as Unorm, read as integers
         DkImageDescriptor d;
         dkImageDescriptorInitialize(&d, &v, false, false);
         std::memcpy(cpu + i * sizeof(DkImageDescriptor), &d, sizeof(d));
@@ -298,7 +331,7 @@ void DekoRenderer::write_descriptors() {
     sampler.mipFilter = DkMipFilter_None;
     DkSamplerDescriptor sd;
     dkSamplerDescriptorInitialize(&sd, &sampler);
-    std::memcpy(cpu + 4 * sizeof(DkImageDescriptor), &sd, sizeof(sd));
+    std::memcpy(cpu + kPDescCount * sizeof(DkImageDescriptor), &sd, sizeof(sd));
 }
 
 // ---------------------------------------------------------------------------
@@ -420,6 +453,8 @@ void DekoRenderer::cleanup() {
             if (rt_mem_[screen]) dkMemBlockDestroy(rt_mem_[screen]);
         }
         if (aux_vram_mem_) dkMemBlockDestroy(aux_vram_mem_);
+        for (DkMemBlock b : {cap256_mem_, cap128_mem_, capcopy_mem_, capture_rb_mem_})
+            if (b) dkMemBlockDestroy(b);
         if (aux_fifo_mem_) dkMemBlockDestroy(aux_fifo_mem_);
         if (desc_mem_) dkMemBlockDestroy(desc_mem_);
         if (code_mem_) dkMemBlockDestroy(code_mem_);
@@ -435,6 +470,7 @@ void DekoRenderer::cleanup() {
     std::memset(bump_, 0, sizeof(bump_));
     std::memset(rt_mem_, 0, sizeof(rt_mem_));
     aux_vram_mem_ = nullptr;
+    cap256_mem_ = cap128_mem_ = capcopy_mem_ = capture_rb_mem_ = nullptr;
     aux_fifo_mem_ = nullptr;
     desc_mem_ = nullptr;
     code_mem_ = nullptr;
@@ -479,8 +515,7 @@ void DekoRenderer::DrawScanline(melonDS::u32 line) {
     }
 
     if (need_capture && (line > 0)) {
-        // Slice 1: DoCapture is a no-op (capture is Slice 3). The span is
-        // still consumed so LastCapLine tracks the GL's cursor.
+        do_capture(last_cap_line_, line);
         last_cap_line_ = line;
     }
 
@@ -499,6 +534,16 @@ void DekoRenderer::DrawScanline(melonDS::u32 line) {
     uint32_t capA = (capcnt >> 24) & 0x1;
     uint32_t capB = (capcnt >> 25) & 0x1;
     bool checkcap = GPU.CaptureEnable && (capsel != 0);
+
+    if (GPU.CaptureEnable && (capsel != 1) && line < 192) {
+        if (capA == 0) {
+            capture_srca_off_[line] = 0;
+        } else {
+            int xpos = GPU.GPU3D.GetRenderXPos() & 0x1FF;
+            xpos -= ((xpos & 0x100) << 1);
+            capture_srca_off_[line] = xpos;
+        }
+    }
 
     if ((dispmode == 2) || (checkcap && (capB == 0))) {
         aux_usage_mask_ |= (1 << 0);
@@ -595,9 +640,10 @@ void DekoRenderer::render_screen(int ystart, int yend) {
         if (GPU.VRAMMap_LCDC & (1 << vrambank))
             vramcap = GPU.GetCaptureBlock_LCDC(vrambank << 17);
     }
+    aux0_vram_cap_ = vramcap;  // the capture pass reads it as source B
     if (vramcap != -1 && !vramcap_logged_) {
         vramcap_logged_ = true;
-        spike_log("VRAM-display source is a capture block (vramcap %d) — Slice 1 has no capture textures, using AuxInputTex",
+        spike_log("VRAM-display source is a capture block (vramcap %d) — the final pass cannot show captures yet, using AuxInputTex",
                   vramcap);
         vramcap = -1;
     }
@@ -652,7 +698,7 @@ void DekoRenderer::render_screen(int ystart, int yend) {
     if (!cfg) return;
     std::memcpy(bump_cpu(cfg), &final_pass_config_, sizeof(final_pass_config_));
 
-    dkCmdBufBindImageDescriptorSet(cmd, img_desc_, 4);
+    dkCmdBufBindImageDescriptorSet(cmd, img_desc_, kPDescCount);
     dkCmdBufBindSamplerDescriptorSet(cmd, smp_desc_, 1);
     dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kFinalMainA,
                         dkMakeTextureHandle(0, 0));
@@ -709,10 +755,7 @@ void DekoRenderer::VBlank() {
         std::fflush(stderr);
     }
 
-    if (GPU.CaptureEnable) {
-        // Slice 1: DoCapture is a no-op (capture is Slice 3).
-        last_cap_line_ = 192;
-    }
+    if (GPU.CaptureEnable) do_capture(last_cap_line_, 192);
 
     last_line_ = 0;
     last_cap_line_ = 0;
@@ -856,6 +899,9 @@ void DekoRenderer::VBlank() {
                   vblank_s_ / static_cast<double>(vblank_n_) * 1000.0,
                   wait_s_ / static_cast<double>(vblank_n_) * 1000.0,
                   static_cast<unsigned long long>(vblank_n_));
+        if (capture_spans_ || capture_syncs_)
+            spike_log("capture: %llu spans, %llu VRAM syncs since boot",
+                      (unsigned long long)capture_spans_, (unsigned long long)capture_syncs_);
         wait_s_ = 0;
         vblank_s_ = 0;
         vblank_n_ = 0;
@@ -870,25 +916,182 @@ void DekoRenderer::VBlankEnd() {
 }
 
 void DekoRenderer::AllocCapture(melonDS::u32 bank, melonDS::u32 start, melonDS::u32 len) {
-    // Slice 1: capture is Slice 3. A game using it is a gap — log loudly
-    // once per boot so it is visible in stderr.log.
     if (!alloc_capture_logged_) {
         alloc_capture_logged_ = true;
-        spike_log("AllocCapture called (bank %u start 0x%x len %u) — capture is Slice 3, ignored",
-                  bank, start, len);
+        spike_log("first AllocCapture (bank %u start %u size %u)", bank, start, len);
     }
-    (void)bank;
-    (void)start;
-    (void)len;
+    if (rend2d_a_) rend2d_a_->MarkCaptureDirty();
+    if (rend2d_b_) rend2d_b_->MarkCaptureDirty();
 }
 
+// GLRenderer::DoCapture at 1x: draw lines [ystart, yend) of the capture into
+// its block. Recorded in this frame's command buffer after the composite.
+void DekoRenderer::do_capture(int ystart, int yend) {
+    if (!ready_ || !shaders_->Compiled(DekoShaderId::FullscreenVS) ||
+        !shaders_->Compiled(DekoShaderId::CaptureFS))
+        return;
+    const uint32_t dispcnt = dispcnt_a_;
+    const uint32_t capcnt = capture_cnt_;
+    const uint32_t dispmode = (dispcnt >> 16) & 0x3;
+    const uint32_t srcA = (capcnt >> 24) & 0x1;
+    const uint32_t srcB = (capcnt >> 25) & 0x1;
+    const uint32_t srcBblock = (dispcnt >> 18) & 0x3;
+    const uint32_t srcBoffset = (dispmode == 2) ? 0 : ((capcnt >> 26) & 0x3);
+    const uint32_t dstblock = (capcnt >> 16) & 0x3;
+    const uint32_t dstoffset = (capcnt >> 18) & 0x3;
+    const uint32_t capsize = (capcnt >> 20) & 0x3;
+    const uint32_t dstmode = (capcnt >> 29) & 0x3;
+    const uint32_t eva = std::min(capcnt & 0x1F, 16u);
+    const uint32_t evb = std::min((capcnt >> 8) & 0x1F, 16u);
+
+    const int dstwidth = capsize == 0 ? 128 : 256;
+    const int dstheight = capsize == 0 ? 128 : 64 * (int)capsize;
+    const int bufheight = capsize == 0 ? 128 : 256;
+    if (ystart >= dstheight) return;
+    if (yend > dstheight) yend = dstheight;
+    if (ystart >= yend) return;
+
+    DkCmdBuf cmd = cmd_[slot_];
+    dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image);
+
+    // Source B: VRAM/FIFO as uploaded for the final pass, or the capture
+    // that VRAM bank holds (copied first if it is the bank being written).
+    const bool useSrcB = (dstmode == 1) || (dstmode == 2 && evb > 0);
+    int bkind = 0, blayer = 0;
+    uint32_t capdesc = kPDescCap256;
+    if (useSrcB && srcB == 0 && aux0_vram_cap_ != -1) {
+        bkind = 1;
+        if (dstblock == srcBblock) {
+            DkImageView from, to;
+            dkImageViewDefaults(&from, &cap256_);
+            dkImageViewDefaults(&to, &capcopy_);
+            const int y1 = (int)srcBoffset * 64 + yend;
+            for (int r = (int)srcBoffset * 64 + ystart; r < y1;) {
+                const int row = r & 255;
+                const int n = std::min(y1 - r, 256 - row);
+                const DkImageRect sr{0, (uint32_t)row, srcBblock, 256, (uint32_t)n, 1};
+                const DkImageRect dr{0, (uint32_t)row, 0, 256, (uint32_t)n, 1};
+                dkCmdBufCopyImage(cmd, &from, &sr, &to, &dr, 0);
+                r += n;
+            }
+            dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image);
+            capdesc = kPDescCapCopy;
+        } else {
+            blayer = (int)srcBblock;
+        }
+    }
+
+    struct {
+        int32_t dst[4], lines[4], srcb[4], misc[4];
+        int32_t srca_off[48][4];
+    } cfg = {};
+    cfg.dst[0] = dstwidth;
+    cfg.dst[1] = bufheight;
+    cfg.dst[2] = capsize == 0 ? 0 : (int)dstoffset * 64;
+    cfg.dst[3] = bufheight;
+    cfg.lines[0] = ystart;
+    cfg.lines[1] = yend;
+    cfg.lines[2] = (int)srcA;
+    cfg.lines[3] = (int)dstmode;
+    cfg.srcb[0] = bkind;
+    cfg.srcb[1] = blayer;
+    cfg.srcb[2] = srcB == 0 ? 64 * (int)srcBoffset : 0;
+    cfg.srcb[3] = (int)eva;
+    cfg.misc[0] = (int)evb;
+    for (int i = 0; i < 192; i++) cfg.srca_off[i >> 2][i & 3] = capture_srca_off_[i];
+    const uint32_t cfg_size = align_up((uint32_t)sizeof(cfg), DK_UNIFORM_BUF_ALIGNMENT);
+    const DkGpuAddr cfg_gpu = bump_alloc(cfg_size, DK_UNIFORM_BUF_ALIGNMENT);
+    if (!cfg_gpu) return;
+    std::memcpy(bump_cpu(cfg_gpu), &cfg, sizeof(cfg));
+
+    DkImageView rt;
+    dkImageViewDefaults(&rt, capsize == 0 ? &cap128_ : &cap256_);
+    rt.layerOffset = (uint16_t)(capsize == 0 ? ((dstblock << 2) | dstoffset) : dstblock);
+    rt.layerCount = 1;
+    const DkImageView* targets[1] = {&rt};
+    dkCmdBufBindRenderTargets(cmd, targets, 1, nullptr);
+    const DkViewport vp{0, 0, (float)dstwidth, (float)bufheight, 0, 1};
+    dkCmdBufSetViewports(cmd, 0, &vp, 1);
+    const DkScissor sc{0, 0, (uint32_t)dstwidth, (uint32_t)bufheight};
+    dkCmdBufSetScissors(cmd, 0, &sc, 1);
+    bind_final_pass_state();  // no blending, no depth, all channels written
+
+    dkCmdBufBindImageDescriptorSet(cmd, img_desc_, kPDescCount);
+    dkCmdBufBindSamplerDescriptorSet(cmd, smp_desc_, 1);
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kCaptureSrcA,
+                        dkMakeTextureHandle(srcA ? kPDesc3D : kPDescOutA, 0));
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kCaptureSrcB,
+                        dkMakeTextureHandle(srcB ? kPDescAuxFIFO : kPDescAuxVRAM, 0));
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kCaptureSrcBCap, dkMakeTextureHandle(capdesc, 0));
+    dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, deko_ub::kCaptureConfig, cfg_gpu, cfg_size);
+    shaders_->BindProgram(cmd, DekoShaderId::FullscreenVS, DekoShaderId::CaptureFS);
+    dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+    // The engines and the next captures sample it.
+    dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
+
+    capture_spans_++;
+    if (capture_logged_ < 4) {
+        capture_logged_++;
+        spike_log("capture lines %d-%d: CaptureCnt %08x (bank %u block %u size %u mode %u, A=%s, B=%s%s) DispCntA %08x",
+                  ystart, yend, capcnt, dstblock, dstoffset, capsize, dstmode, srcA ? "3D" : "2D",
+                  srcB ? "FIFO" : "VRAM", bkind ? " capture" : "", dispcnt);
+    }
+}
+
+// GLRenderer::SyncVRAMCapture: something reads a capture through VRAM, so
+// copy it back. This waits for the GPU (what the GL's glReadPixels does).
 void DekoRenderer::SyncVRAMCapture(melonDS::u32 bank, melonDS::u32 start, melonDS::u32 len,
                                    bool complete) {
-    // Slice 1: capture is Slice 3.
-    (void)bank;
-    (void)start;
-    (void)len;
     (void)complete;
+    if (!ready_ || bank >= 4) return;
+    if (!capture_rb_mem_) {
+        capture_rb_mem_ = make_memblock(256 * 256 * 4, DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
+        if (!capture_rb_mem_) return;
+    }
+    capture_syncs_++;
+    if (capture_syncs_ <= 3 || capture_syncs_ == 100 || capture_syncs_ == 1000)
+        spike_log("VRAM sync %llu of a capture (bank %u start %u size %u) — waits for the GPU",
+                  (unsigned long long)capture_syncs_, bank, start, len);
+    const bool small = (len == 0);
+    const uint32_t w = small ? 128 : 256;
+    DkCmdBuf cmd = cmd_[slot_];
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    DkImageView v;
+    dkImageViewDefaults(&v, small ? &cap128_ : &cap256_);
+    const DkImageRect rect{0, 0, small ? ((bank << 2) | start) : bank, w, w, 1};
+    const DkCopyBuf dst{dkMemBlockGetGpuAddr(capture_rb_mem_), 0, 0};
+    dkCmdBufCopyImageToBuffer(cmd, &v, &rect, &dst, 0);
+    dkQueueSubmitCommands(queue_, dkCmdBufFinishList(cmd));
+    dkQueueWaitIdle(queue_);
+    dkMemBlockFlushCpuCache(capture_rb_mem_, 0, w * w * 4);
+
+    const uint8_t* px = static_cast<const uint8_t*>(dkMemBlockGetCpuAddr(capture_rb_mem_));
+    uint8_t* vram = GPU.VRAM[bank];
+    auto convert_rows = [&](uint32_t row0, uint32_t rows, uint8_t* out) {
+        for (uint32_t y = row0; y < row0 + rows; y++) {
+            for (uint32_t x = 0; x < w; x++) {
+                const uint8_t* p = px + (y * w + x) * 4;
+                const uint16_t c = (uint16_t)((p[0] >> 3) | ((p[1] >> 3) << 5) | ((p[2] >> 3) << 10) |
+                                              (p[3] ? 0x8000 : 0));
+                std::memcpy(out + ((y - row0) * w + x) * 2, &c, 2);
+            }
+        }
+    };
+    if (small) {
+        convert_rows(0, 128, &vram[start * 64 * 512]);
+        for (uint32_t j = start * 64; j < (start + 1) * 64; j++) GPU.VRAMDirty[bank][j] = true;
+    } else {
+        uint32_t pos = start;
+        for (uint32_t i = 0; i < len;) {
+            uint32_t end = pos + len;
+            if (end > 4) end = 4;
+            convert_rows(pos * 64, (end - pos) * 64, &vram[pos * 64 * 512]);
+            for (uint32_t j = pos * 64; j < end * 64; j++) GPU.VRAMDirty[bank][j] = true;
+            i += (end - pos);
+            pos += (end - pos);
+            pos &= 3;
+        }
+    }
 }
 
 bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {

@@ -398,6 +398,9 @@ constexpr const char* kSpriteFsSrc =
     "precision highp float;\n"
     "precision highp usampler2D;\n"
     "layout(binding = 0) uniform usampler2D u_sprite;\n"
+    "precision highp usampler2DArray;\n"
+    "layout(binding = 1) uniform usampler2DArray u_cap128;\n"
+    "layout(binding = 2) uniform usampler2DArray u_cap256;\n"
     "layout(std140, binding = 1) uniform ubSpriteScanlineConfig {\n"
     "    ivec4 uMosaicLine[48];\n"
     "};\n"
@@ -441,8 +444,17 @@ constexpr const char* kSpriteFsSrc =
     "        oFlags = flags;\n"
     "        return;\n"
     "    }\n"
-    "    ivec2 basecoord = ivec2((fSpriteIndex & 0xF) * 64, (fSpriteIndex >> 4) * 64);\n"
-    "    uvec4 col = texelFetch(u_sprite, basecoord + coord, 0);\n"
+    "    uvec4 col;\n"
+    "    if (uOAM[fSpriteIndex].Type == 3) {\n"
+    "        ivec2 c = (coord + (ivec2(uOAM[fSpriteIndex].TileOffset) >> ivec2(1, 8))) & 127;\n"
+    "        col = texelFetch(u_cap128, ivec3(c, uOAM[fSpriteIndex].TileStride), 0);\n"
+    "    } else if (uOAM[fSpriteIndex].Type == 4) {\n"
+    "        ivec2 c = (coord + (ivec2(uOAM[fSpriteIndex].TileOffset) >> ivec2(1, 9))) & 255;\n"
+    "        col = texelFetch(u_cap256, ivec3(c, uOAM[fSpriteIndex].TileStride), 0);\n"
+    "    } else {\n"
+    "        ivec2 basecoord = ivec2((fSpriteIndex & 0xF) * 64, (fSpriteIndex >> 4) * 64);\n"
+    "        col = texelFetch(u_sprite, basecoord + coord, 0);\n"
+    "    }\n"
     "    if (col.a == 0u) discard;\n"
     "    uvec4 flags = uvec4(0u);\n"
     "    if (uOAM[fSpriteIndex].OBJMode == 2) {\n"
@@ -487,6 +499,9 @@ constexpr const char* kCompositorFsSrc =
     "layout(binding = 4) uniform usampler2D u_obj_color;\n"
     "layout(binding = 5) uniform usampler2D u_obj_flags;\n"
     "layout(binding = 6) uniform usampler2D u_mosaic;\n"
+    "precision highp usampler2DArray;\n"
+    "layout(binding = 7) uniform usampler2DArray u_cap128;\n"
+    "layout(binding = 8) uniform usampler2DArray u_cap256;\n"
     "layout(location = 0) in vec2 v_uv;\n"
     "layout(location = 0) out uvec4 oColor;\n"
     "PLACEHOLDER_UBO_LAYER\n"
@@ -527,6 +542,15 @@ constexpr const char* kCompositorFsSrc =
     "    int ty = bgoffset.y & (uBGConfig[1].Size.y - 1);\n"
     "    return LayerPixel(1, ivec2(tx, ty));\n"
     "}\n"
+    "ivec4 CaptureFetch(int layer, int x, int y) {\n"
+    "    y += uBGConfig[layer].MapOffset;\n"
+    "    ivec2 size = uBGConfig[layer].Size;\n"
+    "    if (uBGConfig[layer].Clamp != 0 && (x < 0 || x >= size.x || y < 0 || y >= size.y))\n"
+    "        return ivec4(0);\n"
+    "    ivec3 c = ivec3(x & (size.x - 1), y & (size.y - 1), uBGConfig[layer].TileOffset);\n"
+    "    uvec4 t = (uBGConfig[layer].Type == 7) ? texelFetch(u_cap128, c, 0) : texelFetch(u_cap256, c, 0);\n"
+    "    return ivec4(ivec3(t.rgb) >> 2, int(t.a) >> 3);\n"
+    "}\n"
     "ivec4 BG2CalcAndFetch(int x, int line) {\n"
     "    ivec2 bgoffset = uScanline[line].BGOffset[2];\n"
     "    if (uBGConfig[2].Type >= 2) {\n"
@@ -539,6 +563,7 @@ constexpr const char* kCompositorFsSrc =
     "        }\n"
     "        int mapX = finalX >> 8;\n"
     "        int mapY = finalY >> 8;\n"
+    "        if (uBGConfig[2].Type >= 7) return CaptureFetch(2, mapX, mapY);\n"
     "        if (uBGConfig[2].Clamp != 0) {\n"
     "            if (mapX < 0 || mapX >= uBGConfig[2].Size.x ||\n"
     "                mapY < 0 || mapY >= uBGConfig[2].Size.y)\n"
@@ -564,6 +589,7 @@ constexpr const char* kCompositorFsSrc =
     "        }\n"
     "        int mapX = finalX >> 8;\n"
     "        int mapY = finalY >> 8;\n"
+    "        if (uBGConfig[3].Type >= 7) return CaptureFetch(3, mapX, mapY);\n"
     "        if (uBGConfig[3].Clamp != 0) {\n"
     "            if (mapX < 0 || mapX >= uBGConfig[3].Size.x ||\n"
     "                mapY < 0 || mapY >= uBGConfig[3].Size.y)\n"
@@ -791,6 +817,71 @@ constexpr const char* kFinalFsSrc =
     "    oTopColor = vec4(vec3(float(top.b), float(top.g), float(top.r)) / 255.0, 1.0);\n"
     "    oBottomColor = vec4(vec3(float(bottom.b), float(bottom.g), float(bottom.r)) / 255.0, 1.0);\n"
     "}\n";
+
+// --- Display capture (Slice 3) ---------------------------------------------
+// Integer port of melonDS CaptureFS.glsl. Draws one capture block (128x128
+// or a 256-wide bank) with FullscreenVS; rows outside [ystart, yend) of the
+// capture are discarded. Inputs are 8-bit integers (6-bit << 2 colour from
+// the engine and 3D pictures, 5-bit << 3 from VRAM); the output keeps that
+// form with alpha 0 or 255, as every 2D layer reads it.
+constexpr const char* kCaptureFsSrc =
+R"(#version 320 es
+precision highp int;
+precision highp float;
+precision highp usampler2D;
+precision highp usampler2DArray;
+layout(binding = 0) uniform usampler2D u_srcA;
+layout(binding = 1) uniform usampler2D u_srcB;
+layout(binding = 2) uniform usampler2DArray u_srcBcap;
+layout(std140, binding = 0) uniform ubCaptureConfig {
+    ivec4 uDst;    // width, buffer height, first row of the capture, buffer height
+    ivec4 uLines;  // ystart, yend, source A is 3D, destination mode
+    ivec4 uSrcB;   // 0 = VRAM/FIFO (1555), 1 = capture; layer; row offset; EVA
+    ivec4 uMisc;   // EVB
+    ivec4 uSrcAOffset[48];  // 3D horizontal scroll per line
+};
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out uvec4 oColor;
+void main() {
+    ivec2 p = ivec2(v_uv * vec2(uDst.xy));
+    int line = (p.y - uDst.z) & (uDst.w - 1);
+    if (line < uLines.x || line >= uLines.y) discard;
+    int mode = uLines.w;
+    ivec4 a = ivec4(0);
+    if (mode != 1) {
+        int ax = p.x;
+        if (uLines.z != 0) ax += uSrcAOffset[line >> 2][line & 3];
+        if (ax >= 0 && ax < 256) a = ivec4(texelFetch(u_srcA, ivec2(ax, line), 0));
+    }
+    ivec4 b = ivec4(0);
+    if (mode != 0) {
+        int by = (line + uSrcB.z) & 255;
+        if (uSrcB.x == 0) {
+            uint c = texelFetch(u_srcB, ivec2(p.x, by), 0).r;
+            b = ivec4(int(c & 31u) << 3, int((c >> 5u) & 31u) << 3, int((c >> 10u) & 31u) << 3,
+                      (c & 0x8000u) != 0u ? 255 : 0);
+        } else {
+            b = ivec4(texelFetch(u_srcBcap, ivec3(p.x, by, uSrcB.y), 0));
+        }
+    }
+    ivec4 o;
+    if (mode == 0) {
+        o = ivec4(a.rgb, a.a > 0 ? 255 : 0);
+    } else if (mode == 1) {
+        o = ivec4(b.rgb, b.a > 0 ? 255 : 0);
+    } else {
+        ivec4 sa = a >> 3;
+        ivec4 sb = b >> 3;
+        int eva = uSrcB.w;
+        int evb = uMisc.x;
+        int aa = sa.a > 0 ? 1 : 0;
+        int ab = sb.a > 0 ? 1 : 0;
+        o.rgb = min((sa.rgb * aa * eva + sb.rgb * ab * evb + 8) >> 4, ivec3(31)) << 3;
+        o.a = ((eva > 0 ? aa : 0) | (evb > 0 ? ab : 0)) != 0 ? 255 : 0;
+    }
+    oColor = uvec4(o);
+}
+)";
 
 // --- 3D (Slice 2) ----------------------------------------------------------
 // Port of melonDS's 3DRender*.glsl and 3DFinalPass*.glsl. The config block is
@@ -1032,6 +1123,7 @@ void DekoShaders::RegisterAll() {
         {DekoShaderId::SpriteVS, "SpriteVS", false, kSpriteVsSrc},
         {DekoShaderId::SpriteFS, "SpriteFS", true, kSpriteFsSrc},
         {DekoShaderId::CompositorFS, "CompositorFS", true, kCompositorFsSrc},
+        {DekoShaderId::CaptureFS, "CaptureFS", true, kCaptureFsSrc},
         {DekoShaderId::Render3DVS, "Render3DVS", false, kRender3DVsSrc},
         {DekoShaderId::Opaque3DZFS, "Opaque3DZFS", true, kRender3DFsSrc, "#define MODE 0"},
         {DekoShaderId::Translucent3DZFS, "Translucent3DZFS", true, kRender3DFsSrc, "#define MODE 1"},
