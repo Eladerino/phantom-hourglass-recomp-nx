@@ -175,8 +175,12 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 
     // --frame-time (sys split): melonDS times each fired scheduler event inside RunSystem only while this is set.
     melonDS::FfccFrameTimeEvents = options.frame_time;
-    melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
-    if (options.sync_cycles != 64) log("sync: CPU sync interval %d system cycles (melonDS default 64)\n", melonDS::FfccMaxIterationCycles);
+    // (sync_after_frame: melonDS's 64 through the boot handshakes, which livelock at 256 — Opt 3 flight D: the ARM7
+    // spun in the BIOS at 0x115c with the ARM9 waiting on it — then the setting from that frame on, in end_frame)
+    melonDS::FfccMaxIterationCycles = options.sync_after_frame ? 64 : std::clamp(options.sync_cycles, 16, 4096);
+    if (options.sync_cycles != 64)
+        log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
+            options.sync_after_frame ? " from sync_after_frame on" : "");
     if (options.frame_time) calibrate_probe_clock();
 
     melonDS::NDSCart::NDSCartArgs cart_args;
@@ -576,6 +580,11 @@ void RuntimeImpl::end_frame() {
     if (arm7pc_) arm7pc_->frame = frames_;
     if (arm7hot_) arm7hot_->end_frame(frames_);
     if (options.arm7_idle) report_arm7_idle();
+    if (options.sync_after_frame && frames_ == options.sync_after_frame) {
+        melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
+        log("sync: frame %llu: CPU sync interval now %d system cycles\n", (unsigned long long)frames_,
+            melonDS::FfccMaxIterationCycles);
+    }
 
     // --frame-time: the emulation interval ends here (the same interval --perf reports: the end of the last
     // end_frame to now). The SPU read and on_audio below are audio time, not emulation.
