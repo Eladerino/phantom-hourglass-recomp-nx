@@ -344,6 +344,7 @@ struct Settings {
                                // ROM file (a flight toggle, not a menu row: names the file behind an event burst).
     bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
                                // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
+    int sync_after_frame = 0;  // keep melonDS's 64 until this frame (the boot handshakes need it), then sync_cycles
     int sync_cycles = 64;      // the CPU sync interval in system cycles (a flight toggle for now; 64 = melonDS)
     bool arm7_idle = false;    // skip proven ARM7 polling loops to the end of their slice (a flight toggle for now;
                                // arm7_idle.hpp; logs "arm7-idle:" every 600 frames)
@@ -402,6 +403,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "arm7_hot") s.arm7_hot = v == "1";
         else if (k == "arm7_idle") s.arm7_idle = v == "1";
         else if (k == "sync_cycles") s.sync_cycles = std::clamp(std::atoi(v.c_str()), 16, 4096);
+        else if (k == "sync_after_frame") s.sync_after_frame = std::max(0, std::atoi(v.c_str()));
         else if (k == "frame_time") s.frame_time = v == "1";  // (was saved but never loaded)
         else if (k == "gyro") s.gyro = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
@@ -453,6 +455,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "arm7_hot=" << (s.arm7_hot ? 1 : 0) << "\n";
     f << "arm7_idle=" << (s.arm7_idle ? 1 : 0) << "\n";
     f << "sync_cycles=" << s.sync_cycles << "\n";
+    f << "sync_after_frame=" << s.sync_after_frame << "\n";
     f << "gyro=" << (s.gyro ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
@@ -2509,6 +2512,7 @@ int main(int argc, char** argv) {
     args.options.arm7_hot = arm7_hot_arg || settings.arm7_hot;
     args.options.arm7_idle = settings.arm7_idle;
     args.options.sync_cycles = settings.sync_cycles;
+    args.options.sync_after_frame = uint64_t(settings.sync_after_frame);
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),

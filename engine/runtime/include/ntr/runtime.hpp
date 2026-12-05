@@ -142,6 +142,7 @@ struct RuntimeOptions {
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
                                // (arm7_hot_probe.hpp)
     int sync_cycles = 64;      // the CPU sync interval: melonDS NextTarget cap in system cycles (64 = melonDS)
+    uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = sync_cycles from the start)
     bool arm7_idle = false;    // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp)
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt
