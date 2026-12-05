@@ -98,9 +98,10 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
 #ifdef __SWITCH__
     // (Switch: Software or GPU, and GPU is the deko3d renderer (video_for maps gpu && !compute to
     // Renderer::Deko). Compute is not offered: it has no Switch backend. A deko3d renderer that could
-    // not start greys GPU out, as on PC.)
+    // not start does NOT grey GPU out here (unlike PC): picking it again tries deko3d again, so a fallback
+    // never strands the player on Software for the run; the hint line says it fell back.)
     const bool deko = s.gpu && !s.compute;
-    r[kRenderer] = {"Renderer", {"Software", "GPU"}, deko ? 1 : 0, {true, !s.gpu_failed}, {}, {}};
+    r[kRenderer] = {"Renderer", {"Software", "GPU"}, deko && !s.gpu_failed ? 1 : 0, {true, true}, {}, {}};
 #else
     r[kRenderer] = {"Renderer", {"Software", "GPU", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
                     {true, !s.gpu_failed, !s.gpu_failed}, {}, {}};
@@ -282,8 +283,9 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kRenderer:
 #ifdef __SWITCH__
             if (choice >= 2) return MenuResult::None;  // (Software or GPU (deko3d): Compute is not offered)
-#endif
+#else
             if (choice >= 1 && s.gpu_failed) return MenuResult::None;
+#endif
             s.gpu = choice >= 1;
             s.compute = choice == 2;
             break;

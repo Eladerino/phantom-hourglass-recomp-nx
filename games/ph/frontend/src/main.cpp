@@ -1030,6 +1030,11 @@ private:
             }
         }
         if (video_dirty) {
+#ifdef __SWITCH__
+            // (A new choice is a new try: GPU picked again in the menu retries deko3d, and the check
+            // below latches gpu_failed again only if that try falls back too.)
+            s_.gpu_failed = false;
+#endif
             const ntr::VideoSettings vs = video_for(view);
             ph::set_wide_extra(vs.wide_extra);
             rt_->set_video(vs);
@@ -2724,7 +2729,12 @@ int main(int argc, char** argv) {
                            ms.wide != settings.wide || (ms.wide && ms.wide_mode != settings.wide_mode) ||
                            ms.textures != settings.textures || ms.fixes != settings.fixes ||
                            ms.textures != settings.textures || ms.fixes != settings.fixes ||
-                           ms.interp != settings.interp;
+                           ms.interp != settings.interp
+#ifdef __SWITCH__
+                           // (GPU picked while fallen back to Software: the setting did not change, but it is a retry)
+                           || (ms.gpu && !ms.compute && ms.gpu_failed)
+#endif
+                           ;
         const bool lang_changed = ms.language != settings.language;
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
