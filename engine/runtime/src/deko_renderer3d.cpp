@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -284,6 +285,7 @@ uint32_t DekoRenderer3D::poly_key(const Polygon* p) const {
 void DekoRenderer3D::build_polygons() {
     num_polys_ = 0;
     any_translucent_ = false;
+    const bool better = parent_.better_polygons();
     uint32_t nvtx = 0, nidx = 0;
     for (uint32_t i = 0; i < GPU3D.RenderNumPolygons; i++) {
         Polygon* p = GPU3D.RenderPolygonRAM[i];
@@ -292,8 +294,13 @@ void DekoRenderer3D::build_polygons() {
         out.data = p;
         out.key = poly_key(p);
         if (p->Translucent) any_translucent_ = true;
-        nvtx += p->NumVertices;
-        nidx += p->NumVertices >= 3 ? (p->NumVertices - 2) * 3 : 2;
+        if (better && p->Type != 1 && p->NumVertices > 3) {  // (a fan around the centre: one more vertex)
+            nvtx += p->NumVertices + 1;
+            nidx += p->NumVertices * 3;
+        } else {
+            nvtx += p->NumVertices;
+            nidx += p->NumVertices >= 3 ? (p->NumVertices - 2) * 3 : 2;
+        }
     }
     if (!num_polys_) return;
 
@@ -376,6 +383,44 @@ void DekoRenderer3D::build_polygons() {
                 iout[idx++] = (uint16_t)(first + 1);
                 break;
             }
+        } else if (better && p->NumVertices > 3) {
+            // GLRenderer3D's 'better' splitting: a centre vertex (position averaged, Z/colour/texture
+            // coordinates averaged perspective-correctly through 1/W), then a fan of one triangle per edge.
+            const uint32_t n = p->NumVertices;
+            v++;  // (the centre goes first, filled in once the corners are out)
+            uint32_t cx = 0, cy = 0;
+            float cw = 0, cz = 0, cr = 0, cg = 0, cb = 0, cs = 0, ct = 0;
+            for (uint32_t j = 0; j < n; j++) {
+                put(j);
+                const Vtx& o = vout[v - 1];
+                cx += o.x, cy += o.y;
+                const float fw = float(std::max<melonDS::s32>(p->FinalW[j], 1)) * float(n);
+                cw += 1.0f / fw;
+                cz += p->WBuffer ? float(o.z) / fw : float(o.z);  // (o.z: after the "equal" margin)
+                cr += float(o.color[0]) / fw, cg += float(o.color[1]) / fw, cb += float(o.color[2]) / fw;
+                cs += float(o.s) / fw, ct += float(o.t) / fw;
+                if (j >= 1) {
+                    iout[idx++] = (uint16_t)first;
+                    iout[idx++] = (uint16_t)(v - 2);
+                    iout[idx++] = (uint16_t)(v - 1);
+                }
+            }
+            iout[idx++] = (uint16_t)first;
+            iout[idx++] = (uint16_t)(v - 1);
+            iout[idx++] = (uint16_t)(first + 1);
+            cw = 1.0f / cw;
+            cz = p->WBuffer ? cz * cw : cz / float(n);
+            Vtx c = vout[first + 1];  // (attr, tex word and alpha as the corners')
+            c.x = (uint16_t)(cx / n);
+            c.y = (uint16_t)(cy / n);
+            c.z = (uint32_t)cz;
+            c.w = std::max<uint32_t>((uint32_t)cw, 1);
+            c.color[0] = (uint8_t)std::clamp(cr * cw, 0.0f, 255.0f);
+            c.color[1] = (uint8_t)std::clamp(cg * cw, 0.0f, 255.0f);
+            c.color[2] = (uint8_t)std::clamp(cb * cw, 0.0f, 255.0f);
+            c.s = (int16_t)std::lround(cs * cw);
+            c.t = (int16_t)std::lround(ct * cw);
+            vout[first] = c;
         } else {
             for (uint32_t j = 0; j < p->NumVertices; j++) {
                 put(j);

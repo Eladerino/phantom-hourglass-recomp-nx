@@ -415,6 +415,7 @@ void DekoRenderer::PostSavestate() {
 }
 
 void DekoRenderer::SetRenderSettings(melonDS::RendererSettings& settings) {
+    better_polygons_ = settings.BetterPolygons;
     // The scale is fixed at construction (the targets are made in Init, before the core calls
     // this): apply_video makes a new renderer for a new scale, so a mismatch here is a bug there.
     if (settings.ScaleFactor != (int)scale_) {

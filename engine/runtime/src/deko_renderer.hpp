@@ -92,6 +92,9 @@ public:
     // outputs, the 3D picture and the final targets are this size; the BG layers, the sprite atlas,
     // the aux inputs and the display captures stay at the DS's own size.
     uint32_t scale() const { return scale_; }
+    // "3D fixes: Seams" (RendererSettings::BetterPolygons): quads and bigger polygons are drawn as a fan around
+    // their centre, as GLRenderer3D does, so the split along one diagonal does not bend their textures.
+    bool better_polygons() const { return better_polygons_; }
     uint32_t screen_w() const { return kWidth * scale_; }
     uint32_t screen_h() const { return kHeight * scale_; }
     static constexpr uint32_t kMaxScale = 4;
@@ -201,6 +204,7 @@ private:
     bool alloc_capture_logged_ = false;
 
     uint32_t scale_ = 1;  // see scale()
+    bool better_polygons_ = false;
     bool ready_ = false;
     uint64_t frame_ = 0;
     // Slice 1 instrumentation: average VBlank render+readback time, logged every 60 frames.
