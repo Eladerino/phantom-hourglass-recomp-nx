@@ -344,6 +344,8 @@ struct Settings {
                                // ROM file (a flight toggle, not a menu row: names the file behind an event burst).
     bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
                                // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
+    bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
+                               // (a flight toggle, not a menu row; arm7_hot_probe.hpp).
     bool gyro = true;          // aim the touch cursor with the controller gyro while it is on (a flight toggle,
                                // not a menu row: 0 forces stick-only; the sensor is read only while cursor_active).
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
@@ -400,6 +402,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "deko_diag") s.deko_diag = v == "1";
         else if (k == "trace_files") s.trace_files = v == "1";
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
+        else if (k == "arm7_hot") s.arm7_hot = v == "1";
         else if (k == "gyro") s.gyro = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
@@ -447,6 +450,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "gx_probe=" << (s.gx_probe ? 1 : 0) << "\n";
     f << "trace_files=" << (s.trace_files ? 1 : 0) << "\n";
     f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
+    f << "arm7_hot=" << (s.arm7_hot ? 1 : 0) << "\n";
     f << "gyro=" << (s.gyro ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
@@ -2126,6 +2130,9 @@ int main(int argc, char** argv) {
     // lines / 1024 B with no fault line. Make stderr unbuffered so every
     // print lands in the log the moment it is written.
     std::setvbuf(stderr, NULL, _IONBF, 0);
+#if defined(__SWITCH__) && defined(PH_BUILD_LABEL)
+    std::fprintf(stderr, "build: %s\n", PH_BUILD_LABEL);  // (which NRO wrote this log)
+#endif
     // ---- arguments ----
     fs::path rom_path, save_path, data_dir, script_path, module_path = ntr::default_module_path();
     uint64_t exit_after = 0;
@@ -2140,7 +2147,7 @@ int main(int argc, char** argv) {
     int migrate_arg = 0;
     Migration migration;
     bool perf_log_arg = false;
-    bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false, arm7_pc_arg = false;
+    bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false, arm7_pc_arg = false, arm7_hot_arg = false;
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2;
@@ -2181,6 +2188,7 @@ int main(int argc, char** argv) {
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--frame-time") frame_time_arg = true;
         else if (a == "--arm7-pc") arm7_pc_arg = true;
+        else if (a == "--arm7-hot") arm7_hot_arg = true;
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--pad-mode" && has) {
             const std::string m = argv[++i];
@@ -2501,6 +2509,7 @@ int main(int argc, char** argv) {
     args.options.gx_probe = gx_probe_arg || settings.gx_probe;  // (with interpolate: the gx-interp counts in stderr.log)
     args.options.trace_files = settings.trace_files;  // (cart file trace: settings.ini only)
     args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
+    args.options.arm7_hot = arm7_hot_arg || settings.arm7_hot;
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),
