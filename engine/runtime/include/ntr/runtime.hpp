@@ -139,6 +139,8 @@ struct RuntimeOptions {
     bool gx_probe = false;     // log how well each 3D scene's GX command stream matches the previous one
     bool arm7_pc = false;      // log where the ARM7 executes (per region) and ARM9 bypass stores into ARM7 code
                                // every 60 frames (arm7_pc_probe.hpp; interpreter builds only)
+    bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
+                               // (arm7_hot_probe.hpp)
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt
     bool frame_hash = false;   // Frame::state_hash (a few hundred microseconds a frame)

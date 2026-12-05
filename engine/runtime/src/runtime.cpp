@@ -160,6 +160,11 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (!cart) fatal("melonDS could not parse the ROM");
     nds->SetNDSCart(std::move(cart));
     nds->Reset();
+    if (options.arm7_hot) {
+        arm7hot_ = std::make_unique<Arm7HotProbe>(&ntr::log);
+        log("arm7-hot: probe on (settings arm7_hot=1 or --arm7-hot; summary every %llu frames)\n",
+            (unsigned long long)Arm7HotProbe::kFrames);
+    }
     if (options.arm7_pc) {
         // --arm7-pc: after Reset (which sets MainRAMMask), before SetupDirectBoot (whose JumpTo to the ARM7 entry
         // point opens the first run). write_pages_ does not exist yet: map_pages() applies the watch list below.
@@ -441,6 +446,9 @@ void RuntimeImpl::advance() {
                     ft_dma_calls_++;
                 }
             } else {
+                // --arm7-hot: the slice's entry state, for the sampler after Execute.
+                const bool hot_halted_in = arm7hot_ && n.ARM7.Halted;
+                const u64 hot_t0 = n.ARM7Timestamp;
 #ifdef JIT_ENABLED
                 // (ARM7 JIT spike: the JIT is usable only if its code memory mapped — checked once
                 // after NDS construction, in jit_ok_. A failed init falls back to the interpreter
@@ -453,6 +461,9 @@ void RuntimeImpl::advance() {
 #else
                 n.ARM7.Execute<CPUExecuteMode::Interpreter>();
 #endif
+                if (arm7hot_)
+                    arm7hot_->slice(hot_halted_in, n.ARM7Timestamp - hot_t0, n.ARM7.R[15], n.ARM7.CPSR,
+                                    n.ARM7.Halted != 0);
                 // --frame-time: one ARM7 step (the JIT candidate when enabled: this is the arm7 bucket).
                 if (options.frame_time) {
                     ft_tick(ft_arm7_t_);
@@ -508,6 +519,7 @@ void RuntimeImpl::end_frame() {
     frames_++;
     const auto emulated_until = std::chrono::steady_clock::now();
     if (arm7pc_) arm7pc_->frame = frames_;
+    if (arm7hot_) arm7hot_->end_frame(frames_);
 
     // --frame-time: the emulation interval ends here (the same interval --perf reports: the end of the last
     // end_frame to now). The SPU read and on_audio below are audio time, not emulation.
@@ -1209,8 +1221,12 @@ void RuntimeImpl::dump_state() {
 
 void RuntimeImpl::jump(u32 target, u32 from, u32 entry_lr) {
     if (options.trace_calls) log("jump %08x -> %08x\n", from, target);
-    if (lookup(target)) {
-        call(target);
+    // (one lookup: call() would repeat it — the interpreted-overlay scan, the hash lookup and the overlay residency
+    // probes — for every computed jump. call()'s token check and trace line are kept.)
+    if (const NtrFuncEntry* e = lookup(target)) {
+        if (is_token(target)) fatal("call to suspended-thread token %08x (lr %08x)", target, cpu.r[14]);
+        if (options.trace_calls) log("call %08x\n", target);
+        e->fn(&cpu);
         return;
     }
     if (!can_interpret(target)) {

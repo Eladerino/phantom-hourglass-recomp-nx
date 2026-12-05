@@ -11,6 +11,7 @@
 
 #include "NDS.h"
 #include "arm7_pc_probe.hpp"
+#include "arm7_hot_probe.hpp"
 #include "fiber.hpp"
 #include "ft_clock.hpp"
 #include "gl_between.hpp"
@@ -189,6 +190,7 @@ private:
 
     std::vector<uint8_t*> read_pages_, write_pages_;
     std::unique_ptr<Arm7PcProbe> arm7pc_;  // --arm7-pc (null when off)
+    std::unique_ptr<Arm7HotProbe> arm7hot_;  // --arm7-hot (null when off)
     std::unordered_map<u32, std::vector<const NtrFuncEntry*>> functions_;
     std::vector<const NtrOverlayInfo*> overlays_by_id_;
     std::vector<const NtrOverlayInfo*> interpreted_;
