@@ -403,6 +403,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "trace_files") s.trace_files = v == "1";
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
         else if (k == "arm7_hot") s.arm7_hot = v == "1";
+        else if (k == "frame_time") s.frame_time = v == "1";  // (was saved but never loaded)
         else if (k == "gyro") s.gyro = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
