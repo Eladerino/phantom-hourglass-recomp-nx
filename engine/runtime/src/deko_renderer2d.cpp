@@ -217,16 +217,19 @@ bool DekoRenderer2D::make_targets() {
     if (!make_image(device, 1024, 512, DkImageFormat_RGBA8_Uint, rt_flags, &sprite_tex_,
                     &sprite_tex_mem_))
         return false;
-    if (!make_image(device, kWidth, kHeight, DkImageFormat_RGBA8_Uint, rt_flags,
+    // (The OBJ layer and the output are at the internal resolution, like the GL's OBJLayerTex and
+    // OutputTex: sprites are drawn as quads, so they rasterise at the target's size.)
+    const uint32_t sw = parent_.screen_w(), sh = parent_.screen_h();
+    if (!make_image(device, sw, sh, DkImageFormat_RGBA8_Uint, rt_flags,
                     &obj_color_, &obj_color_mem_))
         return false;
-    if (!make_image(device, kWidth, kHeight, DkImageFormat_RGBA8_Uint, rt_flags,
+    if (!make_image(device, sw, sh, DkImageFormat_RGBA8_Uint, rt_flags,
                     &obj_flags_, &obj_flags_mem_))
         return false;
-    if (!make_image(device, kWidth, kHeight, DkImageFormat_ZF32,
+    if (!make_image(device, sw, sh, DkImageFormat_ZF32,
                     DkImageFlags_UsageRender, &obj_depth_, &obj_depth_mem_))
         return false;
-    if (!make_image(device, kWidth, kHeight, DkImageFormat_RGBA8_Uint, rt_flags, &output_,
+    if (!make_image(device, sw, sh, DkImageFormat_RGBA8_Uint, rt_flags, &output_,
                     &output_mem_))
         return false;
     if (!make_image(device, kWidth, kHeight, DkImageFormat_RGBA8_Uint, 0, &black3d_,
@@ -520,16 +523,18 @@ void DekoRenderer2D::bind_color_write(uint32_t mask0, uint32_t mask1) {
 }
 
 void DekoRenderer2D::bind_fullscreen() {
+    // (The screen-sized targets: the OBJ layer and the output, at the internal resolution.)
     DkCmdBuf cmd = parent_.cmd();
-    const DkViewport vp{0, 0, (float)kWidth, (float)kHeight, 0, 1};
+    const DkViewport vp{0, 0, (float)parent_.screen_w(), (float)parent_.screen_h(), 0, 1};
     dkCmdBufSetViewports(cmd, 0, &vp, 1);
-    const DkScissor sc{0, 0, kWidth, kHeight};
+    const DkScissor sc{0, 0, parent_.screen_w(), parent_.screen_h()};
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
 }
 
 void DekoRenderer2D::bind_span_scissor(int ystart, int yend) {
     // Top-left origin (OriginUpperLeft): line ystart is ystart rows down.
-    const DkScissor sc{0, (uint32_t)ystart, kWidth, (uint32_t)(yend - ystart)};
+    const uint32_t k = parent_.scale();
+    const DkScissor sc{0, (uint32_t)ystart * k, parent_.screen_w(), (uint32_t)(yend - ystart) * k};
     dkCmdBufSetScissors(parent_.cmd(), 0, &sc, 1);
 }
 
@@ -1712,6 +1717,7 @@ void DekoRenderer2D::update_compositor_config() {
     compositor_config_.uBlendCoef[0] = eva_;
     compositor_config_.uBlendCoef[1] = evb_;
     compositor_config_.uBlendCoef[2] = evy_;
+    compositor_config_.uScaleFactor = parent_.scale();
 
     DkGpuAddr gpu = bump_alloc_ubo((uint32_t)sizeof(DekoCompositorConfig));
     if (gpu) {
@@ -1924,7 +1930,7 @@ void DekoRenderer2D::do_render_sprites(int line) {
     dkImageViewDefaults(&depth_view, &obj_depth_);
     const DkImageView* targets[2] = {&color_view, &flags_view};
     dkCmdBufBindRenderTargets(cmd, targets, 2, &depth_view);
-    const DkViewport vp{0, 0, (float)kWidth, (float)kHeight, 0, 1};
+    const DkViewport vp{0, 0, (float)parent_.screen_w(), (float)parent_.screen_h(), 0, 1};
     dkCmdBufSetViewports(cmd, 0, &vp, 1);
     bind_span_scissor(ystart, yend);
 

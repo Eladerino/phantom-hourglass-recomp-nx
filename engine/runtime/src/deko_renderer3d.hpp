@@ -72,7 +72,7 @@ private:
         float edge[8][4];
         float fog_density[34][4];  // .x
         uint32_t misc[4];          // DISP3DCNT, fog offset, fog shift, alpha ref
-        uint32_t clear[4];         // clear bitmap x offset, y offset, clear polygon ID, 0
+        uint32_t clear[4];         // clear bitmap x offset, y offset, clear polygon ID, scale
     };
     static_assert(sizeof(Config) == (32 + 8 + 34 + 2) * 16);
 

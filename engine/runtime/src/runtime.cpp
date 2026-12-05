@@ -546,6 +546,8 @@ void RuntimeImpl::end_frame() {
     if (n.GPU.GetFramebuffers(&top, &bottom)) {
         frame.top = static_cast<const uint32_t*>(top);
         frame.bottom = static_cast<const uint32_t*>(bottom);
+        // (deko3d hands its pixels over like the software renderer, at its internal resolution)
+        frame.scale = video_.renderer == Renderer::Deko ? video_.scale : 1;
     }
 #ifndef __SWITCH__  // (the GL renderers are not built on Switch: the software renderer's GetFramebuffers
                      // always returns the two framebuffers, so this branch — the GL array texture and its
@@ -1469,7 +1471,14 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 #endif
     melonDS::FfccWideFollowScene = s.wide_follow_scene;
     // (A new width needs the renderer's textures made again: a new renderer does that.)
-    if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra) {
+#ifdef __SWITCH__
+    // (deko3d: its targets are made at one scale, so a new scale is a new renderer, as a new width is.)
+    if (s.renderer == Renderer::Deko) s.scale = std::clamp(s.scale, 1, int(DekoRenderer::kMaxScale));
+    const bool deko_rescale = s.renderer == Renderer::Deko && video_applied_ && s.scale != video_.scale;
+#else
+    const bool deko_rescale = false;
+#endif
+    if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra || deko_rescale) {
         if (s.renderer == Renderer::Software)
             n.SetRenderer(std::make_unique<melonDS::SoftRenderer>(n));
 #ifdef __SWITCH__
@@ -1477,7 +1486,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
         // `#ifdef PH_SWITCH` is a CMake cache variable, never a C++ define in this fork — __SWITCH__
         // is the compiler-defined Switch guard (the spike's own note).)
         else if (s.renderer == Renderer::Deko)
-            n.SetRenderer(std::make_unique<DekoRenderer>(n));
+            n.SetRenderer(std::make_unique<DekoRenderer>(n, s.scale));
 #endif
 #ifndef __SWITCH__
         else
@@ -1501,7 +1510,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     n.GetRenderer().SetRenderSettings(rs);
     int current = 0, count = 0;
     while (n.GetRenderer().NeedsShaderCompile()) n.GetRenderer().ShaderCompileStep(current, count);
-    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.scale = 1;  // (Deko is 1x in Phase 1: no upscale until Phase 2)
+    if (s.renderer == Renderer::Software) s.scale = 1;  // (deko3d keeps its scale: its frames are that size)
     s.display_rate = s.display_rate && s.interpolate && s.renderer != Renderer::Software;
     if (s.interpolate && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
     if (gx_) {
