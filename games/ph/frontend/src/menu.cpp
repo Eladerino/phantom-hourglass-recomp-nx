@@ -96,18 +96,19 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kCategory] = {"", {kCategoryNames, kCategoryNames + kCategories}, category, std::vector<bool>(kCategories, true), {}, {}};
     r[kScreen] = {"Screen", {"Touch", "Top", "Both"}, int(s.layout), {true, true, true}, {}, {}};
 #ifdef __SWITCH__
-    // (Switch: the software renderer only. The GPU renderers are not built, so the row offers
-    // nothing else. The chips used to stay visible but greyed out via gpu_failed, which reads as
-    // a failure; there is no GPU renderer here by design, so there is nothing to fail.)
-    r[kRenderer] = {"Renderer", {"Software"}, 0, {true}, {}, {}};
+    // (Switch: Software or GPU, and GPU is the deko3d renderer (video_for maps gpu && !compute to
+    // Renderer::Deko). Compute is not offered: it has no Switch backend. A deko3d renderer that could
+    // not start greys GPU out, as on PC.)
+    const bool deko = s.gpu && !s.compute;
+    r[kRenderer] = {"Renderer", {"Software", "GPU"}, deko ? 1 : 0, {true, !s.gpu_failed}, {}, {}};
 #else
     r[kRenderer] = {"Renderer", {"Software", "GPU", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
                     {true, !s.gpu_failed, !s.gpu_failed}, {}, {}};
 #endif
 #ifdef __SWITCH__
-    // (Switch: the software renderer runs at 1x only. apply_video forces scale to 1, so no
-    // higher resolution is offered.)
-    r[kResolution] = {"Resolution", {"1x"}, 0, {true}, {}, {}};
+    // (Switch: deko3d upscales 1x-4x, the scale itself (settings.ini deko_scale); software is 1x.)
+    r[kResolution] = {"Resolution", {"1x", "2x", "3x", "4x"}, deko ? std::clamp(s.scale, 1, 4) - 1 : 0,
+                      {true, deko, deko, deko}, {}, {}};
 #else
     {
         int chosen = 0;
@@ -117,8 +118,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     }
 #endif
 #ifdef __SWITCH__
-    // (Switch: no OpenGL renderer, so FfccSmoothTex is always 0 and texture filtering never applies.)
-    r[kTextures] = {"3D textures", {"Pixels"}, 0, {true}, {}, {}};
+    // (Switch: deko3d's port of the OpenGL renderer's texture smoothing.)
+    r[kTextures] = {"3D textures (GPU)", {"Pixels", "Smooth", "Sharp", "xBR"}, deko ? s.textures : 0,
+                    {true, deko, deko, deko}, {}, {}};
 #else
     const bool gl = s.gpu && !s.compute;  // texture filtering is only implemented by the classic OpenGL renderer
     r[kTextures] = {"3D textures (GPU)", {"Pixels", "Smooth", "Sharp", "xBR"}, gl ? s.textures : 0, {true, gl, gl, gl}, {}, {}};
@@ -279,7 +281,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kScreen: s.layout = ntr::Layout(choice); break;
         case kRenderer:
 #ifdef __SWITCH__
-            if (choice != 0) return MenuResult::None;  // (software only: GPU/Compute are not offered)
+            if (choice >= 2) return MenuResult::None;  // (Software or GPU (deko3d): Compute is not offered)
 #endif
             if (choice >= 1 && s.gpu_failed) return MenuResult::None;
             s.gpu = choice >= 1;
@@ -287,15 +289,16 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             break;
         case kResolution:
 #ifdef __SWITCH__
-            if (choice != 0) return MenuResult::None;  // (1x only: the software renderer)
-#endif
+            // (deko3d: the chip is the scale, 1x included; the software renderer is 1x only)
+            if (!s.gpu || s.compute) return MenuResult::None;
+            s.scale = choice + 1;
+            break;
+#else
             if (!s.gpu || choice == 0) return MenuResult::None;  // (1x is the software renderer's)
             s.scale = kScales[choice - 1];
             break;
-        case kTextures:
-#ifdef __SWITCH__
-            if (choice != 0) return MenuResult::None;  // (Pixels only: no texture filtering without a GPU renderer)
 #endif
+        case kTextures:
             if (choice != 0 && (!s.gpu || s.compute)) return MenuResult::None;
             s.textures = choice;
             break;
@@ -741,15 +744,18 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
     if (capture >= 0)
         waiting = std::string("Press the new button or key for ") + ntr::kDsButtonNames[capture] + " (Esc: cancel)";
 #ifdef __SWITCH__
-    // (Switch: the GL renderers are not built, so "could not start" would read as a failure. The overlay-menu
-    // work replaces the last line once the deko3d renderer row lands.)
+    // (Switch: the PC's hints, with the pad's menu keys (main.cpp maps the DS's buttons onto the menu).)
     const char* hint = capture >= 0 ? waiting.c_str()
+                     : s.unpaced ? "Unpaced (testing only): no frame limit, no sound; gameplay bugs may happen."
                      : category == kDevCategory && s.dev ? "Testing only. F10 pause / run, F7 one frame while paused."
                      : category == kDevCategory ? "Developer options are for testing only: gameplay bugs may happen."
                      : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own button controls."
                      : category == kButtonsCategory && s.pad_play ? "A act, B sword, Y+B spin, A+way roll, Select+D-pad menus."
                      : category == kButtonsCategory ? "A button already in use swaps places."
-                     : "Software renderer only (Switch).";
+                     : s.gpu_failed ? "The GPU renderer could not start: software only."
+                     : category == 1 && s.gpu && s.scale > 1 ? "Higher resolution: sharper, more GPU work. 1x is the DS's."
+                     : category == 1 && s.interp ? "3D at 60 fps (test): blends the 3D, 1 frame more lag, more work."
+                                    : "B: close. D-pad: choose. L/R: category. Select: page.";
 #else
     if (category == 2 && g.help_y > 0)
         for (size_t l = 0; l < std::size(kPadHelp); l++)

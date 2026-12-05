@@ -12,6 +12,10 @@
 using melonDS::Polygon;
 using melonDS::Vertex;
 
+namespace melonDS {
+extern int FfccSmoothTex;  // ffcc patch (third_party/CMakeLists.txt, GPU3D.cpp): 0 off, 1 smooth, 2 sharp, 3 xBR
+}
+
 namespace {
 
 void log3d(const char* fmt, ...) {
@@ -798,6 +802,7 @@ void DekoRenderer3D::RenderFrame() {
     cfg.clear[1] = (GPU3D.RenderClearAttr2 >> 24) & 0xFF;
     cfg.clear[2] = (GPU3D.RenderClearAttr1 >> 24) & 0x3F;
     cfg.clear[3] = parent_.scale();  // (the edge and fog passes read the targets at this scale)
+    cfg.tex[0] = (uint32_t)std::clamp(melonDS::FfccSmoothTex, 0, 3);  // (apply_video sets it, as for the GL renderer)
     std::memcpy(cpu, &cfg, sizeof(cfg));
 
     if (GPU3D.RenderDispCnt & (1 << 14)) update_clear_bitmap();

@@ -309,7 +309,13 @@ struct Settings {
     bool fps = false;
     bool gpu = true;      // the GPU renderer
     bool compute = true;  // with gpu: melonDS's compute-shader renderer (OpenGL 4.3 / GLES 3.1+)
+#ifdef __SWITCH__
+    // (Switch: deko3d's internal resolution, 1-4, saved as deko_scale: a settings.ini written before deko3d
+    // could upscale holds the PC's scale=4, which must not turn into 4x on the console.)
+    int scale = 1;
+#else
     int scale = 4;        // its internal resolution
+#endif
     int slot = 1;         // the save state slot chosen (1-12)
     int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
     bool stretch = false; // the picture stretched over the whole window (else the DS's shape, with bars)
@@ -360,7 +366,11 @@ Settings load_settings(const fs::path& p) {
         else if (k == "smooth") s.smooth = v == "1";
         else if (k == "fps") s.fps = v == "1";
         else if (k == "renderer") s.gpu = v == "gpu" || v == "compute", s.compute = v == "compute";
+#ifdef __SWITCH__
+        else if (k == "deko_scale") s.scale = std::atoi(v.c_str());
+#else
         else if (k == "scale") s.scale = std::atoi(v.c_str());
+#endif
         else if (k == "slot") s.slot = std::clamp(std::atoi(v.c_str()), 1, kSlots);
         else if (k == "fps_corner") s.fps_corner = std::clamp(std::atoi(v.c_str()), 0, 3);
         else if (k == "stretch") s.stretch = v == "1";
@@ -388,7 +398,11 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
     }
+#ifdef __SWITCH__
+    if (s.scale < 1 || s.scale > 4) s.scale = 1;
+#else
     if (std::find(std::begin(kScales), std::end(kScales), s.scale) == std::end(kScales)) s.scale = 4;
+#endif
     return s;
 }
 
@@ -402,7 +416,11 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "smooth=" << (s.smooth ? 1 : 0) << "\n";
     f << "fps=" << (s.fps ? 1 : 0) << "\n";
     f << "renderer=" << (s.gpu ? (s.compute ? "compute" : "gpu") : "software") << "\n";
+#ifdef __SWITCH__
+    f << "deko_scale=" << s.scale << "\n";
+#else
     f << "scale=" << s.scale << "\n";
+#endif
     f << "slot=" << s.slot << "\n";
     f << "fps_corner=" << s.fps_corner << "\n";
     f << "stretch=" << (s.stretch ? 1 : 0) << "\n";
