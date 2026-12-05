@@ -721,6 +721,8 @@ void DekoRenderer::VBlank() {
     // pass lose the picture.
     const bool dump_frame = (f == 600 || f == 1800);
     if (dump_frame && rend2d_a_ && rend2d_b_) {
+        rend2d_a_->dump_record();
+        rend2d_b_->dump_record();
         if (!dump_mem_) dump_mem_ = make_memblock(2 * kFrameBytes,
                                                   DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
         if (dump_mem_) {
@@ -810,6 +812,8 @@ void DekoRenderer::VBlank() {
                 std::fclose(fp);
             }
         }
+        if (rend2d_a_) rend2d_a_->dump_write((unsigned long long)f);
+        if (rend2d_b_) rend2d_b_->dump_write((unsigned long long)f);
         std::fprintf(stderr, "[diag] VBlank frame %llu dumped top/bottom/outA/outB (256x192 RGBA, %u B each) to sdmc:/switch/ph-recomp/diag\n",
                      (unsigned long long)f, kFrameBytes);
         std::fflush(stderr);
