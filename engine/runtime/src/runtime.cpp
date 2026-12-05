@@ -44,6 +44,32 @@ extern u64 FfccEventFuncCalls[][MaxEventFunctions];  // (event split: firings pe
 // target, bit 0 = Thumb. Null = off: one load and compare per ARM7 jump.)
 extern void (*FfccArm7JumpHook)(void* context, u32 r15, u32 to);
 extern void* FfccArm7JumpHookContext;
+
+// ARM7 idle-loop skip (arm7_idle.hpp): called by the patched ARMv4::Execute at every instruction boundary while
+// FfccArm7IdleN > 0. True = the ARM7 sits in a proven fixed point: jump to the slice target.
+bool FfccArm7IdleCheck(ARMv4* a) {
+    auto& st = ntr::arm7idle::state;
+    const u32 pc = a->R[15];
+    for (int i = 0; i < FfccArm7IdleN; i++) {
+        ntr::arm7idle::Cand& c = st.cands[i];
+        if (c.r15 != pc) continue;
+        if (c.armed && c.slice == st.slice && c.touch == FfccArm7Touch && c.cpsr == a->CPSR &&
+            std::memcmp(c.regs, a->R, sizeof c.regs) == 0) {
+            c.skips++;
+            st.skips++;
+            if (a->NDS.ARM7Target > a->NDS.ARM7Timestamp) st.skipped_cycles += a->NDS.ARM7Target - a->NDS.ARM7Timestamp;
+            c.armed = false;
+            return true;
+        }
+        c.armed = true;
+        c.slice = st.slice;
+        c.touch = FfccArm7Touch;
+        c.cpsr = a->CPSR;
+        std::memcpy(c.regs, a->R, sizeof c.regs);
+        return false;
+    }
+    return false;
+}
 extern int FfccDrawnScreenSwap;
 }
 
@@ -449,6 +475,8 @@ void RuntimeImpl::advance() {
                 // --arm7-hot: the slice's entry state, for the sampler after Execute.
                 const bool hot_halted_in = arm7hot_ && n.ARM7.Halted;
                 const u64 hot_t0 = n.ARM7Timestamp;
+                const bool idle_running_in = options.arm7_idle && !n.ARM7.Halted;
+                if (options.arm7_idle) arm7idle::state.slice++;  // (a new slice: every idle proof starts over)
 #ifdef JIT_ENABLED
                 // (ARM7 JIT spike: the JIT is usable only if its code memory mapped — checked once
                 // after NDS construction, in jit_ok_. A failed init falls back to the interpreter
@@ -461,6 +489,10 @@ void RuntimeImpl::advance() {
 #else
                 n.ARM7.Execute<CPUExecuteMode::Interpreter>();
 #endif
+                if (options.arm7_idle) {
+                    if (idle_running_in) arm7idle::state.run_cycles += n.ARM7Timestamp - hot_t0;
+                    if (!n.ARM7.Halted) arm7idle::state.sample(n.ARM7.R[15]);
+                }
                 if (arm7hot_)
                     arm7hot_->slice(hot_halted_in, n.ARM7Timestamp - hot_t0, n.ARM7.R[15], n.ARM7.CPSR,
                                     n.ARM7.Halted != 0);
@@ -514,12 +546,33 @@ void RuntimeImpl::advance() {
     cpu.next_event = int64_t(n.ARM9Target);
 }
 
+// --arm7-idle: re-pick the candidates every 60 frames, log every 600 (arm7_idle.hpp).
+void RuntimeImpl::report_arm7_idle() {
+    auto& st = arm7idle::state;
+    if (frames_ % arm7idle::kLogFrames == 0) {
+        const double k = 1.0 / double(arm7idle::kLogFrames);
+        char buf[256];
+        int len = 0;
+        for (int i = 0; i < melonDS::FfccArm7IdleN && len < int(sizeof buf) - 32; i++)
+            len += std::snprintf(buf + len, sizeof buf - len, " %08x:%.1f", st.cands[i].r15, double(st.cands[i].skips) * k);
+        log("arm7-idle: frames %llu-%llu: skips %.1f/f, skipped %.0f cycles/f (%.1f%% of the ARM7's running time) | "
+            "candidates (R[15]:skips/f):%s\n",
+            (unsigned long long)(frames_ - arm7idle::kLogFrames + 1), (unsigned long long)frames_, double(st.skips) * k,
+            double(st.skipped_cycles) * k,
+            st.run_cycles ? 100.0 * double(st.skipped_cycles) / double(st.run_cycles) : 0.0, len ? buf : " none");
+        st.skips = st.skipped_cycles = st.run_cycles = 0;
+        for (auto& c : st.cands) c.skips = 0;
+    }
+    if (frames_ % arm7idle::kPickFrames == 0) st.pick();
+}
+
 void RuntimeImpl::end_frame() {
     melonDS::NDS& n = *nds;
     frames_++;
     const auto emulated_until = std::chrono::steady_clock::now();
     if (arm7pc_) arm7pc_->frame = frames_;
     if (arm7hot_) arm7hot_->end_frame(frames_);
+    if (options.arm7_idle) report_arm7_idle();
 
     // --frame-time: the emulation interval ends here (the same interval --perf reports: the end of the last
     // end_frame to now). The SPU read and on_audio below are audio time, not emulation.
