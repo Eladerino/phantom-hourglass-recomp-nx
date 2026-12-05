@@ -76,6 +76,7 @@ struct VideoSettings {
     HudProfile hud_profile;          // with hud_sides: where the game has its HUD (the game sets it)
     bool wide_follow_scene = false;  // widescreen: a full-screen viewport is set again each frame from the scene's
                                      // wide state (a game that sets its viewport once per scene: Spirit Tracks)
+    bool deko_diag = false;          // deko3d (Switch): the bring-up [diag] log lines and frame dumps (testing only)
 };
 
 // One finished frame of both screens.
