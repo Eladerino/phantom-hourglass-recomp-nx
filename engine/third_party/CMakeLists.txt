@@ -306,6 +306,15 @@ endwhile()
 if(NOT _ft_n EQUAL 2)
   message(FATAL_ERROR "NDS.cpp frame-time patch applied ${_ft_n} times, want 2 (RunSystem + RunSystemSleep)")
 endif()
+# NDS.cpp: the CPU sync interval. NextTarget caps every scheduler iteration at kMaxIterationCycles (64 system cycles,
+# ~1.9 us), so with nothing else pending the two CPUs hand over every 64 cycles: ~9,700 ARM7 slices a frame on Switch,
+# each paying the Execute entry, two RunTimers, a GPU3D step and a RunSystem. FfccMaxIterationCycles makes the cap a
+# setting (settings.ini sync_cycles, default 64 = melonDS's value). Larger values trade CPU-to-CPU latency (IPC
+# handshakes, polling) for far fewer slices; events still fire exactly on time, since NextTarget takes the earlier.
+ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
+  "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
+ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
+  "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
 ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
 
 # ARM.cpp: the --arm7-pc probe (runtime/src/arm7_pc_probe.hpp). ARMv4::JumpTo (the ARM7's; ARMv5::JumpTo is the
@@ -332,9 +341,9 @@ endif()
 # would reach (nothing else runs inside an ARM7 slice). FfccArm7Touch counts every ARM7 store plus reads of the
 # timer counters (04000100-0400010F) and the Wi-Fi block (048xxxxx), whose values move with the timestamp itself.
 ffcc_patch(arm_src ARM.cpp "namespace melonDS\n{\n"
-  "namespace melonDS\n{\n\n// ffcc patch (arm7 idle skip): candidates and the check live in the runtime (arm7_idle.hpp).\nint FfccArm7IdleN = 0;\nu64 FfccArm7Touch = 0;\nbool FfccArm7IdleCheck(ARMv4* cpu);\n")
+  "namespace melonDS\n{\n\n// ffcc patch (arm7 idle skip): candidates and the check live in the runtime (arm7_idle.hpp).\nint FfccArm7IdleN = 0;\nu32 FfccArm7IdlePcs[4] = {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};\nu64 FfccArm7Touch = 0;\nbool FfccArm7IdleCheck(ARMv4* cpu);\n")
 ffcc_patch(arm_src ARM.cpp "        NDS.ARM7Timestamp += Cycles;\n        Cycles = 0;\n    }\n"
-  "        NDS.ARM7Timestamp += Cycles;\n        Cycles = 0;\n        if (FfccArm7IdleN && FfccArm7IdleCheck(this)) NDS.ARM7Timestamp = NDS.ARM7Target; // ffcc patch (arm7 idle skip)\n    }\n")
+  "        NDS.ARM7Timestamp += Cycles;\n        Cycles = 0;\n        if (FfccArm7IdleN && (R[15] == FfccArm7IdlePcs[0] || R[15] == FfccArm7IdlePcs[1] || R[15] == FfccArm7IdlePcs[2] || R[15] == FfccArm7IdlePcs[3]) && FfccArm7IdleCheck(this)) NDS.ARM7Timestamp = NDS.ARM7Target; // ffcc patch (arm7 idle skip)\n    }\n")
 foreach(_w 8 16 32 32S)
   if(_w STREQUAL "8")
     set(_wt "u8")
