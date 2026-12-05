@@ -194,9 +194,33 @@ std::string resume_time(const fs::path& dir) {
 }
 
 std::vector<uint8_t> read_file(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
+    // One sized read in large chunks. (The old istreambuf_iterator copy went byte by byte through the
+    // stream's small buffer and grew the vector as it went: on Switch that made the ~64 MB ROM read
+    // from SD take ~11 s at boot.)
+#ifdef _WIN32
+    std::FILE* f = _wfopen(p.c_str(), L"rb");  // (wide path: non-ASCII folders on Windows)
+#else
+    std::FILE* f = std::fopen(p.c_str(), "rb");
+#endif
     if (!f) return {};
-    return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
+    std::vector<uint8_t> out;
+    if (std::fseek(f, 0, SEEK_END) == 0) {
+        const long size = std::ftell(f);
+        if (size > 0 && std::fseek(f, 0, SEEK_SET) == 0) {
+            out.resize(size_t(size));
+            constexpr size_t kChunk = size_t(4) << 20;
+            size_t done = 0;
+            while (done < out.size()) {
+                const size_t want = std::min(kChunk, out.size() - done);
+                const size_t got = std::fread(out.data() + done, 1, want, f);
+                if (got == 0) break;
+                done += got;
+            }
+            out.resize(done);
+        }
+    }
+    std::fclose(f);
+    return out;
 }
 
 // Writes through a temporary file, so a crash mid-write never leaves a half-written save.
