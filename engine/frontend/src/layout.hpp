@@ -93,6 +93,16 @@ struct HudMove {
     int x0, y0, x1, y1, dx;
 };
 
+// Maps a widescreen DS X coordinate (`wx`, in `[-extra, 255 + extra]`) back to the underlying DS pixel if it landed
+// on a HUD cluster that was moved out by `dx`.
+inline int unmove_hud_x(int wx, int y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        const HudMove& m = moves[i];
+        if (y >= m.y0 && y < m.y1 && wx - m.dx >= m.x0 && wx - m.dx < m.x1) return wx - m.dx;
+    }
+    return wx;
+}
+
 // A point in a shown screen `r` to the DS's pixel: with `extra` wide pixels on each side, the DS's 256 are the
 // middle ones (a point beside them goes to the nearest edge). A point on a moved HUD cluster goes to the pixel the
 // cluster covers on the DS, where the game looks for the touch.
@@ -101,14 +111,7 @@ inline void to_ds(const Rect& r, int extra, float px, float py, int& x, int& y, 
     const float total = 256.0f + 2.0f * float(extra);
     int wx = int((px - r.x) / r.w * total) - extra;
     y = std::clamp(int((py - r.y) / r.h * 192.0f), 0, 191);
-    for (int i = 0; i < count; i++) {
-        const HudMove& m = moves[i];
-        if (y >= m.y0 && y < m.y1 && wx - m.dx >= m.x0 && wx - m.dx < m.x1) {
-            wx -= m.dx;
-            break;
-        }
-    }
-    x = std::clamp(wx, 0, 255);
+    x = std::clamp(unmove_hud_x(wx, y, moves, count), 0, 255);
 }
 
 // Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen
@@ -149,14 +152,7 @@ inline void to_ds_crop(const Rect& r, int extra, float px, float py, int y_min, 
     int wx = int((px - r.x) / r.w * total) - extra;
     const float span = float(y_max - y_min + 1);
     y = std::clamp(y_min + int((py - r.y) / r.h * span), y_min, y_max);
-    for (int i = 0; i < count; i++) {
-        const HudMove& m = moves[i];
-        if (y >= m.y0 && y < m.y1 && wx - m.dx >= m.x0 && wx - m.dx < m.x1) {
-            wx -= m.dx;
-            break;
-        }
-    }
-    x = std::clamp(wx, 0, 255);
+    x = std::clamp(unmove_hud_x(wx, y, moves, count), 0, 255);
 }
 
 }  // namespace ntr

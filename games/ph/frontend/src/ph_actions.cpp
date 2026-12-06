@@ -41,7 +41,8 @@ void Layout::step(uint32_t& held, uint32_t& pressed) {
 
 void Layout::reset() { select_down_ = false, select_used_ = false, select_tap_ = 0; }
 
-Pointer::Touch Pointer::step(bool active, uint32_t held, uint32_t pressed, float stick_x, float stick_y, bool item) {
+Pointer::Touch Pointer::step(bool active, uint32_t held, uint32_t pressed, float stick_x, float stick_y, bool item,
+                             int wide_extra) {
     Touch t;
     if (!active) {
         shown_ = false, used_ = false, dpad_frames_ = 0, back_frames_ = 0;
@@ -66,13 +67,14 @@ Pointer::Touch Pointer::step(bool active, uint32_t held, uint32_t pressed, float
         const float speed = 5.0f * (m - 0.2f) / 0.8f;
         dx += stick_x / m * speed, dy += stick_y / m * speed;
     }
-    x_ = std::clamp(x_ + dx, 0.0f, 255.0f), y_ = std::clamp(y_ + dy, 0.0f, 191.0f);
+    const float margin = float(std::max(0, wide_extra));
+    x_ = std::clamp(x_ + dx, -margin, 255.0f + margin), y_ = std::clamp(y_ + dy, 0.0f, 191.0f);
     if ((pressed & ntr::KeyB) && !item) back_frames_ = 4;
     if (held & ntr::KeyA) {
-        t.on = true, t.x = int(std::lround(x_)), t.y = int(std::lround(y_));
+        t.on = true, t.is_ds = false, t.x = int(std::lround(x_)), t.y = int(std::lround(y_));
     } else if (back_frames_ > 0) {
         back_frames_--;
-        t.on = true, t.x = kBackX, t.y = kBackY;
+        t.on = true, t.is_ds = true, t.x = kBackX, t.y = kBackY;
     }
     return t;
 }

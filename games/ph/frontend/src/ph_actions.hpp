@@ -43,13 +43,15 @@ private:
 class Pointer {
 public:
     struct Touch {
-        bool on = false;  // the touch screen is touched this frame
-        int x = 0, y = 0;  // where (DS pixels)
+        bool on = false;    // the touch screen is touched this frame
+        bool is_ds = false; // coordinates are already unshifted DS coordinates (not wide-view)
+        int x = 0, y = 0;   // where (DS pixels, or wide-view pixels when !is_ds)
     };
     // One frame. `active`: Link cannot move now (else the pointer is hidden and touches nothing). `held`, `pressed`:
     // the player's DS buttons; `stick_x`, `stick_y`: the analog stick, -1..1 (y down; 0 if none). `item`: an item is
-    // held (B is the item's then, not the back arrow).
-    Touch step(bool active, uint32_t held, uint32_t pressed, float stick_x, float stick_y, bool item = false);
+    // held (B is the item's then, not the back arrow). `wide_extra`: widescreen margin each side of the bottom screen.
+    Touch step(bool active, uint32_t held, uint32_t pressed, float stick_x, float stick_y, bool item = false,
+               int wide_extra = 0);
     void place(float x, float y) { x_ = std::clamp(x, 0.0f, 255.0f), y_ = std::clamp(y, 0.0f, 191.0f); }
     bool shown() const { return shown_; }
     // Drawn (and the touch screen brought up for it): a controller is connected, or the pointer's keys were used since
