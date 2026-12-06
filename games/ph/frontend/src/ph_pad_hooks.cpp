@@ -123,14 +123,15 @@ uint32_t aim_actor(NtrCpu* c, int facing) {
         const double d = std::hypot(dx, dz);
         const double size = double(int32_t(ntr_rd32(c, a + kActorHitboxSize)));
         if (d < 1.0 || d > 7.0 * 4096) continue;
-        // Something Link holds up (a barrel, a pot): over his own footprint and above his head. Never A's target -
-        // A then taps in front of him, the way he faces, and he throws it that way.
+        // Something Link holds up (a barrel, a pot): over his own footprint and above his head. Then A aims at nothing
+        // at all, not even someone else in reach: it taps directly in front of him, and he throws it straight ahead.
         const double above = double(int32_t(ntr_rd32(c, a + kActorPos + 4))) - ly;
         if (d < kHeldNear && above > kHeldAbove) {
             if (g_debug)
-                std::fprintf(stderr, "pad: A skips %c%c%c%c, held (%.2f units off, %.2f up)\n", char(type >> 24),
-                             char(type >> 16), char(type >> 8), char(type), d / 4096.0, above / 4096.0);
-            continue;
+                std::fprintf(stderr, "pad: A skips %c%c%c%c, held (%.2f units off, %.2f up): straight ahead\n",
+                             char(type >> 24), char(type >> 16), char(type >> 8), char(type), d / 4096.0,
+                             above / 4096.0);
+            return 0;
         }
         const double cosine = (dx * fx + dz * fz) / d, edge = d - std::max(0.0, size);
         if (g_debug)
