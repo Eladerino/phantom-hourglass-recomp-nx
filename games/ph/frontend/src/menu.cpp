@@ -62,7 +62,7 @@ bool row_shown(int row, int category, bool dev) {
 const char* const kPadHelp[] = {
     "Gamepad: Start = the game's Menu button",
     "Select + Start = this menu",
-    "L3 = swap screens, R3 = blow (mic)",
+    "L3 = swap screens, R3 / M / N = blow",
     "In this menu: D-pad, A choose, B close,",
     "L / R category, Select = next page",
 };

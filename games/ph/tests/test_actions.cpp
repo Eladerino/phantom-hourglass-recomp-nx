@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "layout.hpp"
 #include "ntr/runtime.hpp"
 #include "ph_actions.hpp"
 
@@ -153,12 +154,55 @@ static void test_pointer_visible() {
     CHECK(p.visible(false));
 }
 
+// In widescreen, the pointer reaches into both margins [-wide_extra, 255 + wide_extra], marks A taps as wide-view
+// (`!is_ds`) so moved HUD icons unmap back to DS pixels, marks B back-arrow taps `is_ds`, and clamps back to 4:3.
+static void test_pointer_widescreen() {
+    Pointer p;
+    for (int i = 0; i < 80; i++) p.step(true, 0, 0, -1.0f, 0.0f, false, 96);
+    CHECK(p.x() == -96.0f);
+    Pointer::Touch t = p.step(true, ntr::KeyA, ntr::KeyA, 0.0f, 0.0f, false, 96);
+    CHECK(t.on && !t.is_ds && t.x == -96);
+
+    for (int i = 0; i < 120; i++) p.step(true, 0, 0, 1.0f, 0.0f, false, 96);
+    CHECK(p.x() == 351.0f);
+    t = p.step(true, ntr::KeyA, ntr::KeyA, 0.0f, 0.0f, false, 96);
+    CHECK(t.on && !t.is_ds && t.x == 351);
+
+    t = p.step(true, 0, ntr::KeyB, 0.0f, 0.0f, false, 96);
+    CHECK(t.on && t.is_ds && t.x == Pointer::kBackX && t.y == Pointer::kBackY);
+
+    // Returning to a 4:3 screen (e.g., Shop bottom screen) clamps back to [0, 255].
+    p.step(true, 0, 0, 0.0f, 0.0f, false, 0);
+    CHECK(p.x() == 255.0f);
+}
+
+static void test_unmove_hud_and_touch() {
+    const ntr::HudMove moves[2] = {
+        {0, 160, 48, 192, -96},
+        {208, 156, 256, 192, 96},
+    };
+    CHECK(ntr::unmove_hud_x(-80, 176, moves, 2) == 16);
+    CHECK(ntr::unmove_hud_x(320, 176, moves, 2) == 224);
+    CHECK(ntr::unmove_hud_x(50, 180, moves, 2) == 50);
+
+    const ntr::Rect r{0.0f, 0.0f, 448.0f, 192.0f};
+    int tx = 0, ty = 0;
+    ntr::to_ds(r, 96, 16.0f, 176.0f, tx, ty, moves, 2);
+    CHECK(tx == 16 && ty == 176);
+    ntr::to_ds(r, 96, 416.0f, 176.0f, tx, ty, moves, 2);
+    CHECK(tx == 224 && ty == 176);
+    ntr::to_ds(r, 96, 146.0f, 184.0f, tx, ty, moves, 2);
+    CHECK(tx == 50 && ty == 184);
+}
+
 int main() {
     test_strip();
     test_pointer_visible();
     test_select_start();
     test_pointer_item();
     test_pointer();
+    test_pointer_widescreen();
+    test_unmove_hud_and_touch();
     test_select_quick_tap();
     test_select_dpad();
     test_select_tap();

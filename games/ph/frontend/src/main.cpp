@@ -504,8 +504,9 @@ struct Shared {
     std::atomic<int> touch_x{0}, touch_y{0};
     std::atomic<bool> fast_forward{false};
     std::atomic<bool> join_screens{false};  // two-screen 3D joined (ffcc_join_screens): a test, off by default
-    std::atomic<bool> blow{false};  // the player's "blow into the mic" input is held
-    std::atomic<bool> blow_sample{false};
+    std::atomic<bool> blow{false};         // the player's "blow into the mic" input is held
+    std::atomic<bool> blow_sample{false};  // held while playing the recorded blow sample
+    std::atomic<bool> blow_pressed{false}; // latches a quick press of R3 / M / N for at least one frame
     std::atomic<bool> stick_on{false};       // the analog stick moves Link (ph_stick.hpp)
     std::atomic<bool> pad_play{false};       // the buttons act (ph_actions.hpp): on, and the ROM not patched
     std::atomic<int> stick_x{0}, stick_y{0};  // where it is, -1000..1000 (y down)
@@ -663,7 +664,8 @@ public:
         bool touching = live && s_.touching.load();
         int tx = s_.touch_x.load(), ty = s_.touch_y.load();
         bool blow = live && s_.blow.load();
-        bool blow_sample = live && s_.blow_sample.load();
+        const bool blow_tap = live && s_.blow_pressed.exchange(false);
+        bool blow_sample = (live && s_.blow_sample.load()) || blow_tap;
         bool quit = false;
         for (const ScriptStep& st : script_) {
             if (st.frame == f) {
@@ -676,7 +678,7 @@ public:
                 held |= st.buttons;
                 if (f == st.frame) pressed |= st.buttons;
                 if (st.tx >= 0) touching = true, tx = st.tx, ty = st.ty;
-                if (st.blow) blow = true;
+                if (st.blow) blow = true, blow_sample = true;
             }
         }
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
@@ -697,9 +699,12 @@ public:
             if (int lx = 0, ly = 0; ph::padhooks::link_on_screen(lx, ly)) pointer_.place(float(lx), float(ly));
         if (pointing != pointer_.shown() && ph::padhooks::debug())
             std::fprintf(stderr, "pad: pointer %s (frame %llu)\n", pointing ? "on" : "off", (unsigned long long)f);
+        const int wide_extra = s_.wide_extra.load();
+        const int wide_layer = s_.wide_layer.load();
+        const int bot_extra = wide_layer != 0 ? wide_extra : 0;
         const ph::actions::Pointer::Touch pt = pointer_.step(
             pointing, held, pressed, live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f,
-            live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f, item);
+            live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f, item, bot_extra);
         ph::padhooks::set_active(pad_play && !pointing);
         ph::padhooks::set_stick(live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f,
                                 live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f);
@@ -707,7 +712,14 @@ public:
         if (pad_play) play_.step(held, pressed);
         else play_.reset();
         s_.pointer_shown = pointer_.visible(pointer_on);
-        if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
+        if (pt.on && !touching) {
+            int px = pt.x;
+            if (!pt.is_ds && wide_layer == 1 && wide_extra > 0) {
+                std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                px = ntr::unmove_hud_x(pt.x, pt.y, s_.hud.data(), s_.hud_count);
+            }
+            touching = true, tx = px, ty = pt.y;
+        }
         if (int x = 0, y = 0; ph::padhooks::tap(x, y) && !touching) touching = true, tx = x, ty = y;  // (A: a tap)
         if (live && s_.stick_on.load() && !pad_play) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
@@ -737,8 +749,10 @@ public:
             }
             if (!test.empty()) start_load_test(test);
         }
-        if (blow != last_blow_ && ph::padhooks::debug()) std::fprintf(stderr, "pad: blow %s\n", blow ? "on" : "off");
-        last_blow_ = blow;
+        const bool any_blow = blow || blow_sample;
+        if (any_blow != last_blow_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: blow %s\n", any_blow ? "on" : "off");
+        last_blow_ = any_blow;
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
         ph::warp::frame([this](uint32_t a) { return rt_->peek32(a); });  // (where Link is: the debug overlay)
@@ -2605,6 +2619,7 @@ int main(int argc, char** argv) {
                         if (!(select_pad >= 0 && SDL_GetGamepadButton(pad, SDL_GamepadButton(select_pad)))) menu_tap = 6;
                     }
 #endif
+                    if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !menu_open && !testing) shared.blow_pressed = true;
                     shared.pressed |= pad_button_bit(settings.buttons, b);
                     break;
                 }
@@ -2647,6 +2662,7 @@ int main(int argc, char** argv) {
                     }
 #endif
                     shared.pressed |= key_bit(settings.buttons, k);
+                    if ((k == SDL_SCANCODE_M || k == SDL_SCANCODE_N) && !menu_open) shared.blow_pressed = true;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
@@ -2711,10 +2727,12 @@ int main(int argc, char** argv) {
             shared.pointer_stick_y = menu_open ? 0 : int(std::clamp(py, -1.0f, 1.0f) * 1000.0f);
         }
         shared.fast_forward = !menu_open && keys[SDL_SCANCODE_GRAVE];
-        // The microphone: M / stick click provides generated noise for shouting; N plays the blow sample.
-        shared.blow = (!menu_open && keys[SDL_SCANCODE_M]) ||
-                      (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) || ntr::pad::blow.load();
-        shared.blow_sample = (!menu_open && keys[SDL_SCANCODE_N]) || ntr::pad::blow_sample.load();
+        // The microphone: M, N, and right stick click (R3) trigger the clean blow sample (starting at its attack)
+        // so both keyboard and gamepad blow checks succeed reliably across puzzles.
+        const bool pad_blow = !menu_open && pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        const bool key_blow = !menu_open && keys[SDL_SCANCODE_M];
+        shared.blow = key_blow || pad_blow || ntr::pad::blow.load();
+        shared.blow_sample = (!menu_open && keys[SDL_SCANCODE_N]) || key_blow || pad_blow || ntr::pad::blow_sample.load();
         // The lid: closed while C is held (or the pad's Lid button is on).
         ntr::set_lid_closed((!menu_open && keys[SDL_SCANCODE_C]) || ntr::pad::lid.load());
         // Choices from the Android app's on-screen pad and menu.

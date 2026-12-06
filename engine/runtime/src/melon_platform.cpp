@@ -15,7 +15,7 @@
 #include "SPI_Firmware.h"
 #include "gx_hook.hpp"
 #include "runtime_internal.hpp"
-#include "mic_sample_data.hpp"
+#include "mic_input.hpp"
 
 namespace ntr {
 namespace {
@@ -211,32 +211,10 @@ void Camera_Stop(int, void*) {}
 void Camera_CaptureFrame(int, u32*, int, int, bool, void*) {}
 void Mic_Start(void*) {}
 void Mic_Stop(void*) {}
-// The microphone hears loud noise while the frontend holds its "blow" input (ntr::set_mic_blow): enough for games
-// that ask to blow into the mic or shout. Otherwise it hears nothing.
+// The microphone hears loud blow audio while the frontend holds its blow or sample input. Otherwise it hears nothing.
 int Mic_ReadInput(s16* data, int maxlength, void*) {
-    if (ntr::mic_sample_active()) {
-        // The supplied sample is 8 kHz; the DS microphone is clocked at roughly 47.6 kHz.
-        // Hold the last source value for the appropriate number of output samples and loop while held.
-        static uint32_t source_pos = 0;
-        static uint32_t rate_phase = 0;
-        for (int i = 0; i < maxlength; i++) {
-            data[i] = s16((int(ntr::mic_sample::kSamples[source_pos]) - 128) << 8);
-            rate_phase += 8000;
-            while (rate_phase >= 47619) {
-                rate_phase -= 47619;
-                source_pos++;
-                if (source_pos >= ntr::mic_sample::kSampleCount) source_pos = 0;
-            }
-        }
-        return maxlength;
-    }
-    if (!ntr::mic_blow()) return 0;
-    static u32 seed = 0x12345678u;
-    for (int i = 0; i < maxlength; i++) {
-        seed = seed * 1664525u + 1013904223u;
-        data[i] = s16((int(seed >> 16) - 32768) * 3 / 4);  // white noise, about +/-24000
-    }
-    return maxlength;
+    static ntr::MicGenerator gen;
+    return gen.read(data, maxlength, ntr::mic_sample_active(), ntr::mic_blow());
 }
 AACDecoder* AAC_Init() { return nullptr; }
 void AAC_DeInit(AACDecoder*) {}
