@@ -1701,7 +1701,10 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     }
 #ifdef __SWITCH__
     // (opt12: the presenter-thread gate lives on the live deko renderer, whichever apply created it.)
-    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) deko->set_present_thread(s.present_thread);
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) {
+        deko->set_present_thread(s.present_thread);
+        deko->set_render_split(s.render_split);  // (opt16 instrument gate, same route)
+    }
     if (s.present_thread) log("video: presenter thread on: the deko fence wait moves to the presenter thread\n");
 #endif
     video_ = s;

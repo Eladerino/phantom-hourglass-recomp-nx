@@ -452,6 +452,7 @@ void DekoRenderer::cleanup() {
             if (staging_[s][1]) dkMemBlockDestroy(staging_[s][1]);
             if (aux_staging_[s]) dkMemBlockDestroy(aux_staging_[s]);
             if (bump_[s]) dkMemBlockDestroy(bump_[s]);
+            if (ts_mem_[s]) dkMemBlockDestroy(ts_mem_[s]);
         }
         for (int screen = 0; screen < 2; screen++) {
             if (rt_mem_[screen]) dkMemBlockDestroy(rt_mem_[screen]);
@@ -472,6 +473,8 @@ void DekoRenderer::cleanup() {
     std::memset(aux_staging_, 0, sizeof(aux_staging_));
     std::memset(aux_staging_cpu_, 0, sizeof(aux_staging_cpu_));
     std::memset(bump_, 0, sizeof(bump_));
+    std::memset(ts_mem_, 0, sizeof(ts_mem_));
+    std::memset(ts_cpu_, 0, sizeof(ts_cpu_));
     std::memset(rt_mem_, 0, sizeof(rt_mem_));
     aux_vram_mem_ = nullptr;
     cap256_mem_ = cap128_mem_ = capcopy_mem_ = capture_rb_mem_ = nullptr;
@@ -514,6 +517,7 @@ void DekoRenderer::DrawScanline(melonDS::u32 line) {
     Rend2D_B->DrawScanline(line);
 
     if (need_render && (line > 0)) {
+        if (render_split_) rs_partials_frame_++;  // opt16: a partial composite span (yend < 192)
         render_screen(last_line_, line);
         last_line_ = line;
     }
@@ -745,6 +749,16 @@ void DekoRenderer::VBlank() {
     const bool diag_window = g_deko_diag && (f <= 120);
     const bool diag_60 = g_deko_diag && (diag_window || (f % 60) == 0);
 
+    // opt16: arm the timestamp blocks on first use (the capture_rb_mem_ lazy pattern:
+    // CpuCached|GpuUncached, created when the instrument is first armed, not at Init).
+    if (render_split_ && !ts_mem_[0] && !rs_ts_failed_) {
+        if (!make_ts_blocks()) {
+            rs_ts_failed_ = true;
+            render_split_ = false;
+            spike_log("render-split: timestamp block allocation failed; instrument off");
+        }
+    }
+    RecordTimestampProbe(3);  // opt16: T3, VBlank head (first command recorded in VBlank)
     Rend2D_A->VBlank();
     Rend2D_B->VBlank();
     if (diag_window) {
@@ -761,6 +775,7 @@ void DekoRenderer::VBlank() {
     }
 
     if (GPU.CaptureEnable) do_capture(last_cap_line_, 192);
+    RecordTimestampProbe(4);  // opt16: T4, post-composite (the opt15 fence_render_ point)
 
     last_line_ = 0;
     last_cap_line_ = 0;
@@ -804,6 +819,7 @@ void DekoRenderer::VBlank() {
     // The next frame can be submitted while this one is still running and
     // draws to the same targets: keep the readback copies ahead of it.
     dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    RecordTimestampProbe(5);  // opt16: T5, end (after the readback copies)
     dkCmdBufSignalFence(cmd, &fence_[s], true);
     if (diag_window) {
         std::fprintf(stderr, "[diag] VBlank frame %llu fence signaled\n",
@@ -825,6 +841,17 @@ void DekoRenderer::VBlank() {
     fenced_[s] = true;
     last_slot_ = s;
     frame_++;
+    // opt16: remember this frame's instrument metadata; the fold happens at the next
+    // prime, after that slot's fence is waited (see rs_fold).
+    if (render_split_ && ts_mem_[s]) {
+        rs_pending_[s] = true;
+        rs_frame_partials_[s] = rs_partials_frame_;
+        rs_frame_syncs_[s] = capture_syncs_ - rs_syncs_submit_;
+        rs_frame_no3d_[s] = !rs_3d_frame_;
+    }
+    rs_syncs_submit_ = capture_syncs_;
+    rs_partials_frame_ = 0;
+    rs_3d_frame_ = false;
 
     // The dump below reads this frame's staging on the CPU, so it has to be
     // finished; every other frame is waited for in GetFramebuffers.
@@ -888,8 +915,12 @@ void DekoRenderer::VBlank() {
     }
     slot_ = next;
     gpu_epoch_++;
+    // opt16: the frame that last used this slot finished with the fence wait above;
+    // fold its timestamps before the primed stream overwrites its block.
+    if (rs_pending_[next]) rs_fold(next);
     dkCmdBufClear(cmd_[slot_]);
     dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdBufSize - kCmdSlack);
+    RecordTimestampProbe(0);  // opt16: T0, head of the primed frame's stream
     if (diag_window) {
         std::fprintf(stderr, "[diag] VBlank frame %llu next slot %u primed\n",
                      (unsigned long long)f, slot_);
@@ -907,9 +938,103 @@ void DekoRenderer::VBlank() {
         if (capture_spans_ || capture_syncs_)
             spike_log("capture: %llu spans, %llu VRAM syncs since boot",
                       (unsigned long long)capture_spans_, (unsigned long long)capture_syncs_);
+        if (rs_frames_ || rs_xcl_ || rs_bad_) {
+            const double rn = rs_frames_ ? static_cast<double>(rs_frames_) : 1.0;
+            spike_log("render-split: gpu frame-work %.2f ms (3d %.2f, residual-2d %.2f) final-span %.2f copies %.3f idle-gap %.2f over %llu frames (clean %llu, capture-xcl %llu)",
+                      rs_work_s_ / rn, rs_3d_s_ / rn, (rs_work_s_ - rs_3d_s_) / rn, rs_span_s_ / rn,
+                      rs_copy_s_ / rn, rs_idle_s_ / rn, (unsigned long long)rs_frames_,
+                      (unsigned long long)rs_clean_, (unsigned long long)rs_xcl_);
+            if (rs_clean_ && rs_clean_ != rs_frames_) {
+                const double cn = static_cast<double>(rs_clean_);
+                spike_log("render-split clean: gpu frame-work %.2f ms (3d %.2f, residual-2d %.2f) final-span %.2f copies %.3f idle-gap %.2f over %llu frames",
+                          rs_cwork_s_ / cn, rs_c3d_s_ / cn, (rs_cwork_s_ - rs_c3d_s_) / cn,
+                          rs_cspan_s_ / cn, rs_ccopy_s_ / cn, rs_cidle_s_ / cn,
+                          (unsigned long long)rs_clean_);
+            }
+            if (rs_bad_)
+                spike_log("render-split: %llu frames dropped (non-monotonic timestamps)",
+                          (unsigned long long)rs_bad_);
+            rs_work_s_ = rs_3d_s_ = rs_span_s_ = rs_copy_s_ = rs_idle_s_ = 0;
+            rs_cwork_s_ = rs_c3d_s_ = rs_cspan_s_ = rs_ccopy_s_ = rs_cidle_s_ = 0;
+            rs_frames_ = rs_clean_ = rs_xcl_ = rs_bad_ = rs_no3d_ = 0;
+        }
         wait_s_ = 0;
         vblank_s_ = 0;
         vblank_n_ = 0;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// opt16 render-split instrument: in-stream GPU timestamp probes. Six probes
+// per frame in the slot's own stream (execution is in-order on the one queue,
+// so the deltas are GPU execution times): T0 stream head (recorded at the
+// prime), T1/T2 around the 3D render, T3 VBlank head, T4 post-composite,
+// T5 after the readback copies. Buckets: frame work T3-T0, 3D T2-T1, final
+// composite span T4-T3, copies T5-T4, residual-2D = frame work - 3D, queue
+// idle gap T0(N) - T5(N-1).
+// ---------------------------------------------------------------------------
+
+void DekoRenderer::RecordTimestampProbe(int k) {
+    if (!render_split_ || !ts_mem_[slot_]) return;
+    if (k == 1) rs_3d_frame_ = true;
+    dkCmdBufReportCounter(cmd_[slot_], DkCounter_Timestamp,
+                          dkMemBlockGetGpuAddr(ts_mem_[slot_]) + sizeof(uint64_t) * uint32_t(k));
+}
+
+bool DekoRenderer::make_ts_blocks() {
+    for (int s = 0; s < 2; s++) {
+        if (ts_mem_[s]) continue;
+        ts_mem_[s] = make_memblock(8 * sizeof(uint64_t),
+                                   DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
+        if (!ts_mem_[s]) return false;
+        ts_cpu_[s] = static_cast<const uint64_t*>(dkMemBlockGetCpuAddr(ts_mem_[s]));
+    }
+    return true;
+}
+
+void DekoRenderer::rs_fold(int s) {
+    rs_pending_[s] = false;
+    // A capture sync submitted this frame's stream in two segments: the
+    // single-stream timestamp arithmetic does not hold. Counted, excluded.
+    if (rs_frame_syncs_[s] > 0) {
+        rs_xcl_++;
+        return;
+    }
+    dkMemBlockFlushCpuCache(ts_mem_[s], 0, 8 * sizeof(uint64_t));
+    const uint64_t* t = ts_cpu_[s];
+    const bool no3d = rs_frame_no3d_[s];
+    // Without a 3D bracket, T1/T2 hold a stale frame's values: check the
+    // chain that was actually recorded this frame.
+    const bool mono = no3d ? (t[0] <= t[3] && t[3] <= t[4] && t[4] <= t[5])
+                           : (t[0] <= t[1] && t[1] <= t[2] && t[2] <= t[3] && t[3] <= t[4] &&
+                              t[4] <= t[5]);
+    if (!mono) {
+        rs_bad_++;
+        return;
+    }
+    const double work = static_cast<double>(dkTimestampToNs(t[3] - t[0])) / 1e6;
+    const double r3d = no3d ? 0.0 : static_cast<double>(dkTimestampToNs(t[2] - t[1])) / 1e6;
+    const double span = static_cast<double>(dkTimestampToNs(t[4] - t[3])) / 1e6;
+    const double copy = static_cast<double>(dkTimestampToNs(t[5] - t[4])) / 1e6;
+    const double idle = (rs_prev_t5_ok_ && t[0] >= rs_prev_t5_)
+                            ? static_cast<double>(dkTimestampToNs(t[0] - rs_prev_t5_)) / 1e6
+                            : 0.0;
+    rs_prev_t5_ = t[5];
+    rs_prev_t5_ok_ = true;
+    rs_work_s_ += work;
+    rs_3d_s_ += r3d;
+    rs_span_s_ += span;
+    rs_copy_s_ += copy;
+    rs_idle_s_ += idle;
+    rs_frames_++;
+    if (no3d) rs_no3d_++;
+    if (rs_frame_partials_[s] == 0) {
+        rs_cwork_s_ += work;
+        rs_c3d_s_ += r3d;
+        rs_cspan_s_ += span;
+        rs_ccopy_s_ += copy;
+        rs_cidle_s_ += idle;
+        rs_clean_++;
     }
 }
 

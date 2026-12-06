@@ -54,6 +54,20 @@ public:
     // How long the last end()'s swap took (ms): long when the GPU is behind (the frame timing log, perf_log.hpp).
     double last_swap_ms() const { return swap_ms_; }
 
+    // opt16 render-split instrument: per-phase CPU times accumulated inside the Switch
+    // presenter's methods while timing is armed (the frontend arms it with the render_split
+    // setting and takes the sums back after each presented frame). CPU phase times on the
+    // presenting thread: what each phase cost the pipeline, not GL GPU execution time.
+    struct PhaseTimes {
+        double upload = 0, draw = 0, hdtext = 0, overlay = 0, swap = 0;
+    };
+    void set_phase_timing(bool on) { phase_timing_ = on; }
+    PhaseTimes take_phase_times() {
+        const PhaseTimes t = phase_times_;
+        phase_times_ = PhaseTimes{};
+        return t;
+    }
+
     // Save state pictures: both screens (256 x 384, 0xAARRGGBB, top then bottom) of slot 0-11, kept in a texture;
     // thumbnail() draws one screen of one (layer 0 top, 1 bottom).
     void set_thumbnail(int slot, const uint32_t* pixels);
@@ -95,6 +109,8 @@ private:
     bool gpu_ok_ = false;
     int errors_logged_ = 0;
     double swap_ms_ = 0;  // the last SDL_GL_SwapWindow (the frame timing log)
+    bool phase_timing_ = false;  // opt16: the phase timers are armed
+    PhaseTimes phase_times_;     // opt16: sums since the last take_phase_times()
 };
 
 // The GL context attributes, set before the window is made (Android picks the surface's format then).

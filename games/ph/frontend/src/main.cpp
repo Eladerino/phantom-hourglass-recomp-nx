@@ -380,6 +380,10 @@ struct Settings {
     bool present_thread = true;   // present on the presenter thread (opt12, default on since opt13; Switch, a flight toggle, not a menu
                                   // row): draw() splits into prepare (game thread) + render (presenter thread),
                                   // one frame in flight, and the deko fence wait moves to the presenter.
+    bool render_split = false;  // opt16 instrument: the deko GPU timestamp render split + the presenter's GL phase
+                                // timers (a flight toggle, not a menu row; off = the opt14 behaviour exactly).
+    int present_probe = 0;      // opt16 instrument: presenter bounding variants (0 = full, 1 = screens-only,
+                                // 2 = null begin+swap); meaningless unless present_thread is on.
     bool spi_instant = true;   // touchscreen/mic SPI bytes complete at once
     bool mic_fast = true;      // the silent mic sampler runs natively (ARM7 timer IRQ masked)
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
@@ -445,6 +449,8 @@ Settings load_settings(const fs::path& p) {
         else if (k == "spi_instant") s.spi_instant = v == "1";
         else if (k == "rtc_batch") s.rtc_batch = std::clamp(std::atoi(v.c_str()), 1, 64);
         else if (k == "present_thread") s.present_thread = v == "1";
+        else if (k == "render_split") s.render_split = v == "1";
+        else if (k == "present_probe") s.present_probe = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "spu_batch") s.spu_batch = std::clamp(std::atoi(v.c_str()), 1, 32);
         else if (k == "mic_fast") s.mic_fast = v == "1";
         else if (k == "sync_cycles") s.sync_cycles = std::clamp(std::atoi(v.c_str()), 16, 4096);
@@ -503,6 +509,8 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "rtc_batch=" << s.rtc_batch << "\n";
     f << "spu_batch=" << s.spu_batch << "\n";
     f << "present_thread=" << (s.present_thread ? 1 : 0) << "\n";
+    f << "render_split=" << (s.render_split ? 1 : 0) << "\n";
+    f << "present_probe=" << s.present_probe << "\n";
     f << "mic_fast=" << (s.mic_fast ? 1 : 0) << "\n";
     f << "sync_cycles=" << s.sync_cycles << "\n";
     f << "sync_after_frame=" << s.sync_after_frame << "\n";
@@ -538,6 +546,7 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.deko_diag = s.deko_diag;
     v.present_thread = s.present_thread;  // (opt12: deko3d's fence wait moves to the presenter thread)
+    v.render_split = s.render_split;      // (opt16: the render-split instrument gate)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.interp;  // (3D at 60 fps: the geometry engine blends scenes; needs no GPU
                                // renderer — apply_video creates gx::Streams for it regardless of renderer.
@@ -1151,6 +1160,7 @@ private:
                 std::lock_guard<std::mutex> lock(present_mutex_);
                 present_result_render_ms_ = std::chrono::duration<double, std::milli>(t2 - t1).count();
                 present_result_fence_ms_ = std::chrono::duration<double, std::milli>(t1 - t0).count();
+                present_result_gl_ = gl_->take_phase_times();  // opt16: this job's GL phase sums (zero unless armed)
                 present_result_menu_ = job.prep.menu_open;
                 present_result_ready_ = true;
                 present_busy_ = false;
@@ -1218,6 +1228,11 @@ private:
         present_presented_++;
         present_render_ms_ += present_result_render_ms_;
         present_fence_ms_ += present_result_fence_ms_;
+        present_gl_upload_ms_ += present_result_gl_.upload;
+        present_gl_draw_ms_ += present_result_gl_.draw;
+        present_gl_hdtext_ms_ += present_result_gl_.hdtext;
+        present_gl_overlay_ms_ += present_result_gl_.overlay;
+        present_gl_swap_ms_ += present_result_gl_.swap;
         if (present_result_menu_) {
             present_render_menu_ms_ += present_result_render_ms_;
             present_render_menu_n_++;
@@ -1257,6 +1272,17 @@ private:
                          present_fence_ms_ / n,
                          present_render_menu_n_ ? present_render_menu_ms_ / double(present_render_menu_n_) : 0.0,
                          (unsigned long long)present_render_menu_n_);
+            // opt16: the GL phase split of the same presented frames (residual = the
+            // frontend glue in draw_render itself). Printed only once the instrument
+            // has reported phases, so an unarmed run's witness is unchanged.
+            const double gl_sum = (present_gl_upload_ms_ + present_gl_draw_ms_ + present_gl_hdtext_ms_ +
+                                   present_gl_overlay_ms_ + present_gl_swap_ms_) / n;
+            if (gl_sum > 0)
+                std::fprintf(stderr,
+                             "present-thread gl: upload %.2f draw %.2f hdtext %.2f overlay %.2f swap %.2f (residual %.2f)\n",
+                             present_gl_upload_ms_ / n, present_gl_draw_ms_ / n, present_gl_hdtext_ms_ / n,
+                             present_gl_overlay_ms_ / n, present_gl_swap_ms_ / n,
+                             present_render_ms_ / n - gl_sum);
         }
         return true;
     }
@@ -1274,9 +1300,13 @@ private:
     bool present_result_ready_ = false;
     bool present_result_menu_ = false;
     double present_result_render_ms_ = 0, present_result_fence_ms_ = 0;
+    ntr::GlPresenter::PhaseTimes present_result_gl_;  // opt16: the last finished job's GL phase sums
     std::atomic<bool> presenter_display_lost_{false};
     uint64_t present_entered_ = 0, present_presented_ = 0, present_gate_waits_ = 0, present_render_menu_n_ = 0;
     double present_gate_ms_ = 0, present_render_ms_ = 0, present_fence_ms_ = 0, present_render_menu_ms_ = 0;
+    double present_gl_upload_ms_ = 0, present_gl_draw_ms_ = 0, present_gl_hdtext_ms_ = 0,
+           present_gl_overlay_ms_ = 0, present_gl_swap_ms_ = 0;  // opt16 witness sums
+    bool probe_note_logged_ = false;  // opt16: the present_probe-ignored line prints once
 #endif  // __SWITCH__
 
     // Shows the frame: prepare on the game thread, then the GL render — inline here (the setting
@@ -1298,6 +1328,11 @@ private:
         PreparedDraw prep;
         if (!prepare_draw(frame, &prep)) return;
 #ifdef __SWITCH__
+        if (prep.view.present_probe != 0 && !prep.view.present_thread && !probe_note_logged_) {
+            probe_note_logged_ = true;
+            std::fprintf(stderr, "present-probe: present_probe=%d ignored (present_thread is off)\n",
+                         prep.view.present_probe);
+        }
         if (prep.view.present_thread && gl_ && !presenter_failed_ && !s_.paused.load() &&
             present_frame(frame, prep, count_game_frame))
             return;
@@ -1442,6 +1477,12 @@ private:
     // PreparedDraw snapshot, Shared's atomics, and its own members — no game state.
     bool draw_render(const ntr::Frame& frame, const PreparedDraw& prep, bool count_game_frame) {
         const Settings& view = prep.view;
+        // opt16 instrument: arm the GL phase timers for this frame (inert unless
+        // render_split) and read the bounding variant (present_probe is meaningless
+        // without present_thread; draw() logs it as ignored there).
+        gl_->set_phase_timing(view.render_split);
+        const int present_probe = view.present_thread ? view.present_probe : 0;
+        const bool screens_only = present_probe == 1;
         const bool menu_open = prep.menu_open;
         const int selected = prep.selected, page = prep.page, category = prep.category;
         const int capture = prep.capture, bind_focus = prep.bind_focus;
@@ -1462,6 +1503,14 @@ private:
             return false;
         }
         if (extra > 0 && frame.gl_texture && (prep.moved || dual_3d_)) gl_->hold_wide(frame);
+        // opt16, present_probe=2 (null): begin + end only — clear + swap of an empty
+        // frame. The picture is wrong by construction; the arm is graded on its fence
+        // and fps numbers, never on visuals.
+        if (present_probe == 2) {
+            gl_->begin(w, h);
+            gl_->end();
+            return true;
+        }
         const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
         const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
 
@@ -1492,19 +1541,21 @@ private:
         if (v.top_shown) {
             gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
             const bool wide_top = extra > 0 && frame.wide_layer == 0;
-            gl_->draw_hd_text(0, v.top, layer_wide(0) ? extra : 0, wide_top ? frame_hud.data() : nullptr,
-                              wide_top ? frame_hud_count : 0);
+            if (!screens_only)
+                gl_->draw_hd_text(0, v.top, layer_wide(0) ? extra : 0, wide_top ? frame_hud.data() : nullptr,
+                                  wide_top ? frame_hud_count : 0);
         }
         if (v.bottom_shown) {
             gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
             const bool wide_bot = extra > 0 && frame.wide_layer == 1;
             const int bot_extra = layer_wide(1) ? extra : 0;
-            gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
-                              wide_bot ? frame_hud_count : 0);
-            if (!v.top_shown && view.subtitles) {
+            if (!screens_only)
+                gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
+                                  wide_bot ? frame_hud_count : 0);
+            if (!v.top_shown && view.subtitles && !screens_only) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
-            if (s_.pointer_shown.load()) {  // Button actions' pointer: a ring with a dot, dark edged
+            if (s_.pointer_shown.load() && !screens_only) {  // Button actions' pointer: a ring with a dot, dark edged
                 const float sx = v.bottom.w / (256.0f + 2.0f * float(bot_extra)), sy = v.bottom.h / 192.0f;
                 const float cx = v.bottom.x + (pointer_.x() + float(bot_extra)) * sx;
                 const float cy = v.bottom.y + pointer_.y() * sy;
@@ -1558,7 +1609,7 @@ private:
             const bool hud = layer_extra && layer == frame.wide_layer;
             // (Not the top screen's text when it is already shown as subtitles: drawn twice, at two sizes, the HD
             // font's atlas would be rebuilt every frame.)
-            if (!(view.subtitles && layer == 0))
+            if (!screens_only && !(view.subtitles && layer == 0))
                 gl_->draw_hd_text(layer, r, layer_extra, hud ? frame_hud.data() : nullptr, hud ? frame_hud_count : 0);
         }
         // Frames per second: the game's frames shown, counted over a second.
@@ -1568,7 +1619,7 @@ private:
             fps_frames_ = 0;
             fps_since_ = now;
         }
-        if (ntr::pad::fps.load()) {  // (the PC menu, F4 and the phone menu all set it)
+        if (ntr::pad::fps.load() && !screens_only) {  // (the PC menu, F4 and the phone menu all set it)
             char text[16];
             std::snprintf(text, sizeof text, "%d.%d", ntr::pad::game_fps10.load() / 10, ntr::pad::game_fps10.load() % 10);
             // In a corner of the picture (not of the window: on the phone its bars hold the controls).
@@ -1586,14 +1637,14 @@ private:
             gl_->fill({bx, by, bw, bh}, 0xA0000000);
             gl_->text(bx + 4 * ui, by + 4 * ui, size, text, 0xFFFFFFFF);
         }
-        if (const std::string pick = prep.picker_text; !pick.empty()) {  // the lobby's floor picker (snapshotted in prepare)
+        if (const std::string pick = prep.picker_text; !pick.empty() && !screens_only) {  // the lobby's floor picker (snapshotted in prepare)
             const ntr::Rect pic = v.top_shown ? v.top : v.bottom;
             const float size = 14 * ui, tw = size * float(pick.size());
             const float x = pic.x + std::max(4 * ui, (pic.w - tw) / 2), y = pic.y + 28 * ui;
             gl_->fill({x - 8 * ui, y - 8 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
             gl_->text(x, y, size, pick, 0xFFFFFFFF);
         }
-        if (s_.debug_overlay.load()) {  // Developer: live info, top left of the window, and the wide screen outlined
+        if (s_.debug_overlay.load() && !screens_only) {  // Developer: live info, top left of the window, and the wide screen outlined
             const char* const renderers[] = {"Software", "GPU", "Compute"};
             const char* const wides[] = {"", "16:9", "21:9", "16:10"};
             const char* const speeds[] = {"1x", "2x", "4x", "max"};
@@ -1627,13 +1678,13 @@ private:
             if (v.top_shown && extra > 0 && frame.wide_layer == 0) outline(v.top, 0xC000C0FFu);
             if (v.bottom_shown && extra > 0 && frame.wide_layer == 1) outline(v.bottom, 0xC000C0FFu);
         }
-        if (const std::string note = s_.current_note(); !note.empty()) {  // "Saved to slot 3"
+        if (const std::string note = s_.current_note(); !note.empty() && !screens_only) {  // "Saved to slot 3"
             const float size = 12 * ui, tw = size * float(note.size());
             const float x = std::max(4 * ui, (float(w) - tw) / 2);
             gl_->fill({x - 8 * ui, float(h) - size - 28 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
             gl_->text(x, float(h) - size - 20 * ui, size, note, 0xFFFFFFFF);
         }
-        s_.achievements.draw_toast(*gl_, w, h, ui, SDL_GetTicks());
+        if (!screens_only) s_.achievements.draw_toast(*gl_, w, h, ui, SDL_GetTicks());
 #ifdef __SWITCH__
         // The gamepad touch cursor: a crosshair on the bottom screen, drawn by the frontend with the same
         // gl_->fill quads as the FPS counter's box — no framebuffer surgery (the presenter draws from the
@@ -1642,7 +1693,7 @@ private:
         // shape). Four quads a frame, the same order as the FPS box; unmeasurable against the ~1.8 ms
         // present time. Only while the cursor is on and the menu is closed (it suspends while the menu is
         // open) and only where the bottom screen is shown (layout Top shows no bottom screen to aim at).
-        if (s_.cursor_on.load() && !menu_open && v.bottom_shown) {
+        if (s_.cursor_on.load() && !menu_open && v.bottom_shown && !screens_only) {
             const float cx = v.bottom.x + float(s_.cursor_x.load()) / 256.0f * v.bottom.w;
             const float cy = v.bottom.y + float(s_.cursor_y.load()) / 192.0f * v.bottom.h;
             const float r = std::max(8.0f, v.bottom.w / 40.0f), t = std::max(2.0f, v.bottom.w / 240.0f);
@@ -1653,7 +1704,7 @@ private:
         }
 #endif
 #ifndef __ANDROID__
-        if (menu_open) {
+        if (menu_open && !screens_only) {
             // The slots' pictures, read again when a slot changed.
             if (const int version = s_.states_version.load(); version != thumbs_version_) {
                 thumbs_version_ = version;

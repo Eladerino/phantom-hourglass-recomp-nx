@@ -79,6 +79,8 @@ struct VideoSettings {
     bool deko_diag = false;          // deko3d (Switch): the bring-up [diag] log lines and frame dumps (testing only)
     bool present_thread = true;      // deko3d (Switch): the frontend presents on its own thread (opt12, default on since opt13): GetFramebuffers
                                      // does not wait the frame's fence; the presenter waits it via wait_frame_fence
+    bool render_split = false;       // deko3d (Switch): the opt16 render-split instrument (in-stream GPU timestamp probes in the
+                                     // deko renderer + GL phase timers in the presenter); off = the opt14 behaviour exactly
 };
 
 // One finished frame of both screens.

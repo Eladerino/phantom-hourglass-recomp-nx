@@ -12,6 +12,7 @@
 #include "gl_present.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -23,6 +24,24 @@
 
 namespace ntr {
 namespace {
+
+// opt16 render-split instrument: adds the guarded scope's CPU time to a phase bucket on
+// every exit path. Inert unless armed: with timing off it never reads the clock.
+struct PhaseGuard {
+    double* bucket = nullptr;
+    std::chrono::steady_clock::time_point t0{};
+    PhaseGuard(double* b, bool on) : bucket(on ? b : nullptr) {
+        if (bucket) t0 = std::chrono::steady_clock::now();
+    }
+    ~PhaseGuard() {
+        if (bucket)
+            *bucket += std::chrono::duration<double, std::milli>(
+                           std::chrono::steady_clock::now() - t0)
+                           .count();
+    }
+    PhaseGuard(const PhaseGuard&) = delete;
+    PhaseGuard& operator=(const PhaseGuard&) = delete;
+};
 
 // OpenGL ES 3.00 shaders (the phone's presenter, gl_present.cpp). The software renderer's frames are
 // 0xAARRGGBB in memory (BGRA bytes); ES has no GL_BGRA uploads, so they go up as GL_RGBA and the shader
@@ -248,6 +267,7 @@ bool GlPresenter::can_display(const ntr::Frame& frame) const {
 
 void GlPresenter::begin(int width, int height) {
     if (!context_) return;
+    PhaseGuard rs_phase(&phase_times_.swap, phase_timing_);  // opt16: begin folds into swap
     width_ = width > 0 ? width : 1;
     height_ = height > 0 ? height : 1;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -283,6 +303,12 @@ void GlPresenter::hold_wide(const ntr::Frame&) {}
 
 void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide, bool /*held*/) {
     if (!context_) return;
+    // opt16: the upload is timed around the glTexSubImage3D call only; everything else in
+    // this method is the screen-draw bucket (the design's split).
+    const bool rs_phase = phase_timing_;
+    const auto rs_start =
+        rs_phase ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    double rs_upload_ms = 0;
     glActiveTexture(GL_TEXTURE0);
     if (frame.top && frame.bottom) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
@@ -292,8 +318,14 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
             soft_scale_ = k;
             glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 256 * k, 192 * k, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         }
+        const auto rs_up0 =
+            rs_phase ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256 * k, 192 * k, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                         layer == 0 ? frame.top : frame.bottom);
+        if (rs_phase)
+            rs_upload_ms = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - rs_up0)
+                               .count();
     } else if (frame.gl_texture) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
     } else {
@@ -318,6 +350,13 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
     quad(where, u0, 0, u1, 1);
     glEnable(GL_BLEND);
     glUniform1i(u_swap_, 0);
+    if (rs_phase) {
+        phase_times_.upload += rs_upload_ms;
+        phase_times_.draw += std::chrono::duration<double, std::milli>(
+                                 std::chrono::steady_clock::now() - rs_start)
+                                 .count() -
+                             rs_upload_ms;
+    }
 }
 
 void GlPresenter::reset_hd_atlas(float px_height) {
@@ -388,6 +427,7 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::get_hd_glyph(uint16_t codepoint) {
 
 void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, const HudMove* hud, int hud_count) {
     if (!context_) return;
+    PhaseGuard rs_phase(&phase_times_.hdtext, phase_timing_);  // opt16
     game::hd_text_draw_list(layer, hd_scratch_);
     if (hd_scratch_.empty() || where.w <= 0.0f || where.h <= 0.0f) return;
     if (!game::hd_font_info()) return;
@@ -472,6 +512,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
 // quad, set_color, u_mode_/u_color_, scissor.
 void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui) {
     if (!context_) return;
+    PhaseGuard rs_phase(&phase_times_.hdtext, phase_timing_);  // opt16
     game::hd_text_draw_list(0, hd_scratch_);
     if (hd_scratch_.empty() || where.w <= 0.0f || where.h <= 0.0f || !game::hd_font_info()) return;
 
@@ -598,6 +639,7 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
 
 void GlPresenter::fill(const Rect& where, uint32_t argb) {
     if (!context_) return;
+    PhaseGuard rs_phase(&phase_times_.overlay, phase_timing_);  // opt16
     glUniform1i(u_mode_, 1);
     set_color(u_color_, argb);
     quad(where, 0, 0, 0, 0);
@@ -605,6 +647,7 @@ void GlPresenter::fill(const Rect& where, uint32_t argb) {
 
 float GlPresenter::text(float x, float y, float size, const std::string& s, uint32_t argb) {
     if (!context_) return 0;
+    PhaseGuard rs_phase(&phase_times_.overlay, phase_timing_);  // opt16
     glUniform1i(u_mode_, 2);
     set_color(u_color_, argb);
     glActiveTexture(GL_TEXTURE1);
@@ -622,6 +665,7 @@ float GlPresenter::text(float x, float y, float size, const std::string& s, uint
 
 void GlPresenter::set_thumbnail(int slot, const uint32_t* pixels) {
     if (!context_) return;
+    PhaseGuard rs_phase(&phase_times_.overlay, phase_timing_);  // opt16
     if (slot < 0 || slot * 2 + 1 >= kThumbLayers || !pixels) return;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, thumb_tex_);
@@ -630,6 +674,7 @@ void GlPresenter::set_thumbnail(int slot, const uint32_t* pixels) {
 
 void GlPresenter::thumbnail(int slot, int layer, const Rect& where) {
     if (!context_) return;
+    PhaseGuard rs_phase(&phase_times_.overlay, phase_timing_);  // opt16
     if (slot < 0 || slot * 2 + 1 >= kThumbLayers) return;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, thumb_tex_);
@@ -642,6 +687,7 @@ void GlPresenter::thumbnail(int slot, int layer, const Rect& where) {
 
 void GlPresenter::end() {
     if (!context_) return;
+    PhaseGuard rs_phase(&phase_times_.swap, phase_timing_);  // opt16: begin+swap
 #if defined(PH_GL_DIAGNOSTICS)
     // OpenGL error polling can force driver work on some phones; enable only for diagnosis.
     for (GLenum e; errors_logged_ < 40 && (e = glGetError()) != GL_NO_ERROR;)

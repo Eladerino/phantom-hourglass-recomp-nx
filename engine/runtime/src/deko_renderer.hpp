@@ -60,7 +60,13 @@ public:
     void DrawScanline(melonDS::u32 line) override;
     void DrawSprites(melonDS::u32 line) override;
     // (The core calls all three every frame; Rend3D is null after Stop().)
-    void Start3DRendering() override { if (Rend3D) Rend3D->RenderFrame(); }
+    void Start3DRendering() override {
+        if (Rend3D) {
+            RecordTimestampProbe(1);  // opt16: T1, pre-3D
+            Rend3D->RenderFrame();
+            RecordTimestampProbe(2);  // opt16: T2, post-3D
+        }
+    }
     void Finish3DRendering() override {}
     void Restart3DRendering() override {}
     void VBlank() override;
@@ -73,6 +79,14 @@ public:
     // the frame's fence or flushing the CPU cache; the presenter thread calls WaitPresentSlot() with the
     // slot it was handed (Frame::fb_slot) before reading them. Set by apply_video on the live renderer.
     void set_present_thread(bool on) { present_thread_ = on; }
+    // opt16 (render-split instrument): when on, VBlank/DrawScanline record six in-stream GPU
+    // timestamp probes per frame (dkCmdBufReportCounter) and the 60-frame witness gains the
+    // render-split line. Set by apply_video on the live renderer, like set_present_thread.
+    // When off, no timestamp block is allocated and no probe is recorded: opt14 behaviour.
+    void set_render_split(bool on) { render_split_ = on; }
+    // Record GPU timestamp probe k (0..5) into the current slot's timestamp block, at the
+    // stream position of the call. No-op unless the instrument is armed and allocated.
+    void RecordTimestampProbe(int k);
     int last_slot_index() const { return int(last_slot_); }
     void WaitPresentSlot(int slot);
     bool NeedsShaderCompile() override;
@@ -128,6 +142,8 @@ private:
     bool make_image(uint32_t w, uint32_t h, DkImageFormat format, uint32_t flags,
                     DkImage* out, DkMemBlock* mem_out);
     void render_screen(int ystart, int yend);  // final composite for a span
+    bool make_ts_blocks();   // opt16: allocate the per-slot GPU timestamp blocks (once)
+    void rs_fold(int s);     // opt16: fold slot s's finished frame timestamps into the window sums
     void bind_final_pass_state();
     DkGpuAddr bump_alloc(uint32_t size, uint32_t align = 16);
     void* bump_cpu(DkGpuAddr gpu) const;
@@ -214,6 +230,25 @@ private:
     bool ready_ = false;
     bool present_thread_ = false;  // see set_present_thread
     uint64_t frame_ = 0;
+    // opt16 render-split instrument state (all inert unless render_split_):
+    bool render_split_ = false;  // see set_render_split
+    DkMemBlock ts_mem_[2] = {};        // per-slot timestamp blocks: 8 x u64, CpuCached|GpuUncached
+    const uint64_t* ts_cpu_[2] = {};   // (the capture_rb_mem_ pattern)
+    bool rs_ts_failed_ = false;        // allocation failed once: stay off, do not retry per frame
+    bool rs_pending_[2] = {};          // the slot holds an armed frame not yet folded
+    uint32_t rs_frame_partials_[2] = {};  // partial composite spans recorded in the slot's frame
+    uint64_t rs_frame_syncs_[2] = {};     // capture syncs that occurred during the slot's frame
+    bool rs_frame_no3d_[2] = {};          // Start3DRendering never ran for the slot's frame
+    uint32_t rs_partials_frame_ = 0;      // partial spans in the frame being recorded
+    bool rs_3d_frame_ = false;            // the 3D bracket ran for the frame being recorded
+    uint64_t rs_syncs_submit_ = 0;        // capture_syncs_ as of the last submit
+    bool rs_prev_t5_ok_ = false;          // rs_prev_t5_ holds the last folded frame's T5
+    uint64_t rs_prev_t5_ = 0;
+    // Window sums (emu thread only, folded at the prime fence-wait, reset with the 60-frame
+    // witness): all valid folded frames, and the clean (partial-span-free) subset.
+    double rs_work_s_ = 0, rs_3d_s_ = 0, rs_span_s_ = 0, rs_copy_s_ = 0, rs_idle_s_ = 0;
+    double rs_cwork_s_ = 0, rs_c3d_s_ = 0, rs_cspan_s_ = 0, rs_ccopy_s_ = 0, rs_cidle_s_ = 0;
+    uint64_t rs_frames_ = 0, rs_clean_ = 0, rs_xcl_ = 0, rs_bad_ = 0, rs_no3d_ = 0;
     // Slice 1 instrumentation: average VBlank render+readback time, logged every 60 frames.
     double vblank_s_ = 0;
     double wait_s_ = 0;  // GetFramebuffers' fence waits
