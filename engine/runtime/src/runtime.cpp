@@ -1062,8 +1062,7 @@ void RuntimeImpl::report_frame_time() {
         auto& pp = ntr::present_probe;
         const double ns_pf = 1e-6 / double(kFrames);
         log("present-split: frames %llu-%llu: getframebuffers fence %.2f flush %.2f | present %.2f = upload %.2f "
-            "(%.1f uploads/f) + swap %.2f + other %.2f ms/f
-",
+            "(%.1f uploads/f) + swap %.2f + other %.2f ms/f\n",
             (unsigned long long)(frames_ - kFrames + 1), (unsigned long long)frames_, pp.fence_ns * ns_pf,
             pp.flush_ns * ns_pf, present, pp.upload_ns * ns_pf, double(pp.uploads) / double(kFrames),
             pp.swap_ns * ns_pf, present - (pp.upload_ns + pp.swap_ns) * ns_pf);
