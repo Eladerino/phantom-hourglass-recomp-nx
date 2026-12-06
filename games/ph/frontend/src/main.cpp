@@ -1052,7 +1052,16 @@ private:
 
     // Both screens of the frame being shown, stacked (at the renderer's resolution).
     void screens(std::vector<uint32_t>& pixels, int& w, int& h) {
-        if (gl_ && have_last_ && gl_->read_screens(last_, pixels, w, h)) return;
+        if (gl_ && have_last_) {
+            // opt14: with present_thread on, GetFramebuffers did not wait this frame's fence (the
+            // presenter waits it for its own read, unordered against this one). Screenshots and
+            // save-state thumbnails memcpy the staging pixels here, on the game thread, so wait
+            // the frame's own slot fence first or the read can catch a half-written frame. The
+            // wait charges to the runtime's wait_s_ witness, same as the presenter's fence waits;
+            // it runs only on screenshot/save moments, never per frame.
+            if (last_.fb_slot >= 0 && rt_) rt_->wait_frame_fence(last_.fb_slot);
+            if (gl_->read_screens(last_, pixels, w, h)) return;
+        }
         std::lock_guard<std::mutex> lock(s_.frame_mutex);
         pixels = s_.frame;
         w = kW, h = kH * 2;
