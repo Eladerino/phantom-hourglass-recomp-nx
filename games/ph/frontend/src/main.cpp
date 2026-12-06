@@ -373,6 +373,8 @@ struct Settings {
                                // 1024 crashed at the title, Opt 3b/K/L flights)
     bool arm7_idle = true;     // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp; logs
                                // "arm7-idle:" every 600 frames; pays off with sync_cycles 256, not at 64)
+    int rtc_batch = 32;        // RTC ticks per melonDS event (1 = melonDS; fewer ARM7 slices)
+    int spu_batch = 8;         // SPU samples per melonDS event (1 = melonDS; 8 = 0.24 ms)
     bool spi_instant = true;   // touchscreen/mic SPI bytes complete at once
     bool mic_fast = true;      // the silent mic sampler runs natively (ARM7 timer IRQ masked)
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
@@ -436,6 +438,8 @@ Settings load_settings(const fs::path& p) {
         else if (k == "arm7_hot") s.arm7_hot = v == "1";
         else if (k == "arm7_idle") s.arm7_idle = v == "1";
         else if (k == "spi_instant") s.spi_instant = v == "1";
+        else if (k == "rtc_batch") s.rtc_batch = std::clamp(std::atoi(v.c_str()), 1, 64);
+        else if (k == "spu_batch") s.spu_batch = std::clamp(std::atoi(v.c_str()), 1, 32);
         else if (k == "mic_fast") s.mic_fast = v == "1";
         else if (k == "sync_cycles") s.sync_cycles = std::clamp(std::atoi(v.c_str()), 16, 4096);
         else if (k == "sync_after_frame") s.sync_after_frame = std::max(0, std::atoi(v.c_str()));
@@ -490,6 +494,8 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "arm7_hot=" << (s.arm7_hot ? 1 : 0) << "\n";
     f << "arm7_idle=" << (s.arm7_idle ? 1 : 0) << "\n";
     f << "spi_instant=" << (s.spi_instant ? 1 : 0) << "\n";
+    f << "rtc_batch=" << s.rtc_batch << "\n";
+    f << "spu_batch=" << s.spu_batch << "\n";
     f << "mic_fast=" << (s.mic_fast ? 1 : 0) << "\n";
     f << "sync_cycles=" << s.sync_cycles << "\n";
     f << "sync_after_frame=" << s.sync_after_frame << "\n";
@@ -2554,6 +2560,8 @@ int main(int argc, char** argv) {
     args.options.arm7_hot = arm7_hot_arg || settings.arm7_hot;
     args.options.arm7_idle = settings.arm7_idle;
     args.options.spi_instant = settings.spi_instant;
+    args.options.rtc_batch = settings.rtc_batch;
+    args.options.spu_batch = settings.spu_batch;
     args.options.mic_fast = settings.mic_fast;
     args.options.sync_cycles = settings.sync_cycles;
     args.options.sync_after_frame = uint64_t(settings.sync_after_frame);

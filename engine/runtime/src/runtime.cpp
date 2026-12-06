@@ -45,6 +45,8 @@ extern u64 FfccEventFuncCalls[][MaxEventFunctions];  // (event split: firings pe
 extern void (*FfccArm7JumpHook)(void* context, u32 r15, u32 to);
 extern void* FfccArm7JumpHookContext;
 extern s32 FfccMaxIterationCycles;  // (sync interval: NDS.cpp NextTarget cap, settings sync_cycles)
+extern int FfccRtcBatch;  // (RTC.cpp: RTC ticks per event, settings rtc_batch)
+extern int FfccSpuBatch;  // (SPU.cpp: output samples per event, settings spu_batch)
 extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, settings spi_instant)
 extern bool FfccMicIrqOff;  // (NDS.cpp SetIRQ: ARM7 timer-3 IRQ dropped while set, settings mic_fast)
 
@@ -184,6 +186,10 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
         log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
             options.sync_after_frame ? " from sync_after_frame on" : "");
     melonDS::FfccSpiInstant = options.spi_instant;
+    melonDS::FfccRtcBatch = std::clamp(options.rtc_batch, 1, 64);
+    melonDS::FfccSpuBatch = std::clamp(options.spu_batch, 1, 32);
+    if (options.rtc_batch > 1 || options.spu_batch > 1)
+        log("events: RTC ticks x%d, SPU samples x%d per event\n", melonDS::FfccRtcBatch, melonDS::FfccSpuBatch);
     if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
     melonDS::FfccMicIrqOff = false;
     if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");

@@ -144,6 +144,8 @@ struct RuntimeOptions {
     int sync_cycles = 64;      // the CPU sync interval: melonDS NextTarget cap in system cycles (64 = melonDS)
     uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = sync_cycles from the start)
     bool arm7_idle = false;    // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp)
+    int rtc_batch = 1;         // RTC 32 kHz ticks per scheduler event (1 = melonDS; only while no RTC IRQ mode is on)
+    int spu_batch = 1;         // SPU output samples per scheduler event (1 = melonDS)
     bool spi_instant = false;  // touchscreen/mic SPI bytes complete at once
     bool mic_fast = false;     // PH: the silent mic auto-sampler runs natively, its ARM7 timer IRQ masked
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
