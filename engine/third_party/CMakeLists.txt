@@ -315,6 +315,10 @@ ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
   "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
 ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
   "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
+# mic_fast: the runtime (runtime.cpp, MicFast) samples the silent microphone natively for PH and sets this; the ARM7
+# timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Setting mic_fast.
+ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
+  "bool FfccMicIrqOff = false; // ffcc patch (mic_fast)\n\nvoid NDS::SetIRQ(u32 cpu, u32 irq)\n{\n    if (FfccMicIrqOff && cpu == 1 && irq == IRQ_Timer3) return; // ffcc patch (mic_fast)\n")
 ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
 # SPI.cpp: instant transfers to the touchscreen controller (device 2: touch and the mic). PH runs the SDK's 8 kHz mic
 # auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7 busy-polls). The device

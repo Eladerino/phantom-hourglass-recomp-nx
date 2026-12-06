@@ -145,6 +145,7 @@ struct RuntimeOptions {
     uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = sync_cycles from the start)
     bool arm7_idle = false;    // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp)
     bool spi_instant = false;  // touchscreen/mic SPI bytes complete at once
+    bool mic_fast = false;     // PH: the silent mic auto-sampler runs natively, its ARM7 timer IRQ masked
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt
     bool frame_hash = false;   // Frame::state_hash (a few hundred microseconds a frame)

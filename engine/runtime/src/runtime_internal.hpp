@@ -158,6 +158,10 @@ private:
     void sync_after_io(u32 addr);
     void advance();
     void end_frame();
+    void mic_fast_frame();  // (mic_fast: once per frame from end_frame)
+    u64 mic_fast_acc_ = 0, mic_fast_samples_ = 0, mic_fast_frames_ = 0;
+    int mic_fast_state_ = -1;  // -1 unknown, 0 real IRQ, 1 native
+    const char* mic_fast_why_ = nullptr;
     void apply_video(VideoSettings settings);
     void report_perf();
     void report_frame_time();
