@@ -366,6 +366,13 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
+        else if (k == "blow_key") {
+            const int sc = std::atoi(v.c_str());
+            if (sc >= 0 && sc < 512) s.buttons.blow_key = sc;
+        } else if (k == "lid_key") {
+            const int sc = std::atoi(v.c_str());
+            if (sc >= 0 && sc < 512) s.buttons.lid_key = sc;
+        }
     }
     if (std::find(std::begin(kScales), std::end(kScales), s.scale) == std::end(kScales)) s.scale = 4;
     return s;
@@ -399,6 +406,8 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
+    f << "blow_key=" << s.buttons.blow_key << "\n";
+    f << "lid_key=" << s.buttons.lid_key << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
     if (s.join_screens) f << "join_screens=1\n";  // (a test: written back only when set)
 }
@@ -1399,7 +1408,8 @@ static_assert(ntr::kPadSouth == SDL_GAMEPAD_BUTTON_SOUTH && ntr::kPadEast == SDL
               ntr::kPadLeftShoulder == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER &&
               ntr::kPadRightShoulder == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER &&
               ntr::kPadUp == SDL_GAMEPAD_BUTTON_DPAD_UP && ntr::kPadDown == SDL_GAMEPAD_BUTTON_DPAD_DOWN &&
-              ntr::kPadLeft == SDL_GAMEPAD_BUTTON_DPAD_LEFT && ntr::kPadRight == SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+              ntr::kPadLeft == SDL_GAMEPAD_BUTTON_DPAD_LEFT && ntr::kPadRight == SDL_GAMEPAD_BUTTON_DPAD_RIGHT &&
+              ntr::ButtonMap{}.blow_key == SDL_SCANCODE_M && ntr::ButtonMap{}.lid_key == SDL_SCANCODE_C);
 static_assert(SDL_SCANCODE_X == 27 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_RSHIFT == 229 && SDL_SCANCODE_BACKSPACE == 42);
 
 uint32_t keyboard_buttons(const ntr::ButtonMap& m) {
@@ -2666,7 +2676,11 @@ int main(int argc, char** argv) {
                     }
 #endif
                     shared.pressed |= key_bit(settings.buttons, k);
-                    if ((k == SDL_SCANCODE_M || k == SDL_SCANCODE_N) && !menu_open) shared.blow_pressed = true;
+                    const bool is_blow_key =
+                        (settings.buttons.blow_key > 0 && int(k) == settings.buttons.blow_key) ||
+                        (k == SDL_SCANCODE_N && settings.buttons.blow_key == SDL_SCANCODE_M &&
+                         key_bit(settings.buttons, k) == 0 && int(k) != settings.buttons.lid_key);
+                    if (is_blow_key && !menu_open) shared.blow_pressed = true;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
@@ -2741,11 +2755,15 @@ int main(int argc, char** argv) {
         if (!menu_open)
             for (SDL_Gamepad* p : pads)
                 if (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) { pad_blow = true; break; }
-        const bool key_blow = !menu_open && keys[SDL_SCANCODE_M];
+        const bool key_blow = !menu_open && settings.buttons.blow_key > 0 && keys[settings.buttons.blow_key];
+        const bool secondary_n_blow = !menu_open && settings.buttons.blow_key == SDL_SCANCODE_M &&
+                                      key_bit(settings.buttons, SDL_SCANCODE_N) == 0 &&
+                                      settings.buttons.lid_key != SDL_SCANCODE_N && keys[SDL_SCANCODE_N];
         shared.blow = key_blow || pad_blow || ntr::pad::blow.load();
-        shared.blow_sample = (!menu_open && keys[SDL_SCANCODE_N]) || key_blow || pad_blow || ntr::pad::blow_sample.load();
-        // The lid: closed while C is held (or the pad's Lid button is on).
-        ntr::set_lid_closed((!menu_open && keys[SDL_SCANCODE_C]) || ntr::pad::lid.load());
+        shared.blow_sample = secondary_n_blow || key_blow || pad_blow || ntr::pad::blow_sample.load();
+        // The lid: closed while the Lid key is held (or the pad's Lid button is on).
+        ntr::set_lid_closed((!menu_open && settings.buttons.lid_key > 0 && keys[settings.buttons.lid_key]) ||
+                            ntr::pad::lid.load());
         // Choices from the Android app's on-screen pad and menu.
         bool changed = false;
         if (const int want = ntr::pad::show.exchange(-1); want >= 0 && want <= 2) settings.layout = Layout(want), changed = true;
