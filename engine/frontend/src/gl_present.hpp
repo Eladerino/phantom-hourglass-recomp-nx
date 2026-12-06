@@ -37,7 +37,9 @@ public:
     void begin(int width, int height);  // window pixels
     // Layer 0 top, 1 bottom. `wide`: a widescreen picture's wide screen is shown whole (else its middle 256 pixels).
     // `held`: that screen's picture kept by hold_wide() instead (whole), not this frame's.
-    void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false);
+    // `v0`, `v1`: vertical UV crop bounds (0..1).
+    void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false,
+                float v0 = 0.0f, float v1 = 1.0f);
     // Widescreen, the GPU renderer: keeps a copy of this frame's wide screen (layer frame.wide_layer, engine A's
     // picture), for screen(..., held) on later frames. Call before begin().
     void hold_wide(const ntr::Frame& frame);

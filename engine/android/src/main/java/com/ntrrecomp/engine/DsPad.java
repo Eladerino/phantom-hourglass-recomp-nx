@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.util.SparseArray;
+import android.util.SparseIntArray;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -361,6 +362,17 @@ public final class DsPad extends View {
     private boolean mapHidden;
     private int mapDy;  // the frontend draws it this far up (a text box under its place)
 
+    // Spirit Flute accessibility: one-tap song drawer + Auto Duet toggle.
+    private boolean fluteActive;
+    private boolean songDrawerOpen;
+    private boolean autoDuet;
+    private final RectF fluteSongsBtn = new RectF();
+    private final RectF fluteAutoDuetBtn = new RectF();
+    private final RectF[] fluteSongRects = {
+            new RectF(), new RectF(), new RectF(), new RectF(), new RectF()
+    };
+    private static final String[] SONG_LABELS = {"Awakening", "Healing", "Birds", "Light", "Discovery"};
+
     // The minimap as drawn now: its place, slid up above a text box.
     private RectF mapShownRect(Control c) {
         final RectF rr = mapRect(c);
@@ -372,9 +384,16 @@ public final class DsPad extends View {
         public void run() {
             final boolean h = NativeInput.nativeMapHidden();
             final int dy = NativeInput.nativeMapOffset();
-            if (h != mapHidden || dy != mapDy) {
+            final boolean f = NativeInput.nativeFluteActive();
+            if (h != mapHidden || dy != mapDy || f != fluteActive) {
                 mapHidden = h;
                 mapDy = dy;
+                if (f != fluteActive) {
+                    fluteActive = f;
+                    if (!f) {
+                        songDrawerOpen = false;
+                    }
+                }
                 invalidate();
             }
             postDelayed(this, 100);
@@ -433,6 +452,8 @@ public final class DsPad extends View {
     }
 
     private boolean visible(Control c) {
+        if (fluteActive && c.tool != TOOL_MENU && c.tool != TOOL_MIC && c.tool != TOOL_MIC_SAMPLE && c.tool != TOOL_TOP)
+            return false;
         if (c.kind == KIND_MAP) return mapShown(c) && !mapHidden;
         if (c.tool == TOOL_MAP && portrait()) return false;  // (portrait shows both screens: no minimap)
         // (The ≡ button stays while a controller hides the rest, faintly: Controls set to Controller hid it too, and
@@ -513,6 +534,118 @@ public final class DsPad extends View {
             }
         }
         if (editing) drawToolbar(canvas);
+        if (!editing && fluteActive) drawFluteUi(canvas, full);
+    }
+
+    private void layoutFluteUi() {
+        final float w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        if (!portrait()) {
+            final float btnR = Math.min(h * 0.092f, w * 0.052f);
+            final float btnW = btnR * 2.5f, btnH = btnR * 1.05f;
+            final float margin = w * 0.02f;
+            fluteSongsBtn.set(w - margin - btnW, h * 0.05f, w - margin, h * 0.05f + btnH);
+            final float rowW = btnR * 3.1f, rowH = btnR * 1.0f, gap = btnR * 0.14f;
+            final float rx = w - margin - rowW;
+            float ry = fluteSongsBtn.bottom + gap;
+            for (int i = 0; i < SONG_LABELS.length; i++) {
+                fluteSongRects[i].set(rx, ry, rx + rowW, ry + rowH);
+                ry += rowH + gap;
+            }
+            fluteAutoDuetBtn.set(rx, ry, rx + rowW, ry + rowH);
+        } else {
+            final float padX = w * 0.03f, gap = w * 0.015f;
+            final float btnW = (w - 2f * padX - 5f * gap) / 6f;
+            final float btnH = Math.min(btnW * 1.15f, h * 0.085f);
+            final float rowY = h * 0.67f;
+            final float sW = w * 0.24f, sH = btnH * 0.78f;
+            fluteSongsBtn.set(w - padX - sW, rowY - sH - gap * 1.4f, w - padX, rowY - gap * 1.4f);
+            final float dGap = gap * 1.2f;
+            final float colW = (w - 2f * padX - dGap) / 2f;
+            final float dRowH = btnH * 0.85f;
+            for (int i = 0; i < SONG_LABELS.length; i++) {
+                final int col = i % 2, row = i / 2;
+                final float x0 = padX + col * (colW + dGap);
+                final float y0 = rowY + dGap * 1.5f + row * (dRowH + dGap);
+                fluteSongRects[i].set(x0, y0, x0 + colW, y0 + dRowH);
+            }
+            final int col = SONG_LABELS.length % 2, row = SONG_LABELS.length / 2;
+            final float ax0 = padX + col * (colW + dGap);
+            final float ay0 = rowY + dGap * 1.5f + row * (dRowH + dGap);
+            fluteAutoDuetBtn.set(ax0, ay0, ax0 + colW, ay0 + dRowH);
+        }
+    }
+
+    private void drawFluteUi(Canvas canvas, int fullAlpha) {
+        layoutFluteUi();
+        final float stroke = Math.max(2f, Math.min(getWidth(), getHeight()) * 0.005f);
+        final float sc = fluteSongsBtn.height() * 0.28f;
+        fill.setColor(songDrawerOpen ? 0xE63B82F6 : 0xD81F2937);
+        canvas.drawRoundRect(fluteSongsBtn, sc, sc, fill);
+        edge.setColor(0xCCFFFFFF);
+        edge.setStrokeWidth(stroke);
+        canvas.drawRoundRect(fluteSongsBtn, sc, sc, edge);
+        text.setColor(0xFFFFFFFF);
+        text.setTextSize(fluteSongsBtn.height() * 0.42f);
+        canvas.drawText(songDrawerOpen ? "CLOSE" : "SONGS", fluteSongsBtn.centerX(),
+                fluteSongsBtn.centerY() + fluteSongsBtn.height() * 0.14f, text);
+        if (songDrawerOpen) {
+            for (int i = 0; i < SONG_LABELS.length; i++) {
+                final RectF r = fluteSongRects[i];
+                final float rc = r.height() * 0.24f;
+                fill.setColor(0xE8111827);
+                canvas.drawRoundRect(r, rc, rc, fill);
+                edge.setColor(0xAA93C5FD);
+                edge.setStrokeWidth(stroke);
+                canvas.drawRoundRect(r, rc, rc, edge);
+                text.setColor(0xFFF9FAFB);
+                text.setTextSize(r.height() * 0.42f);
+                canvas.drawText(SONG_LABELS[i], r.centerX(), r.centerY() + r.height() * 0.14f, text);
+            }
+            final float ac = fluteAutoDuetBtn.height() * 0.24f;
+            fill.setColor(autoDuet ? 0xE8166534 : 0xE81F2937);
+            canvas.drawRoundRect(fluteAutoDuetBtn, ac, ac, fill);
+            edge.setColor(autoDuet ? 0xFF86EFAC : 0xAA9CA3AF);
+            edge.setStrokeWidth(stroke);
+            canvas.drawRoundRect(fluteAutoDuetBtn, ac, ac, edge);
+            text.setColor(0xFFF9FAFB);
+            text.setTextSize(fluteAutoDuetBtn.height() * 0.36f);
+            canvas.drawText(autoDuet ? "Auto Duet: ON" : "Auto Duet: OFF", fluteAutoDuetBtn.centerX(),
+                    fluteAutoDuetBtn.centerY() + fluteAutoDuetBtn.height() * 0.13f, text);
+        }
+    }
+
+    private boolean fluteTouch(MotionEvent e, int action) {
+        if (!fluteActive) return false;
+        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN) return false;
+        layoutFluteUi();
+        final int idx = e.getActionIndex();
+        final float x = e.getX(idx), y = e.getY(idx);
+        if (fluteSongsBtn.contains(x, y)) {
+            songDrawerOpen = !songDrawerOpen;
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            invalidate();
+            return true;
+        }
+        if (songDrawerOpen) {
+            for (int i = 0; i < SONG_LABELS.length; i++) {
+                if (fluteSongRects[i].contains(x, y)) {
+                    NativeInput.nativePlayFluteSong(i);
+                    songDrawerOpen = false;
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    invalidate();
+                    return true;
+                }
+            }
+            if (fluteAutoDuetBtn.contains(x, y)) {
+                autoDuet = !autoDuet;
+                NativeInput.nativeSetFluteAutoDuet(autoDuet);
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                invalidate();
+                return true;
+            }
+        }
+        return false;
     }
 
     private void drawToolbar(Canvas canvas) {
@@ -658,6 +791,7 @@ public final class DsPad extends View {
     public boolean onTouchEvent(MotionEvent e) {
         final int action = e.getActionMasked();
         if (editing) return editTouch(e, action);
+        if (fluteTouch(e, action)) return true;
         if (mapTouch(e, action)) {
             invalidate();
             return true;
@@ -1009,6 +1143,7 @@ public final class DsPad extends View {
         micSampleOn = false;
         NativeInput.nativeSetMic(false);
         NativeInput.nativeSetMicSample(false);
+        songDrawerOpen = false;
         send();
         invalidate();
     }

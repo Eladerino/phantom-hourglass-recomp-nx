@@ -13,6 +13,8 @@
 #include "ntr/recomp.h"
 #include "st_stick.hpp"
 
+#include <algorithm>
+
 namespace {
 // BKIE (USA). The decomp (zeldaret/st) leaves the NitroSDK ones unnamed (OS_func_00nn); each was matched to Phantom
 // Hourglass's (same SDK): the same sizes in the same order, and the same literals (ST-PORT.md, "Addresses").
@@ -112,6 +114,116 @@ extern "C" void st_dsprot_detect_not(NtrCpu* c) {
     c->r[0] = 1;
 }
 
+namespace {
+std::atomic<int> g_flute_pipe{-1};
+std::atomic<bool> g_flute_blow{false};
+std::atomic<bool> g_flute_auto_duet{false};
+std::atomic<int> g_duet_pipe{-1};
+std::atomic<bool> g_duet_blow{false};
+std::atomic<bool> g_duet_turn{false};
+}  // namespace
+
+// ov012 0x020B7AD4 (`instead`): returns 1 when the stylus is holding the flute, which raises the flute to Link's
+// face and enables sound/animation. Report active while pressing a pipe button, auto-playing a song, or during
+// Link's turn in Auto Duet so Link holds the flute up and plays visibly without touching the DS screen.
+extern "C" int st_flute_touch_active(NtrCpu* c) {
+    if (g_flute_blow.load(std::memory_order_relaxed) ||
+        g_duet_blow.load(std::memory_order_relaxed) ||
+        g_duet_turn.load(std::memory_order_relaxed)) {
+        c->r[0] = 1u;
+        return 1;
+    }
+    return 0;
+}
+
+// ov012 0x020B7EB4 (`before`): Spirit Flute update. Forces the exact pipe index (self + 16), touch-hold state
+// (self + 10 = 1), and the game's built-in auto-blow flag (self + 13 = 1, giving 120 mic volume for this frame).
+extern "C" void st_flute_update(NtrCpu* c) {
+    const bool manual_blow = g_flute_blow.load(std::memory_order_relaxed);
+    const int pipe = manual_blow ? g_flute_pipe.load(std::memory_order_relaxed)
+                                 : g_duet_pipe.load(std::memory_order_relaxed);
+    const bool blow = manual_blow || g_duet_blow.load(std::memory_order_relaxed);
+    if (blow && pipe >= 0 && pipe < 6) {
+        const uint32_t self = c->r[0];
+        ntr_wr8(c, self + 10u, 1u);
+        ntr_wr32(c, self + 16u, uint32_t(pipe));
+        ntr_wr8(c, self + 13u, 1u);
+    }
+}
+
+// ov063 0x0215EA54 (`before`): Lokomo duet per-frame update during Link's turn. Reads the current song tick and
+// phrase notes so Link plays every note on beat when Auto Duet is enabled.
+extern "C" void st_duet_update(NtrCpu* c) {
+    if (!g_flute_auto_duet.load(std::memory_order_relaxed)) {
+        g_duet_pipe.store(-1, std::memory_order_relaxed);
+        g_duet_blow.store(false, std::memory_order_relaxed);
+        g_duet_turn.store(false, std::memory_order_relaxed);
+        return;
+    }
+    const uint32_t self = c->r[0];
+    if (ntr_rd8(c, self + 160u) == 0) {
+        g_duet_pipe.store(-1, std::memory_order_relaxed);
+        g_duet_blow.store(false, std::memory_order_relaxed);
+        g_duet_turn.store(false, std::memory_order_relaxed);
+        return;
+    }
+    g_duet_turn.store(true, std::memory_order_relaxed);
+    const uint32_t phrase = ntr_rd32(c, self + 68u);
+    const uint32_t bar_len = ntr_rd16(c, self + 140u);
+    const uint32_t flute_sound = ntr_rd32(c, 0x027E0CF0u);
+    if (!phrase || !bar_len || !flute_sound) {
+        g_duet_pipe.store(-1, std::memory_order_relaxed);
+        g_duet_blow.store(false, std::memory_order_relaxed);
+        return;
+    }
+
+    const uint32_t r0 = c->r[0], r1 = c->r[1], r2 = c->r[2], r3 = c->r[3], r12 = c->r[12], r14 = c->r[14];
+    const uint32_t fn = c->n, fz = c->z, fc = c->c, fv = c->v;
+    c->r[0] = flute_sound;
+    ntr_call(c, 0x020B819Du);
+    const uint32_t tick = c->r[0];
+    c->r[0] = r0, c->r[1] = r1, c->r[2] = r2, c->r[3] = r3, c->r[12] = r12, c->r[14] = r14;
+    c->n = fn, c->z = fz, c->c = fc, c->v = fv;
+
+    int32_t rem = int32_t(tick - 2u * bar_len) % int32_t(bar_len);
+    if (((tick / bar_len) & 1u) == 0u)
+        rem = (rem < int32_t(bar_len / 2u)) ? (rem + int32_t(bar_len)) : (rem - int32_t(bar_len));
+
+    const uint32_t num_notes = std::min<uint32_t>(ntr_rd8(c, phrase + 24u), 8u);
+    int want_pipe = -1;
+    bool want_blow = false;
+    for (uint32_t i = 0; i < num_notes; i++) {
+        const int note_pipe = int(ntr_rd8(c, phrase + 4u * i));
+        const int32_t note_tick = int32_t(ntr_rd16(c, phrase + 4u * i + 2u));
+        const int32_t next_tick =
+            (i + 1u < num_notes) ? int32_t(ntr_rd16(c, phrase + 4u * (i + 1u) + 2u)) : (note_tick + 30);
+        const int32_t end_tick = std::min(note_tick + 18, next_tick - 6);
+        if (rem >= note_tick - 10 && rem <= end_tick) {
+            want_pipe = note_pipe;
+            want_blow = true;
+            break;
+        }
+    }
+    g_duet_pipe.store(want_pipe, std::memory_order_relaxed);
+    g_duet_blow.store(want_blow, std::memory_order_relaxed);
+}
+
+// ov063 0x0215E860 (`before`): Lokomo duet phrase judge. When Auto Duet is enabled, marks all notes in the current
+// phrase as hit, ensures the good-blow frame count (self + 156) is in the passing range [32, 60], and clears the
+// Lokomo-turn blow counter (self + 158) and pipe-switch distance (self + 0x11A) so ov063_0215e968 returns 3 (pass).
+extern "C" void st_duet_judge(NtrCpu* c) {
+    if (!g_flute_auto_duet.load(std::memory_order_relaxed)) return;
+    const uint32_t self = c->r[0];
+    const uint32_t phrase = ntr_rd32(c, self + 68u);
+    if (!phrase) return;
+    const uint32_t n = std::min<uint32_t>(ntr_rd8(c, phrase + 24u), 8u);
+    for (uint32_t i = 0; i < n; i++) ntr_wr8(c, self + 0x10Cu + i, 1u);
+    const uint16_t blow_frames = ntr_rd16(c, self + 156u);
+    if (blow_frames < 32u || blow_frames >= 64u) ntr_wr16(c, self + 156u, 40u);
+    ntr_wr16(c, self + 158u, 0u);
+    ntr_wr16(c, self + 0x11Au, 0u);
+}
+
 namespace st {
 
 const Addresses& addresses() { return *A; }
@@ -155,6 +267,10 @@ void* find_hook(const char* name) {
         {"st_text_draw_char", reinterpret_cast<void*>(&st_text_draw_char)},
         {"st_text_obj_draw", reinterpret_cast<void*>(&st_text_obj_draw)},
         {"st_text_oam_flush", reinterpret_cast<void*>(&st_text_oam_flush)},
+        {"st_flute_touch_active", reinterpret_cast<void*>(&st_flute_touch_active)},
+        {"st_flute_update", reinterpret_cast<void*>(&st_flute_update)},
+        {"st_duet_update", reinterpret_cast<void*>(&st_duet_update)},
+        {"st_duet_judge", reinterpret_cast<void*>(&st_duet_judge)},
     };
     for (const auto& h : kHooks)
         if (std::strcmp(h.name, name) == 0) return h.fn;
@@ -163,6 +279,22 @@ void* find_hook(const char* name) {
 
 void set_wide_extra(int extra) {
     g_aspect = extra > 0 ? uint32_t(((256 + 2 * extra) * 4096 + 96) / 192) : 0x1555u;
+}
+
+void set_flute_override(int pipe, bool blow) {
+    g_flute_pipe.store(pipe, std::memory_order_relaxed);
+    g_flute_blow.store(blow, std::memory_order_relaxed);
+}
+
+void set_flute_auto_duet(bool on) {
+    g_flute_auto_duet.store(on, std::memory_order_relaxed);
+    if (!on) clear_duet_override();
+}
+
+void clear_duet_override() {
+    g_duet_pipe.store(-1, std::memory_order_relaxed);
+    g_duet_blow.store(false, std::memory_order_relaxed);
+    g_duet_turn.store(false, std::memory_order_relaxed);
 }
 
 }  // namespace st

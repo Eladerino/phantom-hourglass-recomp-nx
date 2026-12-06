@@ -48,4 +48,11 @@ extern std::atomic<int> map_x, map_y, map_w, map_h;
 extern std::atomic<int> map_dy;      // the minimap is drawn this far up from its place (pixels): a text box is under it
 extern std::atomic<bool> map_hidden;  // the game shows no HUD now (a cutscene): the minimap is not drawn
 
+// Spirit Flute accessibility & single-screen duet layout.
+extern std::atomic<bool> flute_active;  // the game is on the Spirit Flute / Duet screen
+extern std::atomic<int> flute_pipe;     // held pipe button 0..5 (-1: none)
+extern std::atomic<int> flute_song;     // one-shot song auto-play request 0..4 (-1: none)
+extern std::atomic<int> flute_single;   // 1: single-screen flute/duet layout on, 0: off
+extern std::atomic<bool> flute_auto_duet;  // optional Lokomo duet auto-pass (default off)
+
 }  // namespace ntr::pad

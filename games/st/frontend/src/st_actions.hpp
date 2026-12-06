@@ -79,15 +79,34 @@ Screen screen_of(const uint32_t* loaded, int count);
 // screen show which.)
 class Flute {
 public:
+    struct PipeResult {
+        int pipe = -1;
+        bool blow = false;
+    };
+
+    static constexpr int kPipeCount = 6;
+    static constexpr int kSongCount = 5;  // 0 Awakening, 1 Healing, 2 Birds, 3 Light, 4 Discovery
+
     // One frame on the flute's screen: the touch to make (on while a direction is held). `stick_x`: -1..1.
     Pointer::Touch step(uint32_t held, float stick_x);
-    void reset() { dragging_ = false; }
+    // One frame for the 6-pipe accessibility bar (`target_pipe`: 0..5, -1 none) or active auto-play song.
+    PipeResult step_pipe(int target_pipe);
+    void start_song(int song_index);
+    void stop_song();
+    bool song_playing() const { return song_idx_ >= 0; }
+    void reset();
 
     static constexpr int kY = 130;  // (on the pipes, clear of the back arrow)
 
 private:
     bool dragging_ = false;
     float x_ = 128.0f;
+
+    int song_idx_ = -1;
+    int song_note_ = 0;
+    int song_len_ = 0;
+    int song_blow_frames_ = 0;
+    int song_pause_frames_ = 0;
 };
 
 }  // namespace st::actions

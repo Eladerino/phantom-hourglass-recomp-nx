@@ -68,3 +68,9 @@ ov102 0218321c instead st_pad_by            =e92d4ff8  # func_ov102_0218323c: th
 # d0k3's QoL patch's train overdrive (frontend/src/st_pad.cpp, st_train_speed): the Default speed preset from the
 # buttons (L or R: a boost). Neither patch changes this function, so it has no expected word.
 ov026 02102904 instead st_train_speed                # func_ov026_02102924: a TrainSpeedPreset by index
+
+# Spirit Flute accessibility (st_hooks.cpp): exact pipe + built-in auto-blow override, virtual stylus hold, and optional Lokomo duet auto-pass.
+ov012 020b7ad4 instead st_flute_touch_active
+ov012 020b7eb4 before st_flute_update
+ov063 0215ea54 before st_duet_update
+ov063 0215e860 before st_duet_judge

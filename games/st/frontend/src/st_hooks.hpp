@@ -54,4 +54,9 @@ bool link_free_frame();
 void set_pad_debug(bool on);
 bool pad_debug();
 
+// Spirit Flute accessibility (st_hooks.cpp): exact pipe (0..5, -1 none) + blow override, and optional duet auto-pass.
+void set_flute_override(int pipe, bool blow);
+void set_flute_auto_duet(bool on);
+void clear_duet_override();
+
 }  // namespace st
