@@ -7,6 +7,7 @@
 // composite pass below.
 #include "deko_renderer.hpp"
 #include "gpu2d_probe.hpp"  // (opt9 probe: frame_time 2D sub-split)
+#include "ntr/runtime.hpp"  // (opt9 probe: ntr::present_probe)
 
 #include <algorithm>
 #include <chrono>
