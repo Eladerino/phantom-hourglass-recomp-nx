@@ -79,6 +79,9 @@ struct VideoSettings {
     bool deko_diag = false;          // deko3d (Switch): the bring-up [diag] log lines and frame dumps (testing only)
     bool present_thread = true;      // deko3d (Switch): the frontend presents on its own thread (opt12, default on since opt13): GetFramebuffers
                                      // does not wait the frame's fence; the presenter waits it via wait_frame_fence
+    bool present_zerocopy = false;   // deko3d (Switch): the opt15 spike's zero-copy present (needs present_thread): VBlank skips the
+                                     // staging readback and the frontend presents the render targets through a deko swapchain
+                                     // instead of the GL presenter (screens only; menu/text suppressed in the spike)
 };
 
 // One finished frame of both screens.
@@ -225,6 +228,16 @@ public:
     // A no-op for other renderers and slots. Thread-safe: the slot's fence lives in stable storage in the
     // renderer, and the game thread does not wait it in this mode.
     virtual void wait_frame_fence(int slot) {}
+
+    // The opt15 spike's zero-copy present (deko3d on Switch; no-ops / false elsewhere): arm the
+    // renderer's swapchain present (the GL presenter must be stopped first — the window has one
+    // owner), present one frame's two screens through it at the given window rects, and disarm.
+    virtual bool present_zerocopy_begin() { return false; }
+    virtual bool present_zerocopy_frame(int slot, float tx, float ty, float tw, float th, float bx, float by,
+                                        float bw, float bh, bool top_shown, bool bottom_shown) {
+        return false;
+    }
+    virtual void present_zerocopy_end() {}
 };
 
 // The microphone: while on, the DS's mic hears loud noise, as when the player blows into it or shouts (a button can

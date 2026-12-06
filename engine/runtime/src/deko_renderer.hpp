@@ -75,6 +75,15 @@ public:
     void set_present_thread(bool on) { present_thread_ = on; }
     int last_slot_index() const { return int(last_slot_); }
     void WaitPresentSlot(int slot);
+    // opt15 spike (zero-copy present; zerocopy-present-design.md): when armed by apply_video
+    // (present_zerocopy, ANDed with present_thread), VBlank skips the staging readback and the
+    // frontend presents the final render targets through a deko swapchain on the default window,
+    // driven by the three calls below at the frontend's drain points.
+    void set_present_zerocopy(bool on) { present_zerocopy_ = on; }
+    bool ZerocopyBegin();
+    bool ZerocopyPresent(int slot, float tx, float ty, float tw, float th, float bx, float by, float bw,
+                         float bh, bool top_shown, bool bottom_shown);
+    void ZerocopyEnd();
     bool NeedsShaderCompile() override;
     void ShaderCompileStep(int& current, int& count) override;
 
@@ -128,6 +137,7 @@ private:
     bool make_image(uint32_t w, uint32_t h, DkImageFormat format, uint32_t flags,
                     DkImage* out, DkMemBlock* mem_out);
     void render_screen(int ystart, int yend);  // final composite for a span
+    void wait_slot_fences(int slot);  // the split fence wait (fence_render_ then fence_), opt15 instrument
     void bind_final_pass_state();
     DkGpuAddr bump_alloc(uint32_t size, uint32_t align = 16);
     void* bump_cpu(DkGpuAddr gpu) const;
@@ -140,6 +150,7 @@ private:
     DkCmdBuf cmd_[2] = {};        // one per frame slot
     DkMemBlock cmdmem_[2] = {};   // one per frame slot
     DkFence fence_[2] = {};       // one per frame slot (zero-initialised opaque)
+    DkFence fence_render_[2] = {};  // opt15 instrument: signalled after the composite, before the readback copies
     bool fenced_[2] = {};         // true once the slot's fence has been signalled
     uint32_t slot_ = 0;           // slot being recorded into
     uint32_t last_slot_ = 0;      // slot of the most recently submitted frame
@@ -218,4 +229,23 @@ private:
     double vblank_s_ = 0;
     double wait_s_ = 0;  // GetFramebuffers' fence waits
     uint64_t vblank_n_ = 0;
+    // opt15 instrument: the fence wait split at fence_render_ (render vs copy/completion), counted
+    // in wait_slot_fences and printed with the 60-frame witness.
+    double fence_render_wait_s_ = 0, fence_copy_wait_s_ = 0;
+    uint64_t fence_split_n_ = 0;
+    // opt15 spike: the zero-copy present state (a second queue + swapchain on the same device).
+    bool present_zerocopy_ = false;  // see set_present_zerocopy
+    bool zc_armed_ = false;
+    DkQueue zc_queue_ = nullptr;
+    DkCmdBuf zc_cmd_ = nullptr;
+    DkMemBlock zc_cmdmem_ = nullptr;
+    DkSwapchain zc_swapchain_ = nullptr;
+    static constexpr uint32_t kZcImages = 2;
+    static constexpr uint32_t kZcCmdSize = 256u << 10;
+    DkImage zc_images_[kZcImages] = {};
+    DkMemBlock zc_img_mem_ = nullptr;
+    DkFence zc_done_fence_[2] = {};  // signalled by the present queue after a frame's blits
+    bool zc_present_pending_ = false;  // a present of last_slot_'s frame is submitted (presenter-side write, VBlank reads)
+    double zc_acquire_s_ = 0, zc_acquire_max_s_ = 0, zc_submit_s_ = 0;
+    uint64_t zc_present_n_ = 0;
 };

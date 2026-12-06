@@ -1609,6 +1609,36 @@ void RuntimeImpl::wait_frame_fence(int slot) {
 #endif
 }
 
+// opt15 spike: the zero-copy present forwards (the deko renderer owns the swapchain and the
+// present queue; other renderers keep the base class's no-ops).
+bool RuntimeImpl::present_zerocopy_begin() {
+#ifdef __SWITCH__
+    if (!nds) return false;
+    melonDS::NDS& n = *nds;
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) return deko->ZerocopyBegin();
+#endif
+    return false;
+}
+
+bool RuntimeImpl::present_zerocopy_frame(int slot, float tx, float ty, float tw, float th, float bx, float by,
+                                         float bw, float bh, bool top_shown, bool bottom_shown) {
+#ifdef __SWITCH__
+    if (!nds) return false;
+    melonDS::NDS& n = *nds;
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer()))
+        return deko->ZerocopyPresent(slot, tx, ty, tw, th, bx, by, bw, bh, top_shown, bottom_shown);
+#endif
+    return false;
+}
+
+void RuntimeImpl::present_zerocopy_end() {
+#ifdef __SWITCH__
+    if (!nds) return;
+    melonDS::NDS& n = *nds;
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) deko->ZerocopyEnd();
+#endif
+}
+
 // Software when there is no usable context at all.
 void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::NDS& n = *nds;
@@ -1703,6 +1733,11 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     // (opt12: the presenter-thread gate lives on the live deko renderer, whichever apply created it.)
     if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) deko->set_present_thread(s.present_thread);
     if (s.present_thread) log("video: presenter thread on: the deko fence wait moves to the presenter thread\n");
+    // (opt15 spike: zero-copy needs the presenter thread's fence discipline; it arms on the live
+    // renderer here and the frontend drives the swapchain at its drain points.)
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer()))
+        deko->set_present_zerocopy(s.present_zerocopy && s.present_thread);
+    if (s.present_zerocopy) log("video: zero-copy present asked (opt15 spike: screens only)\n");
 #endif
     video_ = s;
     video_applied_ = true;

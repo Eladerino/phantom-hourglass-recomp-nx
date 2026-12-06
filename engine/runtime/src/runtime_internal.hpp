@@ -80,6 +80,10 @@ public:
     void request_load_state(std::vector<uint8_t> state) override;
     uint32_t peek32(uint32_t address) const override;
     void wait_frame_fence(int slot) override;
+    bool present_zerocopy_begin() override;
+    bool present_zerocopy_frame(int slot, float tx, float ty, float tw, float th, float bx, float by, float bw,
+                                float bh, bool top_shown, bool bottom_shown) override;
+    void present_zerocopy_end() override;
 
     // ---- save states (savestate.cpp) ----
     bool save_requested() const { return save_requested_; }

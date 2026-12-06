@@ -9,11 +9,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 
 #include <sys/stat.h>  // mkdir (black-screen dump)
+
+#include <switch.h>  // nwindowGetDefault (the opt15 spike's swapchain)
 
 #include "NDS.h"  // melonDS::NDS (full definition, for nds.GPU in the ctor)
 #include "deko_renderer2d.hpp"
@@ -432,6 +435,7 @@ void DekoRenderer::cleanup() {
     if (!device_ && !queue_) return;
     // A frame may still be running (VBlank no longer waits for its own).
     if (queue_) dkQueueWaitIdle(queue_);
+    ZerocopyEnd();  // (opt15 spike: the present queue + swapchain die before the device)
     // DESTRUCTION ORDER (critical): the engines are owned by the base as
     // unique_ptr<Renderer2D> and would be destroyed AFTER this class's
     // members — so destroy them explicitly FIRST, while the device still
@@ -762,23 +766,33 @@ void DekoRenderer::VBlank() {
 
     if (GPU.CaptureEnable) do_capture(last_cap_line_, 192);
 
+    // (opt15 instrument: the render fence signals here — the composite (and any capture) is
+    // recorded, the readback copies are not — so a waiter can split its fence wait into the
+    // render/completion part and the copy part. In zero-copy mode there are no copies, and this
+    // fence is nearly the whole wait.)
+    dkCmdBufSignalFence(cmd, &fence_render_[s], true);
+
     last_line_ = 0;
     last_cap_line_ = 0;
 
-    // Readback: both RTs into this slot's staging buffers.
-    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
-    for (int screen = 0; screen < 2; screen++) {
-        DkImageView v;
-        dkImageViewDefaults(&v, &rt_[screen]);
-        const DkImageRect rect{0, 0, 0, screen_w(), screen_h(), 1};
-        const DkCopyBuf dst{dkMemBlockGetGpuAddr(staging_[s][screen]), 0, 0};
-        dkCmdBufCopyImageToBuffer(cmd, &v, &rect, &dst, 0);
+    // Readback: both RTs into this slot's staging buffers. (opt15 spike: skipped entirely in
+    // zero-copy mode — the presenter blits the RTs themselves; the staging path stays for the
+    // off mode, and GetFramebuffers' pointers are stale while the mode is on.)
+    if (!present_zerocopy_) {
+        dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+        for (int screen = 0; screen < 2; screen++) {
+            DkImageView v;
+            dkImageViewDefaults(&v, &rt_[screen]);
+            const DkImageRect rect{0, 0, 0, screen_w(), screen_h(), 1};
+            const DkCopyBuf dst{dkMemBlockGetGpuAddr(staging_[s][screen]), 0, 0};
+            dkCmdBufCopyImageToBuffer(cmd, &v, &rect, &dst, 0);
+        }
     }
     // Black-screen instrument: on the dump frames, also read back both 2D
     // engines' composited outputs (OutputTex A/B, RGBA8_Uint, DS 6-bit
     // values << 2), so the dump shows whether the engines or the final
     // pass lose the picture.
-    const bool dump_frame = g_deko_diag && (f == 60 || f == 600 || f == 1800 || f == 3000);
+    const bool dump_frame = !present_zerocopy_ && g_deko_diag && (f == 60 || f == 600 || f == 1800 || f == 3000);
     if (dump_frame && rend2d_a_ && rend2d_b_) {
         rend2d_a_->dump_record();
         rend2d_b_->dump_record();
@@ -809,6 +823,16 @@ void DekoRenderer::VBlank() {
         std::fprintf(stderr, "[diag] VBlank frame %llu fence signaled\n",
                      (unsigned long long)f);
         std::fflush(stderr);
+    }
+    // (opt15 spike: the RT pair is single, not per-slot — in zero-copy mode the present queue's
+    // blit of the PREVIOUS frame reads the same RTs this frame's composite is about to write.
+    // The mailbox gate cannot order them (this submit precedes the gate wait for this frame), so
+    // wait here, on the game thread, for the previous frame's blit fence. The blit is short and
+    // the wait is charged to the vblank submit witness; the presenter never waits on this thread,
+    // so it cannot deadlock.)
+    if (present_zerocopy_ && zc_present_pending_) {
+        dkFenceWait(&zc_done_fence_[last_slot_], -1);
+        zc_present_pending_ = false;
     }
     dkQueueSubmitCommands(queue_, dkCmdBufFinishList(cmd));
     if (diag_window) {
@@ -907,6 +931,26 @@ void DekoRenderer::VBlank() {
         if (capture_spans_ || capture_syncs_)
             spike_log("capture: %llu spans, %llu VRAM syncs since boot",
                       (unsigned long long)capture_spans_, (unsigned long long)capture_syncs_);
+        if (fence_split_n_) {
+            spike_log("fence split: render-wait avg %.3f ms copy-wait avg %.3f ms over %llu waits",
+                      fence_render_wait_s_ / static_cast<double>(fence_split_n_) * 1000.0,
+                      fence_copy_wait_s_ / static_cast<double>(fence_split_n_) * 1000.0,
+                      (unsigned long long)fence_split_n_);
+            fence_render_wait_s_ = 0;
+            fence_copy_wait_s_ = 0;
+            fence_split_n_ = 0;
+        }
+        if (zc_present_n_) {
+            spike_log("zerocopy: acquire avg %.3f ms (max %.3f ms) submit avg %.3f ms over %llu presents",
+                      zc_acquire_s_ / static_cast<double>(zc_present_n_) * 1000.0,
+                      zc_acquire_max_s_ * 1000.0,
+                      zc_submit_s_ / static_cast<double>(zc_present_n_) * 1000.0,
+                      (unsigned long long)zc_present_n_);
+            zc_acquire_s_ = 0;
+            zc_acquire_max_s_ = 0;
+            zc_submit_s_ = 0;
+            zc_present_n_ = 0;
+        }
         wait_s_ = 0;
         vblank_s_ = 0;
         vblank_n_ = 0;
@@ -1119,9 +1163,7 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     // emulation of the next frame starts while the GPU finishes this one. deko_diag still waits
     // here: its pixel scan below reads the staging on this thread.)
     if (!present_thread_ || g_deko_diag) {
-        const auto w0 = std::chrono::steady_clock::now();
-        dkFenceWait(&fence_[last_slot_], -1);
-        wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
+        wait_slot_fences(last_slot_);
         dkMemBlockFlushCpuCache(staging_[last_slot_][0], 0, frame_bytes());
         dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, frame_bytes());
     }
@@ -1165,11 +1207,167 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
 // VBlank log's "framebuffer wait avg" keeps measuring it — now on the presenter thread.
 void DekoRenderer::WaitPresentSlot(int slot) {
     if (!ready_ || slot < 0 || slot > 1) return;
-    const auto w0 = std::chrono::steady_clock::now();
-    dkFenceWait(&fence_[slot], -1);
-    wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
+    wait_slot_fences(slot);
     dkMemBlockFlushCpuCache(staging_[slot][0], 0, frame_bytes());
     dkMemBlockFlushCpuCache(staging_[slot][1], 0, frame_bytes());
+}
+
+// opt15 instrument: the fence wait, split at fence_render_ (signalled after the composite,
+// before the readback copies): the time to the render fence is the frame's render+composite
+// completion; the rest, to fence_ itself, is the copy's completion. Both halves accumulate for
+// the 60-frame witness; wait_s_ keeps the total, as before.
+void DekoRenderer::wait_slot_fences(int slot) {
+    const auto t0 = std::chrono::steady_clock::now();
+    dkFenceWait(&fence_render_[slot], -1);
+    const auto t1 = std::chrono::steady_clock::now();
+    dkFenceWait(&fence_[slot], -1);
+    const auto t2 = std::chrono::steady_clock::now();
+    fence_render_wait_s_ += std::chrono::duration<double>(t1 - t0).count();
+    fence_copy_wait_s_ += std::chrono::duration<double>(t2 - t1).count();
+    wait_s_ += std::chrono::duration<double>(t2 - t0).count();
+    fence_split_n_++;
+}
+
+// ---------------------------------------------------------------------------
+// opt15 spike: the zero-copy present. A second queue on the same device owns a
+// swapchain on the default window; per frame it GPU-waits the frame's fence,
+// blits the two final RTs into the acquired swapchain image at the frontend's
+// view rects, signals the slot's blit fence (VBlank waits it before the next
+// frame's composite reuses the single RT pair) and presents. No CPU readback,
+// no cache flushes, no GL. The shape follows Aurora's dk_present and the
+// devkitPro deko_basic example.
+// ---------------------------------------------------------------------------
+
+bool DekoRenderer::ZerocopyBegin() {
+    if (zc_armed_) return true;
+    if (!ready_ || !device_) return false;
+    DkQueueMaker qm;
+    dkQueueMakerDefaults(&qm, device_);
+    qm.flags = DkQueueFlags_Graphics | DkQueueFlags_MediumPrio | DkQueueFlags_DisableZcull;
+    qm.commandMemorySize = kCmdSize;
+    qm.flushThreshold = kCmdSize / 8;
+    zc_queue_ = dkQueueCreate(&qm);
+    if (!zc_queue_) {
+        spike_log("zerocopy: present queue create failed");
+        return false;
+    }
+    DkCmdBufMaker cm;
+    dkCmdBufMakerDefaults(&cm, device_);
+    zc_cmd_ = dkCmdBufCreate(&cm);
+    zc_cmdmem_ = make_memblock(kZcCmdSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+    if (!zc_cmd_ || !zc_cmdmem_) {
+        spike_log("zerocopy: present cmdbuf alloc failed");
+        ZerocopyEnd();
+        return false;
+    }
+    // Swapchain images: the handheld framebuffer size, presentable + renderable (the clear).
+    DkImageLayoutMaker m;
+    dkImageLayoutMakerDefaults(&m, device_);
+    m.format = DkImageFormat_RGBA8_Unorm;
+    m.dimensions[0] = 1280;
+    m.dimensions[1] = 720;
+    m.mipLevels = 1;
+    m.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_HwCompression;
+    DkImageLayout lay;
+    dkImageLayoutInitialize(&lay, &m);
+    const uint32_t img_size = align_up(static_cast<uint32_t>(dkImageLayoutGetSize(&lay)),
+                                       static_cast<uint32_t>(dkImageLayoutGetAlignment(&lay)));
+    zc_img_mem_ = make_memblock(img_size * kZcImages, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
+    if (!zc_img_mem_) {
+        spike_log("zerocopy: swapchain image alloc failed");
+        ZerocopyEnd();
+        return false;
+    }
+    const DkImage* imgs[kZcImages];
+    for (uint32_t i = 0; i < kZcImages; i++) {
+        dkImageInitialize(&zc_images_[i], &lay, zc_img_mem_, i * img_size);
+        imgs[i] = &zc_images_[i];
+    }
+    DkSwapchainMaker sm;
+    dkSwapchainMakerDefaults(&sm, device_, nwindowGetDefault(), imgs, kZcImages);
+    zc_swapchain_ = dkSwapchainCreate(&sm);
+    if (!zc_swapchain_) {
+        spike_log("zerocopy: dkSwapchainCreate failed (window ownership?)");
+        ZerocopyEnd();
+        return false;
+    }
+    dkSwapchainSetSwapInterval(zc_swapchain_, 0);  // (the game thread's pace() stays the sole pacer)
+    zc_armed_ = true;
+    spike_log("zerocopy: swapchain armed (1280x720 x%u on the default window)", kZcImages);
+    return true;
+}
+
+bool DekoRenderer::ZerocopyPresent(int slot, float tx, float ty, float tw, float th, float bx, float by,
+                                   float bw, float bh, bool top_shown, bool bottom_shown) {
+    if (!zc_armed_ || slot < 0 || slot > 1) return false;
+    const auto a0 = std::chrono::steady_clock::now();
+    const int img = dkQueueAcquireImage(zc_queue_, zc_swapchain_);
+    const auto a1 = std::chrono::steady_clock::now();
+    if (img < 0) {
+        spike_log("zerocopy: acquire failed");
+        return false;
+    }
+    DkCmdBuf cmd = zc_cmd_;
+    dkCmdBufClear(cmd);
+    dkCmdBufAddMemory(cmd, zc_cmdmem_, 0, kZcCmdSize - kCmdSlack);
+    // GPU-side ordering: this queue's work for the frame starts only when the render queue's
+    // frame is complete — the CPU fence wait and the cache flushes are gone.
+    dkCmdBufWaitFence(cmd, &fence_[slot]);
+    dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image);
+    DkImageView dv;
+    dkImageViewDefaults(&dv, &zc_images_[img]);
+    // Black first (the GL presenter's begin() clears too): the bars around the screens.
+    dkCmdBufBindRenderTarget(cmd, &dv, nullptr);
+    dkCmdBufClearColorFloat(cmd, 0, 0xF, 0, 0, 0, 1);
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    const auto blit = [&](int screen, float fx, float fy, float fw, float fh) {
+        if (fw < 1.0f || fh < 1.0f) return;
+        DkImageView sv;
+        dkImageViewDefaults(&sv, &rt_[screen]);
+        const DkImageRect sr{0, 0, 0, screen_w(), screen_h(), 1};
+        const DkImageRect dr{static_cast<uint32_t>(std::max(0, static_cast<int>(std::lround(fx)))),
+                             static_cast<uint32_t>(std::max(0, static_cast<int>(std::lround(fy)))), 0,
+                             static_cast<uint32_t>(std::max(1, static_cast<int>(std::lround(fw)))),
+                             static_cast<uint32_t>(std::max(1, static_cast<int>(std::lround(fh)))), 1};
+        // (No R/B swap: the RTs are true RGBA8 images, unlike the BGRA staging bytes the GL
+        // path uploads. Nearest, matching the frontend's default smooth=0.)
+        dkCmdBufBlitImage(cmd, &sv, &sr, &dv, &dr, DkBlitFlag_FilterNearest, 0);
+    };
+    if (top_shown) blit(0, tx, ty, tw, th);
+    if (bottom_shown) blit(1, bx, by, bw, bh);
+    dkCmdBufSignalFence(cmd, &zc_done_fence_[slot], true);
+    dkQueueSubmitCommands(zc_queue_, dkCmdBufFinishList(cmd));
+    dkQueueFlush(zc_queue_);
+    const auto a2 = std::chrono::steady_clock::now();
+    dkQueuePresentImage(zc_queue_, zc_swapchain_, img);
+    zc_present_pending_ = true;
+    const double acq = std::chrono::duration<double>(a1 - a0).count();
+    zc_acquire_s_ += acq;
+    zc_acquire_max_s_ = std::max(zc_acquire_max_s_, acq);
+    zc_submit_s_ += std::chrono::duration<double>(a2 - a1).count();
+    zc_present_n_++;
+    return true;
+}
+
+void DekoRenderer::ZerocopyEnd() {
+    if (!zc_armed_ && !zc_queue_ && !zc_swapchain_) {
+        zc_present_pending_ = false;
+        return;
+    }
+    if (zc_queue_) dkQueueWaitIdle(zc_queue_);
+    if (zc_swapchain_) dkSwapchainDestroy(zc_swapchain_);
+    if (zc_cmd_) dkCmdBufDestroy(zc_cmd_);
+    if (zc_cmdmem_) dkMemBlockDestroy(zc_cmdmem_);
+    if (zc_img_mem_) dkMemBlockDestroy(zc_img_mem_);
+    if (zc_queue_) dkQueueDestroy(zc_queue_);
+    zc_swapchain_ = nullptr;
+    zc_cmd_ = nullptr;
+    zc_cmdmem_ = nullptr;
+    zc_img_mem_ = nullptr;
+    zc_queue_ = nullptr;
+    zc_armed_ = false;
+    zc_present_pending_ = false;
+    spike_log("zerocopy: swapchain disarmed");
 }
 
 bool DekoRenderer::NeedsShaderCompile() {

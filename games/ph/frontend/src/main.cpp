@@ -380,6 +380,9 @@ struct Settings {
     bool present_thread = true;   // present on the presenter thread (opt12, default on since opt13; Switch, a flight toggle, not a menu
                                   // row): draw() splits into prepare (game thread) + render (presenter thread),
                                   // one frame in flight, and the deko fence wait moves to the presenter.
+    bool present_zerocopy = false;  // the opt15 spike's zero-copy present (Switch, a flight toggle, not a menu row): the deko
+                                    // swapchain presents the screens directly (needs present_thread); menu, HD text,
+                                    // subtitles, thumbnails and toasts are NOT drawn in this mode.
     bool spi_instant = true;   // touchscreen/mic SPI bytes complete at once
     bool mic_fast = true;      // the silent mic sampler runs natively (ARM7 timer IRQ masked)
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
@@ -445,6 +448,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "spi_instant") s.spi_instant = v == "1";
         else if (k == "rtc_batch") s.rtc_batch = std::clamp(std::atoi(v.c_str()), 1, 64);
         else if (k == "present_thread") s.present_thread = v == "1";
+        else if (k == "present_zerocopy") s.present_zerocopy = v == "1";
         else if (k == "spu_batch") s.spu_batch = std::clamp(std::atoi(v.c_str()), 1, 32);
         else if (k == "mic_fast") s.mic_fast = v == "1";
         else if (k == "sync_cycles") s.sync_cycles = std::clamp(std::atoi(v.c_str()), 16, 4096);
@@ -503,6 +507,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "rtc_batch=" << s.rtc_batch << "\n";
     f << "spu_batch=" << s.spu_batch << "\n";
     f << "present_thread=" << (s.present_thread ? 1 : 0) << "\n";
+    f << "present_zerocopy=" << (s.present_zerocopy ? 1 : 0) << "\n";
     f << "mic_fast=" << (s.mic_fast ? 1 : 0) << "\n";
     f << "sync_cycles=" << s.sync_cycles << "\n";
     f << "sync_after_frame=" << s.sync_after_frame << "\n";
@@ -538,6 +543,7 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.deko_diag = s.deko_diag;
     v.present_thread = s.present_thread;  // (opt12: deko3d's fence wait moves to the presenter thread)
+    v.present_zerocopy = s.present_zerocopy;  // (opt15 spike: the zero-copy swapchain present)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.interp;  // (3D at 60 fps: the geometry engine blends scenes; needs no GPU
                                // renderer — apply_video creates gx::Streams for it regardless of renderer.
@@ -1277,6 +1283,69 @@ private:
     std::atomic<bool> presenter_display_lost_{false};
     uint64_t present_entered_ = 0, present_presented_ = 0, present_gate_waits_ = 0, present_render_menu_n_ = 0;
     double present_gate_ms_ = 0, present_render_ms_ = 0, present_fence_ms_ = 0, present_render_menu_ms_ = 0;
+    // (opt15 spike: the zero-copy present's frontend state. While armed, draw() presents on the
+    // game thread through the runtime's swapchain and draw_render never runs.)
+    bool zc_active_ = false;
+    bool zc_failed_ = false;  // (arm or present failed: the GL path runs the rest of the session)
+
+    // The opt15 spike's screens-only present: while present_zerocopy is on (with present_thread
+    // and the deko renderer), the GL presenter is stopped and each frame is waited (the same
+    // fence wait the presenter thread does) and blitted through the deko swapchain from here, on
+    // the game thread. One frame in flight by construction: this frame's present completes
+    // before the next frame is emulated. Returns true when the frame was presented this way.
+    bool zerocopy_draw(const ntr::Frame& frame, const PreparedDraw& prep, bool count_game_frame) {
+        const bool want = prep.view.present_zerocopy && prep.view.present_thread && rt_ &&
+                          rt_->video().renderer == ntr::Renderer::Deko && !s_.paused.load();
+        if (!want) {
+            if (zc_active_) {
+                rt_->present_zerocopy_end();
+                zc_active_ = false;
+            }
+            return false;
+        }
+        if (zc_failed_) return false;
+        if (!zc_active_) {
+            stop_presenter();  // (the window has one owner: the GL presenter drains and joins first)
+            if (!rt_->present_zerocopy_begin()) {
+                zc_failed_ = true;
+                std::fprintf(stderr, "present-zerocopy: the swapchain could not arm; the GL presenter runs this session\n");
+                return false;
+            }
+            zc_active_ = true;
+            std::fprintf(stderr, "present-zerocopy: on (opt15 spike: screens only, menu/text suppressed)\n");
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        if (frame.fb_slot >= 0) rt_->wait_frame_fence(frame.fb_slot);
+        const auto t1 = std::chrono::steady_clock::now();
+        const ntr::Views& v = prep.views;
+        const bool ok = rt_->present_zerocopy_frame(frame.fb_slot, v.top.x, v.top.y, v.top.w, v.top.h,
+                                                    v.bottom.x, v.bottom.y, v.bottom.w, v.bottom.h,
+                                                    v.top_shown, v.bottom_shown);
+        const auto t2 = std::chrono::steady_clock::now();
+        if (!ok) {
+            rt_->present_zerocopy_end();
+            zc_active_ = false;
+            zc_failed_ = true;
+            std::fprintf(stderr, "present-zerocopy: a present failed; the GL presenter runs this session\n");
+            return false;
+        }
+        if (count_game_frame) fps_frames_++;
+        present_fence_ms_ += std::chrono::duration<double, std::milli>(t1 - t0).count();
+        present_render_ms_ += std::chrono::duration<double, std::milli>(t2 - t1).count();
+        present_presented_++;
+        present_entered_++;
+        if (present_entered_ % 600 == 0) {
+            const double n = present_presented_ ? double(present_presented_) : 1.0;
+            std::fprintf(stderr,
+                         "present-thread: entered %llu presented %llu gate waits %llu (%.1f ms) render avg %.2f ms fence avg %.2f ms, menu-open render avg %.2f ms (%llu frames)\n",
+                         (unsigned long long)present_entered_, (unsigned long long)present_presented_,
+                         (unsigned long long)present_gate_waits_, present_gate_ms_, present_render_ms_ / n,
+                         present_fence_ms_ / n,
+                         present_render_menu_n_ ? present_render_menu_ms_ / double(present_render_menu_n_) : 0.0,
+                         (unsigned long long)present_render_menu_n_);
+        }
+        return true;
+    }
 #endif  // __SWITCH__
 
     // Shows the frame: prepare on the game thread, then the GL render — inline here (the setting
@@ -1298,6 +1367,7 @@ private:
         PreparedDraw prep;
         if (!prepare_draw(frame, &prep)) return;
 #ifdef __SWITCH__
+        if (zerocopy_draw(frame, prep, count_game_frame)) return;
         if (prep.view.present_thread && gl_ && !presenter_failed_ && !s_.paused.load() &&
             present_frame(frame, prep, count_game_frame))
             return;
@@ -1810,6 +1880,12 @@ private:
 // back on the calling (game) thread, so later drawing and gl.shutdown() work as before.
 void Host::stop_presenter() {
 #ifdef __SWITCH__
+    // (opt15 spike: disarm the zero-copy present too — it shares the drain points, and its
+    // swapchain must die before the runtime does.)
+    if (zc_active_) {
+        if (rt_) rt_->present_zerocopy_end();
+        zc_active_ = false;
+    }
     if (!presenter_started_) return;
     drain_presenter();
     {
