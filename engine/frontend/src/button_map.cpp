@@ -42,8 +42,14 @@ const PadName kPadNames[kPadCount] = {
 };
 
 // SDL scancodes (USB HID usage ids) of the default keys.
-constexpr int kKeyA = 4, kKeyS = 22, kKeyQ = 20, kKeyW = 26, kKeyX = 27, kKeyZ = 29, kKeyReturn = 40,
+constexpr int kKeyA = 4, kKeyC = 6, kKeyD = 7, kKeyE = 8, kKeyI = 12, kKeyJ = 13, kKeyK = 14, kKeyM = 16,
+              kKeyQ = 20, kKeyS = 22, kKeyU = 24, kKeyW = 26, kKeyX = 27, kKeyZ = 29, kKeyReturn = 40,
               kKeyBackspace = 42, kKeyRight = 79, kKeyLeft = 80, kKeyDown = 81, kKeyUp = 82, kKeyRShift = 229;
+
+constexpr std::array<int, kDsButtons> kDefaultKeys = {kKeyX, kKeyZ, kKeyS, kKeyA, kKeyQ, kKeyW,
+                                                      kKeyReturn, kKeyRShift, kKeyUp, kKeyDown, kKeyLeft, kKeyRight};
+constexpr std::array<int, kDsButtons> kWasdKeys = {kKeyK, kKeyJ, kKeyI, kKeyU, kKeyQ, kKeyE,
+                                                   kKeyReturn, kKeyBackspace, kKeyW, kKeyS, kKeyA, kKeyD};
 
 bool ds_ok(int ds) { return ds >= 0 && ds < kDsButtons; }
 
@@ -71,8 +77,10 @@ ButtonMap default_button_map() {  // (the Xbox layout: most controllers on PC an
     ButtonMap m;
     m.pad = {kPadSouth, kPadEast, kPadWest, kPadNorth, kPadLeftShoulder, kPadRightShoulder,
              kPadStart, kPadBack, kPadUp, kPadDown, kPadLeft, kPadRight};
-    m.key = {kKeyX, kKeyZ, kKeyS, kKeyA, kKeyQ, kKeyW, kKeyReturn, kKeyRShift, kKeyUp, kKeyDown, kKeyLeft, kKeyRight};
+    m.key = kDefaultKeys;
     m.select_key2 = kKeyBackspace;
+    m.blow_key = kKeyM;
+    m.lid_key = kKeyC;
     return m;
 }
 
@@ -93,6 +101,26 @@ PadLayout pad_layout(const ButtonMap& m) {
     return PadLayout::Custom;
 }
 
+KeyLayout key_layout(const ButtonMap& m) {
+    if (m.key == kDefaultKeys) return KeyLayout::Default;
+    if (m.key == kWasdKeys) return KeyLayout::Wasd;
+    return KeyLayout::Custom;
+}
+
+void apply_default_keys(ButtonMap& m) {
+    m.key = kDefaultKeys;
+    m.select_key2 = kKeyBackspace;
+    m.blow_key = kKeyM;
+    m.lid_key = kKeyC;
+}
+
+void apply_wasd_keys(ButtonMap& m) {
+    m.key = kWasdKeys;
+    m.select_key2 = 0;
+    m.blow_key = kKeyM;
+    m.lid_key = kKeyC;
+}
+
 bool bind_pad(ButtonMap& m, int ds, int pad) {
     if (!ds_ok(ds) || (pad != kPadNone && (pad < 0 || pad >= kPadCount || pad_reserved(pad)))) return false;
     if (pad != kPadNone)
@@ -105,12 +133,29 @@ bool bind_pad(ButtonMap& m, int ds, int pad) {
 bool bind_key(ButtonMap& m, int ds, int scancode) {
     if (!ds_ok(ds) || scancode < 0) return false;
     if (scancode != 0) {
+        const int prev = m.key[size_t(ds)];
         for (int i = 0; i < kDsButtons; i++)
-            if (i != ds && m.key[size_t(i)] == scancode) m.key[size_t(i)] = m.key[size_t(ds)];
+            if (i != ds && m.key[size_t(i)] == scancode) m.key[size_t(i)] = prev;
+        if (m.blow_key == scancode) m.blow_key = prev;
+        if (m.lid_key == scancode) m.lid_key = prev;
         if (m.select_key2 == scancode) m.select_key2 = 0;
     }
     m.key[size_t(ds)] = scancode;
     if (ds == kDsSelect) m.select_key2 = 0;
+    return true;
+}
+
+bool bind_extra_key(int& slot, ButtonMap& m, int scancode) {
+    if (scancode < 0) return false;
+    if (scancode != 0) {
+        const int prev = slot;
+        for (int i = 0; i < kDsButtons; i++)
+            if (m.key[size_t(i)] == scancode) m.key[size_t(i)] = prev;
+        if (&slot != &m.blow_key && m.blow_key == scancode) m.blow_key = prev;
+        if (&slot != &m.lid_key && m.lid_key == scancode) m.lid_key = prev;
+        if (m.select_key2 == scancode) m.select_key2 = 0;
+    }
+    slot = scancode;
     return true;
 }
 
