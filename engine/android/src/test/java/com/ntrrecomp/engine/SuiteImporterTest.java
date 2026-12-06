@@ -11,6 +11,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.*;
 
@@ -67,5 +69,31 @@ public class SuiteImporterTest {
         assertFalse(new File(dstFiles, "rom/azee.nds").exists());
         // Source files remain untouched.
         assertTrue(new File(srcFiles, "saves/azee.sav").isFile());
+    }
+
+    @Test
+    public void importBundleRejectsUnlistedFiles() throws IOException {
+        final ByteArrayOutputStream zipOut = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(zipOut)) {
+            zos.putNextEntry(new ZipEntry("saves/azee.sav"));
+            zos.write("TAMPERED_SAVE".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("manifest.json"));
+            zos.write("{\"version\":1,\"files\":[]}".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        final File dstFiles = tmp.newFolder("dst_unlisted");
+        final byte[] originalSave = "ORIGINAL_SAVE".getBytes(StandardCharsets.UTF_8);
+        writeBytes(new File(dstFiles, "saves/azee.sav"), originalSave);
+
+        final SuiteImporter.ImportResult res = SuiteImporter.importBundle(
+                new ByteArrayInputStream(zipOut.toByteArray()), dstFiles, null);
+
+        assertFalse(res.ok);
+        assertFalse(SuiteImporter.isImported(dstFiles));
+        assertArrayEquals(originalSave, readBytes(new File(dstFiles, "saves/azee.sav")));
+        assertFalse(new File(dstFiles, "migrate_stage").exists());
     }
 }

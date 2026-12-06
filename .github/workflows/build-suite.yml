@@ -129,15 +129,14 @@ jobs:
           Categories=Game;
           DESKTOP
           sed -i 's/^ *//' suite/AppDir/usr/share/applications/phantomtracks.desktop
-          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20250213-2/linuxdeploy-x86_64.AppImage
-          chmod +x linuxdeploy-x86_64.AppImage
+          wget -q -O "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20250213-2/linuxdeploy-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage"
           export APPIMAGE_EXTRACT_AND_RUN=1
-          ./linuxdeploy-x86_64.AppImage --appdir suite/AppDir --output appimage \
+          "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" --appdir suite/AppDir --output appimage \
             -d suite/AppDir/usr/share/applications/phantomtracks.desktop \
             -i suite/AppDir/usr/share/icons/hicolor/256x256/apps/phantomtracks.png
           mkdir -p suite/out
           mv ./*.AppImage suite/out/PhantomTracks-x86_64.AppImage
-          rm -f linuxdeploy-x86_64.AppImage
       - uses: actions/upload-artifact@v6
         with:
           name: PhantomTracks-linux
@@ -188,7 +187,8 @@ jobs:
           suiteKeyPassword: ${{ secrets.SUITE_KEY_PASSWORD || secrets.PH_KEY_PASSWORD }}
         run: |
           chmod +x suite/android/gradlew
-          bash suite/android/gradlew -p suite/android --no-daemon :engine:testDebugUnitTest
+          bash suite/android/gradlew -p suite/android --no-daemon :engine:testDebugUnitTest \
+            -PsuiteSdlSource="$RUNNER_TEMP/sdl3-src"
           bash suite/android/gradlew -p suite/android --no-daemon assembleDebug $SUITE_GRADLE_ARGS \
             -PsuiteSdlSource="$RUNNER_TEMP/sdl3-src" -PsuiteDeviceClang="$RUNNER_TEMP/device-clang" \
             -PsuiteKeystorePassword="$suiteKeystorePassword" -PsuiteKeyAlias="$suiteKeyAlias" -PsuiteKeyPassword="$suiteKeyPassword"

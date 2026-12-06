@@ -18,8 +18,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -54,16 +56,9 @@ final class SuiteImporter {
         return new File(gameFilesDir, MARKER).isFile();
     }
 
-    static String findLegacyAuthority(Context c, String gameId) {
-        final String[] pkgs;
-        if ("ph".equals(gameId)) {
-            pkgs = new String[] {"com.phrecomp.ph", "com.phrecomp.ph.test"};
-        } else if ("st".equals(gameId)) {
-            pkgs = new String[] {"com.strecomp.st", "com.strecomp.st.test"};
-        } else {
-            return null;
-        }
-        for (String pkg : pkgs) {
+    static String findLegacyAuthority(Context c, String[] legacyPackages) {
+        if (legacyPackages == null) return null;
+        for (String pkg : legacyPackages) {
             final String auth = pkg + LegacyExportProvider.SUFFIX;
             final ProviderInfo pi = c.getPackageManager().resolveContentProvider(auth, 0);
             if (pi != null) return auth;
@@ -135,6 +130,7 @@ final class SuiteImporter {
         }
 
         int verified = 0;
+        final Set<String> manifestPaths = new HashSet<>();
         try {
             final JSONObject root = new JSONObject(manifestJson);
             final JSONArray files = root.getJSONArray("files");
@@ -142,13 +138,22 @@ final class SuiteImporter {
                 final JSONObject item = files.getJSONObject(i);
                 final String path = item.getString("path");
                 if (!isAllowedBundlePath(path)) continue;
+                manifestPaths.add(path);
                 final String expectedSha = item.getString("sha256");
                 final long expectedSize = item.getLong("size");
-                if (!expectedSha.equals(actualHashes.get(path)) || Long.valueOf(expectedSize) != actualSizes.get(path).longValue()) {
+                final Long actualSize = actualSizes.get(path);
+                if (!expectedSha.equals(actualHashes.get(path)) || actualSize == null
+                        || expectedSize != actualSize.longValue()) {
                     GameBuilder.deleteTree(stage);
                     return new ImportResult(false, false, 0, false, "Checksum mismatch for " + path);
                 }
                 verified++;
+            }
+            for (String stagedPath : actualHashes.keySet()) {
+                if (!manifestPaths.contains(stagedPath)) {
+                    GameBuilder.deleteTree(stage);
+                    return new ImportResult(false, false, 0, false, "Unexpected file not in manifest: " + stagedPath);
+                }
             }
         } catch (Exception e) {
             GameBuilder.deleteTree(stage);

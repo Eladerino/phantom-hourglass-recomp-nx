@@ -455,7 +455,7 @@ public class NtrLauncherActivity extends Activity {
     }
 
     private void moveFromStandalone() {
-        final String authority = SuiteImporter.findLegacyAuthority(this, cfg.gameId);
+        final String authority = SuiteImporter.findLegacyAuthority(this, cfg.legacyPackages);
         if (authority != null) {
             new Thread(() -> {
                 final SuiteImporter.ImportResult res = SuiteImporter.importFromProvider(

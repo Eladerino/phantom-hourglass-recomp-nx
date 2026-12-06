@@ -82,6 +82,7 @@ public final class SuiteApplication extends NtrApplication {
                 .romGroups(PH_KNOWN)
                 .allReleasesLabel("USA or Europe, clean or patched")
                 .migrateRomExample("your D-pad patched dump")
+                .legacyPackages("com.phrecomp.ph", "com.phrecomp.ph.test")
                 .micSampleLabel("Blow sample button")
                 .buttonActionsHelp("A talks, picks up and attacks what is in front of Link; B swings the sword, "
                         + "Y + B spins, A + a direction rolls, the D-pad runs (Y + D-pad walks), Select + D-pad opens the menus. "
@@ -141,6 +142,7 @@ public final class SuiteApplication extends NtrApplication {
                 .romGroups(ST_USA, ST_EUROPE, ST_EUROPE_REV1)
                 .allReleasesLabel("USA or Europe, clean or patched")
                 .migrateRomExample("your D-pad + QoL patched dump")
+                .legacyPackages("com.strecomp.st", "com.strecomp.st.test")
                 .micSampleLabel("Blow button (the Spirit Flute)")
                 .buttonActionsHelp("On the field the D-pad runs (Y + D-pad walks), A talks and picks up, A + a "
                         + "direction rolls, B swings the sword. On the game's screens, in a conversation and on the train, the "

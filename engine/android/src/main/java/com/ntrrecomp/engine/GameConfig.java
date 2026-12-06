@@ -72,6 +72,7 @@ public final class GameConfig {
     public final RomGroup[] romGroups;
     public final String allReleasesLabel;
     public final String migrateRomExample;
+    public final String[] legacyPackages;
 
     public final String micSampleLabel;
     public final String buttonActionsHelp;
@@ -120,6 +121,7 @@ public final class GameConfig {
         this.romGroups = b.romGroups;
         this.allReleasesLabel = b.allReleasesLabel;
         this.migrateRomExample = b.migrateRomExample;
+        this.legacyPackages = b.legacyPackages != null ? b.legacyPackages : new String[0];
 
         this.micSampleLabel = b.micSampleLabel;
         this.buttonActionsHelp = b.buttonActionsHelp;
@@ -227,6 +229,7 @@ public final class GameConfig {
         private RomGroup[] romGroups = new RomGroup[0];
         private String allReleasesLabel = "USA or Europe";
         private String migrateRomExample = "your patched dump";
+        private String[] legacyPackages = new String[0];
 
         private String micSampleLabel = "Blow sample button";
         private String buttonActionsHelp = "";
@@ -274,6 +277,7 @@ public final class GameConfig {
         public Builder romGroups(RomGroup... v) { romGroups = v; return this; }
         public Builder allReleasesLabel(String v) { allReleasesLabel = v; return this; }
         public Builder migrateRomExample(String v) { migrateRomExample = v; return this; }
+        public Builder legacyPackages(String... v) { legacyPackages = v; return this; }
 
         public Builder micSampleLabel(String v) { micSampleLabel = v; return this; }
         public Builder buttonActionsHelp(String v) { buttonActionsHelp = v; return this; }
