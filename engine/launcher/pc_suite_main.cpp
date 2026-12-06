@@ -575,6 +575,14 @@ int main(int argc, char* argv[]) {
             ntr::parse_pad_map(it->second, view.buttons);
         if (auto it = merged_cfg.find("key_map"); it != merged_cfg.end() && !it->second.empty())
             ntr::parse_key_map(it->second, view.buttons);
+        if (auto it = merged_cfg.find("blow_key"); it != merged_cfg.end() && !it->second.empty()) {
+            const int sc = std::atoi(it->second.c_str());
+            if (sc >= 0 && sc < 512) view.buttons.blow_key = sc;
+        }
+        if (auto it = merged_cfg.find("lid_key"); it != merged_cfg.end() && !it->second.empty()) {
+            const int sc = std::atoi(it->second.c_str());
+            if (sc >= 0 && sc < 512) view.buttons.lid_key = sc;
+        }
 
         const ntr::launcher::Action act = win.run(view);
         if (act == ntr::launcher::Action::Quit) break;
@@ -601,10 +609,16 @@ int main(int argc, char* argv[]) {
             auto sh_cfg = shared_cfg;
             const std::string pm = ntr::pad_map_string(view.buttons);
             const std::string km = ntr::key_map_string(view.buttons);
+            const std::string bk = std::to_string(view.buttons.blow_key);
+            const std::string lk = std::to_string(view.buttons.lid_key);
             game_cfg["pad_map"] = pm;
             game_cfg["key_map"] = km;
+            game_cfg["blow_key"] = bk;
+            game_cfg["lid_key"] = lk;
             sh_cfg["pad_map"] = pm;
             sh_cfg["key_map"] = km;
+            sh_cfg["blow_key"] = bk;
+            sh_cfg["lid_key"] = lk;
             save_ini(active_dir / "settings.ini", game_cfg);
             save_ini(shared_ini_path, sh_cfg);
             continue;

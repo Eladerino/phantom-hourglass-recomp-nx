@@ -1865,20 +1865,8 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
             {"Performance log (developer)", {"Off", "On"}, s.perf_log ? 1 : 0, {true, true}},
             {"Dev menu (developer)", {"Off", "On"}, s.dev ? 1 : 0, {true, true}},
         };
-        const auto sc_name = [](int sc) -> std::string {
-            if (!sc) return "-";
-            const char* n = SDL_GetScancodeName(SDL_Scancode(sc));
-            return (n && *n) ? n : "-";
-        };
-        v.key_layout = int(ntr::key_layout(s.buttons));
-        v.key_bindings.reserve(ntr::kDsButtons + 2);
-        for (int i = 0; i < ntr::kDsButtons; i++) {
-            std::string k = sc_name(s.buttons.key[size_t(i)]);
-            if (i == ntr::kDsSelect && s.buttons.select_key2) k += ", " + sc_name(s.buttons.select_key2);
-            v.key_bindings.push_back({ntr::kDsButtonNames[i], k});
-        }
-        v.key_bindings.push_back({"Blow", sc_name(s.buttons.blow_key)});
-        v.key_bindings.push_back({"Lid", sc_name(s.buttons.lid_key)});
+        v.has_controls = true;
+        v.buttons = s.buttons;
         switch (win.run(v)) {
             case ntr::launcher::Action::Quit: return 0;
             case ntr::launcher::Action::Play: return 1;
@@ -1934,22 +1922,8 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
                 save_settings(settings_path, s);
                 break;
             }
-            case ntr::launcher::Action::KeyPreset:
-                if (win.chosen_key_preset == 0) ntr::apply_default_keys(s.buttons);
-                else if (win.chosen_key_preset == 1) ntr::apply_wasd_keys(s.buttons);
-                save_settings(settings_path, s);
-                break;
-            case ntr::launcher::Action::KeyBind:
-                if (win.bound_key_index >= 0 && win.bound_key_index < ntr::kDsButtons)
-                    ntr::bind_key(s.buttons, win.bound_key_index, win.bound_scancode);
-                else if (win.bound_key_index == ntr::kDsButtons)
-                    ntr::bind_extra_key(s.buttons.blow_key, s.buttons, win.bound_scancode);
-                else if (win.bound_key_index == ntr::kDsButtons + 1)
-                    ntr::bind_extra_key(s.buttons.lid_key, s.buttons, win.bound_scancode);
-                save_settings(settings_path, s);
-                break;
-            case ntr::launcher::Action::KeyReset:
-                ntr::apply_default_keys(s.buttons);
+            case ntr::launcher::Action::ControlsChanged:
+                s.buttons = v.buttons;
                 save_settings(settings_path, s);
                 break;
             default: break;

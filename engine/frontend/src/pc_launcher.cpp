@@ -552,9 +552,10 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
         const float diag_x = panel.x + 20.0f + col_w + 12.0f;
         const float diag_w = panel.w - 40.0f - 2.0f * col_w - 24.0f;
         const float diag_y = panel.y + 102.0f;
-        const float diag_h = panel.h - kFooter - 154.0f;
+        const float diag_h = panel.h - kFooter - 190.0f;
         draw_controller({diag_x, diag_y, diag_w, diag_h}, v, active_ds);
 
+        const ntr::KeyLayout klay = ntr::key_layout(v.buttons);
         // Draw preset chips & callout rows
         for (size_t i = 0; i < stops.size(); i++) {
             const Stop& s = stops[i];
@@ -562,7 +563,8 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
             const bool focus = keys_ && int(i) == focus_, hover = int(i) == hover_ || focus;
             if (s.control_preset >= 0) {
                 const bool on = (s.control_preset == 0 && lay == ntr::PadLayout::Xbox) ||
-                                (s.control_preset == 1 && lay == ntr::PadLayout::Nintendo);
+                                (s.control_preset == 1 && lay == ntr::PadLayout::Nintendo) ||
+                                (s.control_preset == 3 && klay == ntr::KeyLayout::Wasd);
                 if (focus) round_rect({s.at.x - 2, s.at.y - 2, s.at.w + 4, s.at.h + 4}, 8, 0xFFFFFF, 220);
                 round_rect(s.at, 6, on ? v.accent : kChip, on || hover ? 255 : 200);
                 text(s.at.x + (s.at.w - text_width(s.text, kSmall)) * 0.5f,
@@ -577,16 +579,19 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
                 }
                 round_rect(s.at, 6, listening ? 0x222938 : kChip, listening || hover ? 240 : 145);
                 const float ty = s.at.y + (s.at.h - kSizes[kNote]) * 0.5f - 1.0f;
-                text(s.at.x + 12.0f, ty, ntr::kDsButtonNames[s.control_ds], kBody, listening ? v.accent : kText);
+                const char* label = s.control_ds < ntr::kDsButtons ? ntr::kDsButtonNames[s.control_ds]
+                                    : s.control_ds == ntr::kDsButtons ? "Blow"
+                                                                      : "Lid";
+                text(s.at.x + 12.0f, ty, label, kBody, listening ? v.accent : kText);
                 if (listening) {
-                    const std::string prompt = "Press button / key\xE2\x80\xA6";
+                    const std::string prompt = s.control_ds >= ntr::kDsButtons ? "Press key\xE2\x80\xA6" : "Press button / key\xE2\x80\xA6";
                     text(s.at.x + s.at.w - 10.0f - text_width(prompt, kSmall),
                          s.at.y + (s.at.h - kSizes[kSmall]) * 0.5f - 1.0f,
                          prompt, kSmall, v.accent);
                 } else {
-                    const int pad_b = v.buttons.pad[size_t(s.control_ds)];
-                    const int key_sc = v.buttons.key[size_t(s.control_ds)];
-                    std::string pad_str = ntr::pad_short(pad_b);
+                    const int key_sc = s.control_ds < ntr::kDsButtons ? v.buttons.key[size_t(s.control_ds)]
+                                       : s.control_ds == ntr::kDsButtons ? v.buttons.blow_key
+                                                                         : v.buttons.lid_key;
                     const char* kn = key_sc > 0 ? SDL_GetScancodeName(SDL_Scancode(key_sc)) : "-";
                     std::string key_str = (kn && *kn) ? kn : "-";
                     if (key_str == "Right Shift") key_str = "RShift";
@@ -595,14 +600,18 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
                     key_str = fit(key_str, kSmall, 66.0f);
 
                     const float kw = std::max(34.0f, text_width(key_str, kSmall) + 12.0f);
-                    const float pw = std::max(44.0f, text_width(pad_str, kSmall) + 12.0f);
                     const float pill_h = 22.0f;
                     const float py = s.at.y + (s.at.h - pill_h) * 0.5f;
                     const SDL_FRect krect{s.at.x + s.at.w - 8.0f - kw, py, kw, pill_h};
-                    const SDL_FRect prect{krect.x - 6.0f - pw, py, pw, pill_h};
-                    round_rect(prect, 5, (hover || focus) ? v.accent : 0x2B3548, 255);
-                    text(prect.x + (prect.w - text_width(pad_str, kSmall)) * 0.5f, py + 4.0f,
-                         pad_str, kSmall, (hover || focus) ? kInk : kText);
+                    if (s.control_ds < ntr::kDsButtons) {
+                        const int pad_b = v.buttons.pad[size_t(s.control_ds)];
+                        std::string pad_str = ntr::pad_short(pad_b);
+                        const float pw = std::max(44.0f, text_width(pad_str, kSmall) + 12.0f);
+                        const SDL_FRect prect{krect.x - 6.0f - pw, py, pw, pill_h};
+                        round_rect(prect, 5, (hover || focus) ? v.accent : 0x2B3548, 255);
+                        text(prect.x + (prect.w - text_width(pad_str, kSmall)) * 0.5f, py + 4.0f,
+                             pad_str, kSmall, (hover || focus) ? kInk : kText);
+                    }
                     round_rect(krect, 5, 0x161E2E, 255);
                     text(krect.x + (krect.w - text_width(key_str, kSmall)) * 0.5f, py + 4.0f,
                          key_str, kSmall, kGrey);
@@ -830,12 +839,13 @@ std::vector<Window::Stop> Window::layout(const View& v) const {
         }
     } else if (v.has_controls && tab_ == 1) {
         // Preset chips at top right of Controls panel
-        const char* pnames[3] = {"Xbox", "Nintendo", "Reset defaults"};
-        const float pwidths[3] = {74.0f, 90.0f, 118.0f};
-        float px = panel.x + panel.w - 24.0f - (pwidths[0] + pwidths[1] + pwidths[2] + 12.0f);
-        for (int p = 0; p < 3; p++) {
+        const char* pnames[4] = {"Xbox", "Nintendo", "WASD", "Reset defaults"};
+        const int pids[4] = {0, 1, 3, 2};
+        const float pwidths[4] = {68.0f, 84.0f, 68.0f, 114.0f};
+        float px = panel.x + panel.w - 24.0f - (pwidths[0] + pwidths[1] + pwidths[2] + pwidths[3] + 18.0f);
+        for (int p = 0; p < 4; p++) {
             Stop s;
-            s.control_preset = p;
+            s.control_preset = pids[p];
             s.text = pnames[p];
             s.at = {px, panel.y + 62.0f, pwidths[p], 28.0f};
             px += pwidths[p] + 6.0f;
@@ -862,6 +872,18 @@ std::vector<Window::Stop> Window::layout(const View& v) const {
             rs.control_ds = kRightDs[r];
             rs.at = {rx, y, col_w, row_h};
             stops.push_back(rs);
+        }
+        // Extra keyboard-only keys (Blow, Lid) centered under the controller diagram
+        const float diag_x = lx + col_w + 16.0f;
+        const float diag_w = rx - diag_x - 16.0f;
+        const float extra_w = std::min(150.0f, (diag_w - 10.0f) * 0.5f);
+        const float extra_x = diag_x + (diag_w - (extra_w * 2.0f + 10.0f)) * 0.5f;
+        const float extra_y = panel.y + panel.h - kFooter - 80.0f;
+        for (int k = 0; k < 2; k++) {
+            Stop es;
+            es.control_ds = ntr::kDsButtons + k;
+            es.at = {extra_x + float(k) * (extra_w + 10.0f), extra_y, extra_w, 30.0f};
+            stops.push_back(es);
         }
     } else {
         std::vector<std::pair<const char*, Action>> rows = {
@@ -919,6 +941,7 @@ Action Window::activate(View& v, const std::vector<Stop>& stops, int index) {
         listening_ds_ = -1;
         if (s.control_preset == 0) v.buttons.pad = ntr::xbox_button_map().pad;
         else if (s.control_preset == 1) v.buttons.pad = ntr::nintendo_button_map().pad;
+        else if (s.control_preset == 3) ntr::apply_wasd_keys(v.buttons);
         else v.buttons = ntr::default_button_map();
         return Action::ControlsChanged;
     }
@@ -1018,7 +1041,16 @@ Action Window::run(View& v) {
                     if (listening_ds_ >= 0) {
                         if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
                             listening_ds_ = -1;
-                        } else if (ntr::bind_key(v.buttons, listening_ds_, int(e.key.scancode))) {
+                        } else if (listening_ds_ == ntr::kDsButtons &&
+                                   ntr::bind_extra_key(v.buttons.blow_key, v.buttons, int(e.key.scancode))) {
+                            listening_ds_ = -1;
+                            return Action::ControlsChanged;
+                        } else if (listening_ds_ == ntr::kDsButtons + 1 &&
+                                   ntr::bind_extra_key(v.buttons.lid_key, v.buttons, int(e.key.scancode))) {
+                            listening_ds_ = -1;
+                            return Action::ControlsChanged;
+                        } else if (listening_ds_ < ntr::kDsButtons &&
+                                   ntr::bind_key(v.buttons, listening_ds_, int(e.key.scancode))) {
                             listening_ds_ = -1;
                             return Action::ControlsChanged;
                         }
@@ -1048,7 +1080,8 @@ Action Window::run(View& v) {
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
                     keys_ = true;
                     if (listening_ds_ >= 0) {
-                        if (ntr::bind_pad(v.buttons, listening_ds_, int(e.gbutton.button))) {
+                        if (listening_ds_ < ntr::kDsButtons &&
+                            ntr::bind_pad(v.buttons, listening_ds_, int(e.gbutton.button))) {
                             listening_ds_ = -1;
                             return Action::ControlsChanged;
                         }
