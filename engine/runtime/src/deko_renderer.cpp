@@ -1267,7 +1267,7 @@ bool DekoRenderer::ZerocopyBegin() {
     m.dimensions[0] = 1280;
     m.dimensions[1] = 720;
     m.mipLevels = 1;
-    m.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_HwCompression;
+    m.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent;
     DkImageLayout lay;
     dkImageLayoutInitialize(&lay, &m);
     const uint32_t img_size = align_up(static_cast<uint32_t>(dkImageLayoutGetSize(&lay)),
