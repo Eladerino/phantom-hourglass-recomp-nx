@@ -377,7 +377,7 @@ struct Settings {
                                // "arm7-idle:" every 600 frames; pays off with sync_cycles 256, not at 64)
     int rtc_batch = 32;        // RTC ticks per melonDS event (1 = melonDS; fewer ARM7 slices)
     int spu_batch = 8;         // SPU samples per melonDS event (1 = melonDS; 8 = 0.24 ms)
-    bool present_thread = false;  // present on the presenter thread (opt12; Switch, a flight toggle, not a menu
+    bool present_thread = true;   // present on the presenter thread (opt12, default on since opt13; Switch, a flight toggle, not a menu
                                   // row): draw() splits into prepare (game thread) + render (presenter thread),
                                   // one frame in flight, and the deko fence wait moves to the presenter.
     bool spi_instant = true;   // touchscreen/mic SPI bytes complete at once
