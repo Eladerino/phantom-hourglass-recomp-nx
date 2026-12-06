@@ -15,9 +15,45 @@
 #include <string>
 #include <vector>
 
+#include "button_map.hpp"
+
 namespace ntr::launcher {
 
-enum class Action { None, Play, Continue, ChangeRom, Rebuild, OpenFolder, ReportBug, Migrate, Quit, Changed };
+enum class Action {
+    None,
+    Play,
+    Continue,
+    ChangeRom,
+    Rebuild,
+    OpenFolder,
+    ReportBug,
+    Migrate,
+    Quit,
+    Changed,
+    ControlsChanged,
+    SelectGame,
+    Install,
+    Uninstall,
+    ImportLegacy
+};
+
+struct GameEntry {
+    std::string id;
+    std::string short_name;
+    std::string series;
+    std::string title;
+    int art = 0;
+    uint32_t accent = 0xF5A524;
+    bool installed = false;
+    bool can_play = false;
+    std::string rom_line;
+    std::string game_line;
+    std::string resume_time;
+    std::string migrate_line;
+    bool can_migrate = false;
+    std::string legacy_import_line;
+    bool can_import_legacy = false;
+};
 
 // A setting: its label and a line of choices (a disabled choice is greyed out and cannot be chosen).
 struct Option {
@@ -43,6 +79,12 @@ struct View {
     std::string migrate_line; // save states made with another ROM of this game ("" = none)
     bool can_migrate = false; // there are some: Migrate opens one with its ROM
     std::vector<Option> options;
+    bool has_controls = false;
+    ntr::ButtonMap buttons = ntr::default_button_map();
+    // Universal suite mode: when non-empty, renders SafeHouse-style multi-game rail + per-game Install/Uninstall.
+    std::vector<GameEntry> games;
+    int selected_game = 0;
+    std::string dropped_rom_path;
 };
 
 class Window {
@@ -65,17 +107,21 @@ private:
         SDL_FRect at{};
         Action action = Action::None;
         int rail_page = -1;  // a rail item: the page it shows
+        int rail_game = -1;  // a rail item: game index when suite mode is active
         int tab = -1;        // a settings tab
         int option = -1;     // a setting's row
+        int control_ds = -1;      // 0..11 (DsButton) for Controls tab callout rows
+        int control_preset = -1;  // 0=Xbox, 1=Nintendo, 2=Reset
         std::string text;
         bool enabled = true, primary = false, rail = false;
         std::vector<SDL_FRect> chips;
     };
     std::vector<Stop> layout(const View& view) const;
-    // The Game files rows' spacing: five rows between the tabs and the panel's note line.
-    float files_pitch() const { return std::min(92.0f, (h_ - 48 - 48 - 44 - 76) / 5.0f); }
+    // The Game files rows' card bounds: up to six rows between the tabs and the panel's note line.
+    SDL_FRect files_card(int row, int rows) const;
     void draw(const View& view, const std::vector<Stop>& stops);
     void draw_background(const View& view);
+    void draw_controller(const SDL_FRect& area, const View& view, int active_ds);
     void round_rect(const SDL_FRect& r, float radius, uint32_t rgb, int alpha = 255);
     void gradient(const SDL_FRect& r, uint32_t top, int top_alpha, uint32_t bottom, int bottom_alpha);
     void glow(float cx, float cy, float radius, uint32_t rgb, int alpha);
@@ -100,7 +146,9 @@ private:
     size_t font_size_ = 0;
     float w_ = 960, h_ = 600;  // the layout's size: at least 960 x 600, the window's shape
     std::vector<SDL_Gamepad*> pads_;
-    int page_ = 0, tab_ = 0, focus_ = -1, hover_ = -1;
+    int page_ = 0, tab_ = 0, focus_ = -1, hover_ = -1, listening_ds_ = -1;
+    int stick_dx_ = 0, stick_dy_ = 0;
+    uint64_t stick_next_ms_ = 0;
     bool keys_ = false;  // the focus ring shows (keyboard or gamepad in use)
     uint64_t start_ = 0;
 };
