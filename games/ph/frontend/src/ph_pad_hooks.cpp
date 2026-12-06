@@ -34,6 +34,8 @@ constexpr uint32_t kActorHitbox = 0x7C, kActorHitboxSize = 0x88;
 // A: whom it is for - the nearest actor whose edge is this close to Link, this near the way he faces.
 // (5 units - Link walks over to them, as after a stylus tap - and within 60 degrees of his facing)
 constexpr double kReach = 5.0 * 4096, kReachCos = 0.5;
+// A held thing (over Link, see aim_actor): this near him across the ground, and this far above his feet.
+constexpr double kHeldNear = 1.5 * 4096, kHeldAbove = 0.75 * 4096;
 constexpr uint32_t kWorldToScreen = 0x01FFE468; // ITCM: a point of the world -> touch-screen pixels
 // PlayerControl's fields (include/Player/PlayerControl.hpp, TouchControl.hpp).
 constexpr uint32_t kTouchDist = 0x58, kTouchDuration = 0x60, kTouchFastTime = 0x64, kTouchAngle = 0x6A;
@@ -107,6 +109,7 @@ uint32_t aim_actor(NtrCpu* c, int facing) {
     if (table < 0x02000000 || table >= 0x02400000) return 0;
     const uint32_t count = std::min<uint32_t>(ntr_rd32(c, mgr + kActorMaxIndex) + 1, ntr_rd16(c, mgr + kActorMax));
     const double lx = double(int32_t(ntr_rd32(c, kPlayerPos))), lz = double(int32_t(ntr_rd32(c, kPlayerPos + 8)));
+    const double ly = double(int32_t(ntr_rd32(c, kPlayerPos + 4)));
     const double r = double(facing) * (6.283185307179586 / 65536.0), fx = std::sin(r), fz = std::cos(r);
     uint32_t best = 0;
     double best_score = 1e30;
@@ -120,6 +123,15 @@ uint32_t aim_actor(NtrCpu* c, int facing) {
         const double d = std::hypot(dx, dz);
         const double size = double(int32_t(ntr_rd32(c, a + kActorHitboxSize)));
         if (d < 1.0 || d > 7.0 * 4096) continue;
+        // Something Link holds up (a barrel, a pot): over his own footprint and above his head. Never A's target -
+        // A then taps in front of him, the way he faces, and he throws it that way.
+        const double above = double(int32_t(ntr_rd32(c, a + kActorPos + 4))) - ly;
+        if (d < kHeldNear && above > kHeldAbove) {
+            if (g_debug)
+                std::fprintf(stderr, "pad: A skips %c%c%c%c, held (%.2f units off, %.2f up)\n", char(type >> 24),
+                             char(type >> 16), char(type >> 8), char(type), d / 4096.0, above / 4096.0);
+            continue;
+        }
         const double cosine = (dx * fx + dz * fz) / d, edge = d - std::max(0.0, size);
         if (g_debug)
             std::fprintf(stderr, "pad: A sees %c%c%c%c at %.2f units (hitbox %.2f), %.0f degrees off\n",
