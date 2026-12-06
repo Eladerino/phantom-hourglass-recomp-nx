@@ -119,7 +119,7 @@ jobs:
           cp suite/build/linux/frontend/PhantomTracks suite/AppDir/usr/bin/PhantomTracks
           cp suite/build/linux/runtime-ph/frontend/PhantomHourglass suite/AppDir/usr/bin/PhantomHourglass
           cp suite/build/linux/runtime-st/frontend/SpiritTracks suite/AppDir/usr/bin/SpiritTracks
-          convert 'games/ph/frontend/res/app.ico[0]' -resize 256x256 suite/AppDir/usr/share/icons/hicolor/256x256/apps/phantomtracks.png
+          convert suite/frontend/res/icon.png -resize 256x256 suite/AppDir/usr/share/icons/hicolor/256x256/apps/phantomtracks.png
           cat > suite/AppDir/usr/share/applications/phantomtracks.desktop <<'DESKTOP'
           [Desktop Entry]
           Type=Application
