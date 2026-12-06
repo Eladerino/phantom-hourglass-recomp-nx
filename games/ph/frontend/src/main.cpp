@@ -1863,6 +1863,7 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
             {"Developer (testing only)", {"60 fps", "Unpaced"}, ntr::pad::unpaced.load() ? 1 : 0, {true, true}},
             // Developer option: the frame timing log in log.txt, with each slow frame (for slowdown reports).
             {"Performance log (developer)", {"Off", "On"}, s.perf_log ? 1 : 0, {true, true}},
+            {"Dev menu (developer)", {"Off", "On"}, s.dev ? 1 : 0, {true, true}},
         };
         const auto sc_name = [](int sc) -> std::string {
             if (!sc) return "-";
@@ -1927,6 +1928,7 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
                     case 7: s.hd_text = c == 1; break;
                     case 8: ntr::pad::unpaced = c == 1; break;  // (not saved: the next start is paced)
                     case 9: s.perf_log = c == 1; break;
+                    case 10: s.dev = c == 1; break;
                     default: break;
                 }
                 save_settings(settings_path, s);
@@ -2358,6 +2360,7 @@ int main(int argc, char** argv) {
         shared.view = settings;
 #ifndef __ANDROID__
         shared.menu_open = menu.open;
+        if (menu.open && shared.debug_hold.load()) shared.debug_hold = false;
         shared.menu_selected = menu.selected;
         shared.menu_page = menu.page;
         shared.menu_category = menu.category;

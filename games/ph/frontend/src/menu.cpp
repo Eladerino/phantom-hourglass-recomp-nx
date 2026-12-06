@@ -177,7 +177,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     }
     // Developer only: debug. The overlay (live info), the speed, a pause (F10 pause / run, F7 one frame: the menu
     // closes, as it is drawn by the paused game thread), and a debug state slot, a bug report and the log.
-    r[kDebugView] = {"Debug overlay", {"Off", "On", "Pause"}, s.debug_hold ? 2 : s.debug_overlay ? 1 : 0, {true, true, true}, {}, {}};
+    r[kDebugView] = {"Debug overlay", {"Off", "On"}, s.debug_overlay ? 1 : 0, {true, true}, {}, {}};
     r[kDebugSpeed] = {"Game speed", {"1x", "2x", "4x", "Max"}, s.debug_speed, {true, true, true, true}, {}, {}};
     r[kDebugActions] = {"", {"Debug save", "Debug load", "Bug report", "Open log"}, -1, {true, true, true, true}, {}, {}};
     // Developer only: warp. The course (previous, its name, next), then arm / cancel; the map and entrance in it. Armed,
@@ -348,8 +348,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             if (choice == 5) s.warp_entrance = (s.warp_entrance + 1) % 256;
             break;
         case kDebugView:
-            s.debug_overlay = choice >= 1;
-            s.debug_hold = choice == 2;
+            s.debug_overlay = choice == 1;
             break;
         case kDebugSpeed: s.debug_speed = choice; break;
         case kDebugActions:
