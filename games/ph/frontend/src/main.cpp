@@ -1306,6 +1306,10 @@ private:
         if (zc_failed_) return false;
         if (!zc_active_) {
             stop_presenter();  // (the window has one owner: the GL presenter drains and joins first)
+            if (gl_) gl_->shutdown();  // (spike fix 3: Mesa's swapchain holds the default nwindow
+                                        //  while a GL context lives; destroy the context before
+                                        //  asking deko for the window. One-way in spike mode:
+                                        //  if the arm still fails, this session has no GL path.)
             if (!rt_->present_zerocopy_begin()) {
                 zc_failed_ = true;
                 std::fprintf(stderr, "present-zerocopy: the swapchain could not arm; the GL presenter runs this session\n");
