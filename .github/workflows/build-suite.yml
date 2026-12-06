@@ -179,6 +179,8 @@ jobs:
       - name: SDL source and device clang
         run: |
           git clone --depth 1 -b release-3.4.22 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl3-src"
+          mkdir -p engine/android/src/main/java/org/libsdl/app
+          cp "$RUNNER_TEMP/sdl3-src/android-project/app/src/main/java/org/libsdl/app/"*.java engine/android/src/main/java/org/libsdl/app/
           python3 engine/tools/ondevice/fetch_termux_clang.py "$RUNNER_TEMP/device-clang"
       - name: Unit tests and suite APK
         env:
