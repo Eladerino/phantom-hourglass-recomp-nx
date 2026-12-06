@@ -45,6 +45,7 @@ extern u64 FfccEventFuncCalls[][MaxEventFunctions];  // (event split: firings pe
 extern void (*FfccArm7JumpHook)(void* context, u32 r15, u32 to);
 extern void* FfccArm7JumpHookContext;
 extern s32 FfccMaxIterationCycles;  // (sync interval: NDS.cpp NextTarget cap, settings sync_cycles)
+extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, settings spi_instant)
 
 // ARM7 idle-loop skip (arm7_idle.hpp): called by the patched ARMv4::Execute at every instruction boundary while
 // FfccArm7IdleN > 0. True = the ARM7 sits in a proven fixed point: jump to the slice target.
@@ -181,6 +182,8 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (options.sync_cycles != 64)
         log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
             options.sync_after_frame ? " from sync_after_frame on" : "");
+    melonDS::FfccSpiInstant = options.spi_instant;
+    if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
     if (options.frame_time) calibrate_probe_clock();
 
     melonDS::NDSCart::NDSCartArgs cart_args;

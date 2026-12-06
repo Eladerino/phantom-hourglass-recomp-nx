@@ -316,6 +316,16 @@ ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
 ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
   "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
 ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
+# SPI.cpp: instant transfers to the touchscreen controller (device 2: touch and the mic). PH runs the SDK's 8 kHz mic
+# auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7 busy-polls). The device
+# answers inside Write, so finishing the transfer there changes no data the ARM7 reads. Setting spi_instant.
+file(READ ${MS}/SPI.cpp spi_src)
+string(REPLACE "\r\n" "\n" spi_src "${spi_src}")
+ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n"
+  "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n")
+ffcc_patch(spi_src SPI.cpp "    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n"
+  "    if (FfccSpiInstant && dev == SPIDevice_TSC) // ffcc patch (spi_instant): done at once\n    {\n        TransferDone(0);\n        return;\n    }\n\n    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n")
+ffcc_write_patched(spi_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp)
 
 # ARM.cpp: the --arm7-pc probe (runtime/src/arm7_pc_probe.hpp). ARMv4::JumpTo (the ARM7's; ARMv5::JumpTo is the
 # ARM9's and stays as it is) calls FfccArm7JumpHook with R[15] before the jump and the final target (bit 0 = Thumb,
@@ -470,7 +480,7 @@ add_library(melonds_core STATIC
   ${MS}/DSi_SD.cpp ${MS}/DSi_SPI_TSC.cpp ${MS}/FATIO.cpp ${MS}/FATStorage.cpp ${MS}/GBACart.cpp
   ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${MS}/GPU_Soft.cpp ${MS}/GPU2D.cpp ${MS}/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
   ${MS}/GPU3D_Soft.cpp ${MS}/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
-  ${MS}/FreeBIOS.cpp ${MS}/RTC.cpp ${MS}/Savestate.cpp ${MS}/SPI.cpp ${MS}/SPI_Firmware.cpp ${MS}/SPU.cpp
+  ${MS}/FreeBIOS.cpp ${MS}/RTC.cpp ${MS}/Savestate.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp ${MS}/SPI_Firmware.cpp ${MS}/SPU.cpp
   ${MS}/Utils.cpp ${MS}/Wifi.cpp ${MS}/WifiAP.cpp
   ${MS}/DSP_HLE/UcodeBase.cpp ${MS}/DSP_HLE/AACUcode.cpp ${MS}/DSP_HLE/G711Ucode.cpp ${MS}/DSP_HLE/GraphicsUcode.cpp
   ${MS}/NDSCart/CartCommon.cpp ${MS}/NDSCart/CartRetail.cpp ${MS}/NDSCart/CartRetailNAND.cpp

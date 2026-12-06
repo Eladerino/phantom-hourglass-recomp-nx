@@ -373,6 +373,7 @@ struct Settings {
                                // 1024 crashed at the title, Opt 3b/K/L flights)
     bool arm7_idle = true;     // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp; logs
                                // "arm7-idle:" every 600 frames; pays off with sync_cycles 256, not at 64)
+    bool spi_instant = true;   // touchscreen/mic SPI bytes complete at once
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
                                // (a flight toggle, not a menu row; arm7_hot_probe.hpp).
     bool gyro = true;          // aim the touch cursor with the controller gyro while it is on (a flight toggle,
@@ -433,6 +434,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "arm7_pc") s.arm7_pc = v == "1";
         else if (k == "arm7_hot") s.arm7_hot = v == "1";
         else if (k == "arm7_idle") s.arm7_idle = v == "1";
+        else if (k == "spi_instant") s.spi_instant = v == "1";
         else if (k == "sync_cycles") s.sync_cycles = std::clamp(std::atoi(v.c_str()), 16, 4096);
         else if (k == "sync_after_frame") s.sync_after_frame = std::max(0, std::atoi(v.c_str()));
         else if (k == "frame_time") s.frame_time = v == "1";  // (was saved but never loaded)
@@ -485,6 +487,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
     f << "arm7_hot=" << (s.arm7_hot ? 1 : 0) << "\n";
     f << "arm7_idle=" << (s.arm7_idle ? 1 : 0) << "\n";
+    f << "spi_instant=" << (s.spi_instant ? 1 : 0) << "\n";
     f << "sync_cycles=" << s.sync_cycles << "\n";
     f << "sync_after_frame=" << s.sync_after_frame << "\n";
     f << "gyro=" << (s.gyro ? 1 : 0) << "\n";
@@ -2547,6 +2550,7 @@ int main(int argc, char** argv) {
     args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
     args.options.arm7_hot = arm7_hot_arg || settings.arm7_hot;
     args.options.arm7_idle = settings.arm7_idle;
+    args.options.spi_instant = settings.spi_instant;
     args.options.sync_cycles = settings.sync_cycles;
     args.options.sync_after_frame = uint64_t(settings.sync_after_frame);
     args.options.video = video_for(settings);
