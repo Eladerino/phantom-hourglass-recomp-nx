@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -122,6 +123,22 @@ public class NtrLauncherActivity extends Activity {
         getSharedPreferences(SUITE_PREFS, MODE_PRIVATE).edit().putString(PREF_SELECTED_GAME, cfg.gameId).apply();
         look.setGameConfig(cfg);
         refresh();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (!building && registry != null && registry.isSuite() &&
+                (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_BUTTON_R1)) {
+            final java.util.List<GameConfig> list = registry.games();
+            if (list.size() > 1) {
+                int idx = 0;
+                for (int i = 0; i < list.size(); i++) if (list.get(i) == cfg) { idx = i; break; }
+                final int dir = (keyCode == KeyEvent.KEYCODE_BUTTON_R1) ? 1 : -1;
+                selectGame(list.get((idx + dir + list.size()) % list.size()));
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     @Override

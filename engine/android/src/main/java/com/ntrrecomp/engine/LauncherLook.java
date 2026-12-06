@@ -6,8 +6,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -26,11 +29,17 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * The start screen's look, shared by the DS ports: the same style as the KH Birth by Sleep port's launcher. The
@@ -293,12 +302,277 @@ final class LauncherLook {
         return b.toString();
     }
 
-    /** Developer options (testing only): the Performance log, the frame timing in log.txt with each slow frame. */
+    private static final String[] DS_BTN_NAMES = {
+            "DS A", "DS B", "DS X", "DS Y", "DS L", "DS R",
+            "DS Start", "DS Select", "DS Up", "DS Down", "DS Left", "DS Right"
+    };
+    private static final String[] PAD_IDS = {
+            "south", "east", "west", "north", "lb", "rb",
+            "start", "back", "up", "down", "left", "right"
+    };
+    private static final String[] PAD_LABELS = {
+            "Bottom (A on Xbox / B on Nintendo)", "Right (B on Xbox / A on Nintendo)",
+            "Left (X on Xbox / Y on Nintendo)", "Top (Y on Xbox / X on Nintendo)",
+            "LB / L1", "RB / R1",
+            "Start / Menu", "Select / Back",
+            "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right"
+    };
+    private static final String[] PAD_XBOX = {
+            "south", "east", "west", "north", "lb", "rb", "start", "back", "up", "down", "left", "right"
+    };
+    private static final String[] PAD_NINTENDO = {
+            "east", "south", "north", "west", "lb", "rb", "start", "back", "up", "down", "left", "right"
+    };
+
+    private static int padIndexOf(String id) {
+        for (int i = 0; i < PAD_IDS.length; i++) if (PAD_IDS[i].equals(id)) return i;
+        return -1;
+    }
+
+    private String[] loadPadMap() {
+        final String[] map = Arrays.copyOf(PAD_XBOX, PAD_XBOX.length);
+        final File ini = new File(filesDir(), "settings.ini");
+        if (!ini.isFile()) return map;
+        try (BufferedReader r = new BufferedReader(new FileReader(ini))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (!line.startsWith("pad_map=")) continue;
+                final String[] parts = line.substring(8).trim().split(",");
+                for (int i = 0; i < Math.min(parts.length, map.length); i++) {
+                    if (padIndexOf(parts[i].trim()) >= 0) map[i] = parts[i].trim();
+                }
+                break;
+            }
+        } catch (IOException ignored) {}
+        return map;
+    }
+
+    private void savePadMap(String[] map) {
+        final File ini = new File(filesDir(), "settings.ini");
+        final File parent = ini.getParentFile();
+        if (parent != null) parent.mkdirs();
+        final List<String> lines = new ArrayList<>();
+        boolean wrote = false;
+        final StringBuilder sb = new StringBuilder("pad_map=");
+        for (int i = 0; i < map.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(map[i]);
+        }
+        final String padLine = sb.toString();
+        if (ini.isFile()) {
+            try (BufferedReader r = new BufferedReader(new FileReader(ini))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.startsWith("pad_map=")) {
+                        lines.add(padLine);
+                        wrote = true;
+                    } else {
+                        lines.add(line);
+                    }
+                }
+            } catch (IOException ignored) {}
+        }
+        if (!wrote) lines.add(padLine);
+        try (FileOutputStream out = new FileOutputStream(ini)) {
+            for (String l : lines) {
+                out.write((l + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {}
+    }
+
+    private final class ControllerDiagramView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        String activePad = "south";
+
+        ControllerDiagramView() { super(a); }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            setMeasuredDimension(MeasureSpec.getSize(wSpec), dp(156));
+        }
+
+        private void drawPart(Canvas c, float cx, float cy, float s, float rx, float ry, float rw, float rh,
+                              float rad, String id) {
+            final boolean hi = id.equals(activePad);
+            final RectF r = new RectF(cx + rx * s, cy + ry * s, cx + (rx + rw) * s, cy + (ry + rh) * s);
+            paint.setColor(hi ? cfg.accentColor : 0xFF263144);
+            c.drawRoundRect(r, rad * s, rad * s, paint);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            final float w = getWidth(), h = getHeight();
+            final float cx = w * 0.5f, cy = h * 0.52f;
+            final float s = Math.min(w / 320f, h / 210f);
+
+            // Shoulder bumpers
+            drawPart(c, cx, cy, s, -116, -92, 64, 18, 7, "lb");
+            drawPart(c, cx, cy, s, 52, -92, 64, 18, 7, "rb");
+
+            // Body + grips
+            paint.setColor(0xFF374151);
+            c.drawRoundRect(new RectF(cx - 122 * s, cy - 76 * s, cx + 122 * s, cy + 38 * s), 42 * s, 42 * s, paint);
+            c.drawRoundRect(new RectF(cx - 128 * s, cy - 28 * s, cx - 60 * s, cy + 98 * s), 30 * s, 30 * s, paint);
+            c.drawRoundRect(new RectF(cx + 60 * s, cy - 28 * s, cx + 128 * s, cy + 98 * s), 30 * s, 30 * s, paint);
+
+            paint.setColor(0xFF161E2E);
+            c.drawRoundRect(new RectF(cx - 120 * s, cy - 74 * s, cx + 120 * s, cy + 36 * s), 40 * s, 40 * s, paint);
+            c.drawRoundRect(new RectF(cx - 126 * s, cy - 26 * s, cx - 62 * s, cy + 96 * s), 28 * s, 28 * s, paint);
+            c.drawRoundRect(new RectF(cx + 62 * s, cy - 26 * s, cx + 126 * s, cy + 96 * s), 28 * s, 28 * s, paint);
+
+            // Touchpad accent
+            paint.setColor(0xFF1E293B);
+            c.drawRoundRect(new RectF(cx - 42 * s, cy - 66 * s, cx + 42 * s, cy - 26 * s), 8 * s, 8 * s, paint);
+
+            // Select / Start
+            drawPart(c, cx, cy, s, -64, -56, 14, 20, 6, "back");
+            drawPart(c, cx, cy, s, 50, -56, 14, 20, 6, "start");
+
+            // D-pad
+            paint.setColor(0xFF263144);
+            c.drawRoundRect(new RectF(cx - 88 * s, cy - 34 * s, cx - 68 * s, cy - 14 * s), 4 * s, 4 * s, paint);
+            drawPart(c, cx, cy, s, -87, -52, 18, 20, 4, "up");
+            drawPart(c, cx, cy, s, -87, -16, 18, 20, 4, "down");
+            drawPart(c, cx, cy, s, -106, -33, 20, 18, 4, "left");
+            drawPart(c, cx, cy, s, -70, -33, 20, 18, 4, "right");
+
+            // Face buttons
+            drawPart(c, cx, cy, s, 68, -54, 20, 20, 10, "north");
+            drawPart(c, cx, cy, s, 48, -34, 20, 20, 10, "west");
+            drawPart(c, cx, cy, s, 88, -34, 20, 20, 10, "east");
+            drawPart(c, cx, cy, s, 68, -14, 20, 20, 10, "south");
+
+            // Thumbsticks
+            for (float sx : new float[]{-38f, 38f}) {
+                paint.setColor(0xFF0F1520);
+                c.drawCircle(cx + sx * s, cy + 22 * s, 20 * s, paint);
+                paint.setColor(0xFF2B3548);
+                c.drawCircle(cx + sx * s, cy + 22 * s, 16 * s, paint);
+                paint.setColor(0xFF1B2333);
+                c.drawCircle(cx + sx * s, cy + 22 * s, 11 * s, paint);
+            }
+        }
+    }
+
+    /** Visual controller layout viewer and customizer (writes pad_map in settings.ini). */
+    void controls(Runnable back) {
+        final String[] map = loadPadMap();
+        final ScrollView scroll = new ScrollView(a);
+        final LinearLayout root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        final ControllerDiagramView diagram = new ControllerDiagramView();
+        diagram.activePad = map[0];
+        root.addView(diagram);
+
+        final TextView[] rowLabels = new TextView[DS_BTN_NAMES.length];
+        final Runnable refresh = () -> {
+            for (int i = 0; i < DS_BTN_NAMES.length; i++) {
+                final int pIdx = padIndexOf(map[i]);
+                final String lbl = pIdx >= 0 ? PAD_LABELS[pIdx] : map[i];
+                rowLabels[i].setText(DS_BTN_NAMES[i] + "  \u2192  " + lbl);
+            }
+        };
+
+        final LinearLayout presets = new LinearLayout(a);
+        presets.setOrientation(LinearLayout.HORIZONTAL);
+        presets.setPadding(0, dp(8), 0, dp(10));
+        final String[] pNames = {"Xbox", "Nintendo", "Reset"};
+        for (int p = 0; p < 3; p++) {
+            final int preset = p;
+            final TextView btn = new TextView(a);
+            btn.setText(pNames[p]);
+            btn.setTextColor(Color.WHITE);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            btn.setPadding(dp(14), dp(8), dp(14), dp(8));
+            btn.setBackground(states());
+            btn.setFocusable(true);
+            btn.setOnClickListener(v -> {
+                final String[] src = preset == 1 ? PAD_NINTENDO : PAD_XBOX;
+                System.arraycopy(src, 0, map, 0, map.length);
+                savePadMap(map);
+                diagram.activePad = map[0];
+                diagram.invalidate();
+                refresh.run();
+            });
+            final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(8);
+            presets.addView(btn, lp);
+        }
+        root.addView(presets);
+
+        for (int i = 0; i < DS_BTN_NAMES.length; i++) {
+            final int dsIdx = i;
+            final TextView row = new TextView(a);
+            row.setTextColor(0xFFE5E7EB);
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(states());
+            row.setFocusable(true);
+            row.setOnFocusChangeListener((v, has) -> {
+                if (has) {
+                    diagram.activePad = map[dsIdx];
+                    diagram.invalidate();
+                }
+            });
+            row.setOnClickListener(v -> {
+                diagram.activePad = map[dsIdx];
+                diagram.invalidate();
+                final int cur = Math.max(0, padIndexOf(map[dsIdx]));
+                dialog().setTitle("Bind " + DS_BTN_NAMES[dsIdx])
+                        .setSingleChoiceItems(PAD_LABELS, cur, (d, which) -> {
+                            d.dismiss();
+                            final String chosen = PAD_IDS[which];
+                            for (int j = 0; j < map.length; j++) {
+                                if (j != dsIdx && map[j].equals(chosen)) map[j] = map[dsIdx];
+                            }
+                            map[dsIdx] = chosen;
+                            savePadMap(map);
+                            diagram.activePad = chosen;
+                            diagram.invalidate();
+                            refresh.run();
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            });
+            final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            rowLabels[i] = row;
+            root.addView(row, lp);
+        }
+        refresh.run();
+
+        final TextView legend = new TextView(a);
+        legend.setText("Left Stick: Move \u00b7 L3: Swap Screen  |  Right Stick: Stylus \u00b7 R3: Blow  |  Select+Start: Menu");
+        legend.setTextColor(0xFF9CA3AF);
+        legend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        legend.setPadding(0, dp(6), 0, dp(4));
+        root.addView(legend);
+
+        scroll.addView(root);
+        dialog().setTitle("Controls")
+                .setView(scroll)
+                .setPositiveButton("Done", (x, w) -> back.run())
+                .setOnCancelListener(x -> back.run())
+                .show();
+    }
+
+    /** Developer options (testing only): Performance log and Dev menu. */
     void developer(SharedPreferences p, Runnable back) {
-        final String[] items = {"Performance log (frame timing in the log, for slowdown reports)"};
-        final boolean[] on = {p.getBoolean("perf_log", false)};
+        final String[] items = {
+                "Performance log (frame timing in the log, for slowdown reports)",
+                "Dev menu (test state library and warp menu)",
+        };
+        final boolean[] on = {
+                p.getBoolean("perf_log", false),
+                p.getBoolean("dev", false),
+        };
         dialog().setTitle("Developer (testing only)")
-                .setMultiChoiceItems(items, on, (x, which, checked) -> p.edit().putBoolean("perf_log", checked).apply())
+                .setMultiChoiceItems(items, on, (x, which, checked) -> {
+                    final String key = which == 0 ? "perf_log" : "dev";
+                    p.edit().putBoolean(key, checked).apply();
+                })
                 .setPositiveButton("Done", (x, w) -> back.run())
                 .setOnCancelListener(x -> back.run()).show();
     }
@@ -334,11 +608,17 @@ final class LauncherLook {
                     : DualDisplay.shows(p) == DualDisplay.SHOWS_TOP ? "top screen on the second display"
                     : "touch screen on the second display");
         }
-        // Developer options, last (for testing and bug reports: not something to change while playing).
-        final int devItem = shown.length;
-        shown = java.util.Arrays.copyOf(shown, shown.length + 1);
+        // Controls + Developer options, last (for controller layout & bug reports).
+        final int controlsItem = shown.length;
+        final int devItem = shown.length + 1;
+        shown = java.util.Arrays.copyOf(shown, shown.length + 2);
+        shown[controlsItem] = "Controls\u2026";
         shown[devItem] = "Developer options\u2026";
         dialog().setTitle("Settings").setItems(shown, (d, w) -> {
+            if (w == controlsItem) {
+                controls(() -> settings(p, gpuDefault, changed));
+                return;
+            }
             if (w == devItem) {
                 developer(p, () -> settings(p, gpuDefault, changed));
                 return;
