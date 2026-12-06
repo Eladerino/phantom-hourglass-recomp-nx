@@ -29,6 +29,8 @@
 #include <unistd.h>
 #endif
 
+#include "bug_report.hpp"
+#include "button_map.hpp"
 #include "embedded_toolchain.hpp"
 #include "game_builder.hpp"
 #include "ntr/game_registry.hpp"
@@ -382,34 +384,80 @@ bool copy_legacy_install(const fs::path& src, const fs::path& dst) {
     return true;
 }
 
-std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std::string>& cfg) {
+bool is_on(const std::string& v) { return v == "1" || v == "on"; }
+
+std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std::string>& cfg, bool unpaced_run) {
     auto get = [&](const char* k, const char* def) {
         auto it = cfg.find(k);
         return it != cfg.end() ? it->second : std::string(def);
     };
+    const std::string layout = get("layout", "bottom");
+    const int layout_idx = layout == "top" ? 1 : layout == "both" ? 2 : 0;
+
     const std::string ren = get("renderer", "compute");
-    const std::string scale = get("scale", "2");
-    const std::string wide = get("wide_mode", "off");
-    const std::string tex = get("textures", "pixels");
-    const std::string hd = get("hd_text", "off");
-    const std::string interp = get("interpolate", "off");
+    const int ren_idx = ren == "software" ? 0 : (ren == "opengl" || ren == "gpu") ? 1 : 2;
+    const bool gpu = ren_idx != 0;
+    const bool gl = ren_idx == 1;
+
+    const std::string scale = get("scale", "4");
+    const int scale_idx = scale == "2" ? 0 : scale == "6" ? 2 : scale == "8" ? 3 : 1;
+
+    const std::string tex = get("textures", "0");
+    const int tex_idx = (tex == "1" || tex == "smooth") ? 1
+                        : (tex == "2" || tex == "sharp") ? 2
+                        : (tex == "3" || tex == "xbr") ? 3 : 0;
+
+    const std::string wide = get("wide", "");
+    const std::string wide_mode = get("wide_mode", "off");
+    int wide_idx = 0;
+    if (gpu && (wide.empty() || is_on(wide))) {
+        if (wide_mode == "3" || wide_mode == "16:10") wide_idx = 1;
+        else if (wide_mode == "1" || wide_mode == "16:9") wide_idx = 2;
+        else if (wide_mode == "2" || wide_mode == "21:9") wide_idx = 3;
+    }
+
+    const std::string interp = get("interpolate", "0");
+    const std::string fs_opt = get("fullscreen", "0");
+    const std::string hd = get("hd_text", "0");
+    const std::string perf_log = get("perf_log", "0");
+    const std::string dev = get("dev", "0");
+
     return {
-        {"Renderer", {"Software", "OpenGL", "Compute"}, ren == "software" ? 0 : ren == "opengl" ? 1 : 2, {true, true, true}},
-        {"Scale", {"1x", "2x", "3x", "4x"}, scale == "1" ? 0 : scale == "3" ? 2 : scale == "4" ? 3 : 1, {true, true, true, true}},
-        {"Widescreen", {"Off", "16:9", "21:9", "16:10"}, wide == "16:9" ? 1 : wide == "21:9" ? 2 : wide == "16:10" ? 3 : 0, {true, true, true, true}},
-        {"Textures", {"Pixels", "Smooth", "Sharp", "xBR"}, tex == "smooth" ? 1 : tex == "sharp" ? 2 : tex == "xbr" ? 3 : 0, {true, true, true, true}},
-        {"HD text", {"Off", "On"}, hd == "on" || hd == "1" ? 1 : 0, {true, true}},
-        {"60 fps (smooth 3D)", {"Off", "On"}, interp == "on" || interp == "1" ? 1 : 0, {true, true}},
+        {"Screen", {"Touch", "Top", "Both"}, layout_idx, {true, true, true}},
+        {"Renderer", {"Software", "OpenGL", "Compute"}, ren_idx, {true, true, true}},
+        {"Resolution", {"2x", "4x", "6x", "8x"}, scale_idx, {gpu, gpu, gpu, gpu}},
+        {"3D textures", {"Pixels", "Smooth", "Sharp", "xBR"}, gl ? tex_idx : 0, {true, gl, gl, gl}},
+        {"Widescreen", {"4:3", "16:10", "16:9", "21:9"}, wide_idx, {true, gpu, gpu, gpu}},
+        {"3D frame rate (test)", {"30 fps", "60 fps"}, is_on(interp) ? 1 : 0, {true, true}},
+        {"Fullscreen", {"Off", "On"}, is_on(fs_opt) ? 1 : 0, {true, true}},
+        {"HD text", {"Off", "On"}, is_on(hd) ? 1 : 0, {true, true}},
+        {"Developer (testing only)", {"60 fps", "Unpaced"}, unpaced_run ? 1 : 0, {true, true}},
+        {"Performance log (developer)", {"Off", "On"}, is_on(perf_log) ? 1 : 0, {true, true}},
+        {"Dev menu (developer)", {"Off", "On"}, is_on(dev) ? 1 : 0, {true, true}},
     };
 }
 
-void apply_option_change(std::map<std::string, std::string>& cfg, int idx, int choice) {
-    if (idx == 0) cfg["renderer"] = choice == 0 ? "software" : choice == 1 ? "opengl" : "compute";
-    else if (idx == 1) cfg["scale"] = std::to_string(choice + 1);
-    else if (idx == 2) cfg["wide_mode"] = choice == 1 ? "16:9" : choice == 2 ? "21:9" : choice == 3 ? "16:10" : "off";
-    else if (idx == 3) cfg["textures"] = choice == 1 ? "smooth" : choice == 2 ? "sharp" : choice == 3 ? "xbr" : "pixels";
-    else if (idx == 4) cfg["hd_text"] = choice == 1 ? "on" : "off";
-    else if (idx == 5) cfg["interpolate"] = choice == 1 ? "on" : "off";
+void apply_option_change(std::map<std::string, std::string>& cfg, int idx, int choice, bool& unpaced_run) {
+    static constexpr const char* kScales[] = {"2", "4", "6", "8"};
+    switch (idx) {
+        case 0: cfg["layout"] = choice == 1 ? "top" : choice == 2 ? "both" : "bottom"; break;
+        case 1: cfg["renderer"] = choice == 0 ? "software" : choice == 1 ? "opengl" : "compute"; break;
+        case 2: cfg["scale"] = kScales[std::clamp(choice, 0, 3)]; break;
+        case 3: cfg["textures"] = std::to_string(std::clamp(choice, 0, 3)); break;
+        case 4:
+            cfg["wide"] = choice != 0 ? "1" : "0";
+            if (choice == 1) cfg["wide_mode"] = "3";
+            else if (choice == 2) cfg["wide_mode"] = "1";
+            else if (choice == 3) cfg["wide_mode"] = "2";
+            break;
+        case 5: cfg["interpolate"] = choice == 1 ? "1" : "0"; break;
+        case 6: cfg["fullscreen"] = choice == 1 ? "1" : "0"; break;
+        case 7: cfg["hd_text"] = choice == 1 ? "1" : "0"; break;
+        case 8: unpaced_run = (choice == 1); break;  // session-only, not saved to settings.ini
+        case 9: cfg["perf_log"] = choice == 1 ? "1" : "0"; break;
+        case 10: cfg["dev"] = choice == 1 ? "1" : "0"; break;
+        default: break;
+    }
 }
 
 }  // namespace
@@ -432,6 +480,7 @@ int main(int argc, char* argv[]) {
 
     const std::string exe_id = current_exe_sha1();
     int selected = 0;
+    bool unpaced_run = false;
     if (!cli_game.empty()) {
         for (size_t i = 0; i < games.size(); i++)
             if (cli_game == games[i].id) selected = int(i);
@@ -519,7 +568,13 @@ int main(int argc, char* argv[]) {
 
         auto merged_cfg = shared_cfg;
         for (const auto& [k, v] : load_ini(active_dir / "settings.ini")) merged_cfg[k] = v;
-        view.options = build_options(merged_cfg);
+        view.options = build_options(merged_cfg, unpaced_run);
+        view.has_controls = true;
+        view.buttons = ntr::default_button_map();
+        if (auto it = merged_cfg.find("pad_map"); it != merged_cfg.end() && !it->second.empty())
+            ntr::parse_pad_map(it->second, view.buttons);
+        if (auto it = merged_cfg.find("key_map"); it != merged_cfg.end() && !it->second.empty())
+            ntr::parse_key_map(it->second, view.buttons);
 
         const ntr::launcher::Action act = win.run(view);
         if (act == ntr::launcher::Action::Quit) break;
@@ -528,16 +583,64 @@ int main(int argc, char* argv[]) {
             continue;
         }
         if (act == ntr::launcher::Action::Changed && win.changed_option >= 0) {
+            const int chosen = view.options[size_t(win.changed_option)].chosen;
+            if (win.changed_option == 8) {
+                unpaced_run = (chosen == 1);
+                continue;
+            }
             auto game_cfg = load_ini(active_dir / "settings.ini");
             auto sh_cfg = shared_cfg;
-            apply_option_change(game_cfg, win.changed_option, view.options[size_t(win.changed_option)].chosen);
-            apply_option_change(sh_cfg, win.changed_option, view.options[size_t(win.changed_option)].chosen);
+            apply_option_change(game_cfg, win.changed_option, chosen, unpaced_run);
+            apply_option_change(sh_cfg, win.changed_option, chosen, unpaced_run);
+            save_ini(active_dir / "settings.ini", game_cfg);
+            save_ini(shared_ini_path, sh_cfg);
+            continue;
+        }
+        if (act == ntr::launcher::Action::ControlsChanged) {
+            auto game_cfg = load_ini(active_dir / "settings.ini");
+            auto sh_cfg = shared_cfg;
+            const std::string pm = ntr::pad_map_string(view.buttons);
+            const std::string km = ntr::key_map_string(view.buttons);
+            game_cfg["pad_map"] = pm;
+            game_cfg["key_map"] = km;
+            sh_cfg["pad_map"] = pm;
+            sh_cfg["key_map"] = km;
             save_ini(active_dir / "settings.ini", game_cfg);
             save_ini(shared_ini_path, sh_cfg);
             continue;
         }
         if (act == ntr::launcher::Action::OpenFolder) {
             open_folder_in_os(active_dir);
+            continue;
+        }
+        if (act == ntr::launcher::Action::ReportBug) {
+            const fs::path rom = kept_rom(active_dir, active_desc);
+            const auto get_cfg = [&](const char* k, const char* def) {
+                auto it = merged_cfg.find(k);
+                return it != merged_cfg.end() && !it->second.empty() ? it->second : std::string(def);
+            };
+            ntr::BugReportInfo info{
+                active_dir,
+                "none",
+                "(no ROM yet)",
+                "-",
+                get_cfg("renderer", "compute") + " " + get_cfg("scale", "2") + "x",
+            };
+            if (!rom.empty()) {
+                const std::vector<uint8_t> bytes = read_bytes(rom);
+                const ntr::Sha1Digest digest = ntr::sha1(bytes);
+                const ntr::KnownRom* k = ntr::find_known_rom(digest);
+                info.rom_sha1 = ntr::to_hex(digest);
+                info.rom_code = k && k->game_code ? k->game_code
+                                : bytes.size() >= 16 ? std::string(reinterpret_cast<const char*>(&bytes[12]), 4) : "?";
+                info.rom_release = k && k->description ? k->description : "(unknown ROM)";
+            }
+            std::string err;
+            const fs::path report = ntr::write_bug_report(info, err);
+            if (!report.empty()) ntr::open_bug_report(report, info, err);
+            if (!err.empty()) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Bug report", err.c_str(), nullptr);
+            }
             continue;
         }
         if (act == ntr::launcher::Action::ImportLegacy) {
@@ -639,26 +742,39 @@ int main(int argc, char* argv[]) {
             auto it = merged_cfg.find("renderer");
             if (it != merged_cfg.end() && !it->second.empty()) {
                 args.push_back("--renderer");
-                args.push_back(it->second);
+                if (it->second == "software") args.push_back("software");
+                else if (it->second == "compute") args.push_back("compute");
+                else args.push_back(std::strcmp(active_desc.id, "st") == 0 ? "opengl" : "gpu");
             }
             it = merged_cfg.find("scale");
-            if (it != merged_cfg.end() && !it->second.empty()) {
+            if (it != merged_cfg.end() &&
+                (it->second == "2" || it->second == "4" || it->second == "6" || it->second == "8")) {
                 args.push_back("--scale");
                 args.push_back(it->second);
             }
+            const auto wide_it = merged_cfg.find("wide");
+            const bool wide_enabled = wide_it == merged_cfg.end() || is_on(wide_it->second);
             it = merged_cfg.find("wide_mode");
-            if (it != merged_cfg.end()) {
-                if (it->second == "16:9") args.push_back("--wide");
-                else if (it->second == "21:9") args.push_back("--wide21");
-                else if (it->second == "16:10") args.push_back("--wide1610");
+            if (wide_enabled && it != merged_cfg.end()) {
+                if (it->second == "1" || it->second == "16:9") args.push_back("--wide");
+                else if (it->second == "2" || it->second == "21:9") args.push_back("--wide21");
+                else if (it->second == "3" || it->second == "16:10") args.push_back("--wide1610");
             }
             it = merged_cfg.find("textures");
             if (it != merged_cfg.end() && !it->second.empty()) {
+                const std::string& tv = it->second;
+                const char* tex_arg = (tv == "1" || tv == "smooth") ? "smooth"
+                                      : (tv == "2" || tv == "sharp") ? "sharp"
+                                      : (tv == "3" || tv == "xbr") ? "xbr" : "pixels";
                 args.push_back("--textures");
-                args.push_back(it->second);
+                args.push_back(tex_arg);
             }
-            if (merged_cfg["hd_text"] == "on") args.push_back("--hd-text");
-            if (merged_cfg["interpolate"] == "on") args.push_back("--interpolate");
+            if (is_on(merged_cfg["fullscreen"])) args.push_back("--fullscreen");
+            if (is_on(merged_cfg["hd_text"])) args.push_back("--hd-text");
+            if (is_on(merged_cfg["interpolate"])) args.push_back("--interpolate");
+            if (unpaced_run) args.push_back("--unpaced");
+            if (is_on(merged_cfg["perf_log"])) args.push_back("--perf-log");
+            if (is_on(merged_cfg["dev"]) && std::strcmp(active_desc.id, "ph") == 0) args.push_back("--dev");
 
             win.hide();
             spawn_and_wait(exe, args);

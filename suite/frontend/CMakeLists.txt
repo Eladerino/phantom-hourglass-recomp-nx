@@ -68,6 +68,10 @@ add_custom_command(
 add_executable(PhantomTracks
   ${NTR_ENGINE_DIR}/launcher/pc_suite_main.cpp
   ${NTR_ENGINE_SRC}/pc_launcher.cpp
+  ${NTR_ENGINE_SRC}/button_map.cpp
+  ${NTR_ENGINE_SRC}/bug_report.cpp
+  ${NTR_ENGINE_SRC}/cpu_info.cpp
+  ${NTR_ENGINE_SRC}/log_file.cpp
   ${NTR_ENGINE_SRC}/game_builder.cpp
   ${NTR_ENGINE_SRC}/embedded_toolchain.cpp
   ${SUITE_TOOLCHAIN_CPP}
@@ -81,6 +85,7 @@ target_compile_definitions(PhantomTracks PRIVATE
 )
 target_include_directories(PhantomTracks PRIVATE
   ${NTR_ENGINE_SRC}
+  ${NTR_ENGINE_DIR}/runtime/include
   ${NTR_ENGINE_DIR}/third_party/stb
   ${TCC_DIR}
 )
@@ -88,7 +93,11 @@ set_source_files_properties(${TCC_DIR}/libtcc.c PROPERTIES COMPILE_OPTIONS "-w" 
 set_target_properties(PhantomTracks PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 if(WIN32)
-  target_sources(PhantomTracks PRIVATE ${NTR_ENGINE_SRC}/win_pick.cpp)
+  enable_language(RC)
+  target_sources(PhantomTracks PRIVATE ${NTR_ENGINE_SRC}/win_pick.cpp ${NTR_ENGINE_DIR}/frontend/app.rc)
+  set_source_files_properties(${NTR_ENGINE_DIR}/frontend/app.rc PROPERTIES
+    OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/app.ico
+    INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR})
   target_include_directories(PhantomTracks PRIVATE ${TCC_DIR}/config/windows)
   target_link_libraries(PhantomTracks PRIVATE comdlg32 shell32 user32)
   if(MSVC)
