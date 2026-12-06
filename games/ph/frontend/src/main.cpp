@@ -2284,18 +2284,17 @@ int main(int argc, char** argv) {
 #endif
 
     // ---- main loop: events, input, the menu, saving (and on Android, drawing) ----
-    SDL_Gamepad* pad = nullptr;
-    // Opens the first connected pad. Called at the start too: a pad that was already plugged in sent its "added"
-    // event before this loop ran (on PC the launcher, which runs first, took it and closed its pads), so waiting
-    // for that event left the pad dead until it was reconnected.
-    auto open_first_pad = [&] {
-        int count = 0;
-        if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
-            if (count > 0) pad = SDL_OpenGamepad(ids[0]);
-            SDL_free(ids);
-        }
+    std::vector<SDL_Gamepad*> pads;
+    auto open_pad = [&](SDL_JoystickID id) {
+        for (SDL_Gamepad* p : pads)
+            if (SDL_GetGamepadID(p) == id) return;
+        if (SDL_Gamepad* p = SDL_OpenGamepad(id)) pads.push_back(p);
     };
-    open_first_pad();
+    int pad_count = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&pad_count)) {
+        for (int i = 0; i < pad_count; i++) open_pad(ids[i]);
+        SDL_free(ids);
+    }
     auto flush_save = [&] {
         std::vector<uint8_t> data;
         bool backup = false;
@@ -2548,16 +2547,20 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case SDL_EVENT_GAMEPAD_ADDED:
-                    if (!pad) pad = SDL_OpenGamepad(e.gdevice.which);
+                    open_pad(e.gdevice.which);
                     break;
                 case SDL_EVENT_GAMEPAD_REMOVED:
-                    if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) {
-                        SDL_CloseGamepad(pad), pad = nullptr;
-                        open_first_pad();  // another pad still connected takes over
+                    for (auto it = pads.begin(); it != pads.end(); ++it) {
+                        if (SDL_GetGamepadID(*it) == e.gdevice.which) {
+                            SDL_CloseGamepad(*it);
+                            pads.erase(it);
+                            break;
+                        }
                     }
                     break;
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
                     const int b = e.gbutton.button;
+                    SDL_Gamepad* event_pad = SDL_GetGamepadFromID(e.gbutton.which);
 #ifndef __ANDROID__
                     if (menu.open && menu.capture >= 0) {  // the pad editor waits for this button
                         ntr::MenuState ms = menu_state();
@@ -2568,10 +2571,10 @@ int main(int argc, char** argv) {
                     // Select + Start, either one first: opens or closes this menu (issue #24).
                     const auto held_ds = [&](int d) {
                         const int other = settings.buttons.pad[size_t(d)];
-                        return other >= 0 && SDL_GetGamepadButton(pad, SDL_GamepadButton(other));
+                        return other >= 0 && SDL_GetGamepadButton(event_pad, SDL_GamepadButton(other));
                     };
-                    const bool combo = pad && ((ds == ntr::kDsStart && held_ds(ntr::kDsSelect)) ||
-                                               (ds == ntr::kDsSelect && held_ds(ntr::kDsStart)));
+                    const bool combo = event_pad && ((ds == ntr::kDsStart && held_ds(ntr::kDsSelect)) ||
+                                                     (ds == ntr::kDsSelect && held_ds(ntr::kDsStart)));
                     if (combo && !testing) {
                         // (Start first, then Select: Start alone already closed the menu - the chord is the same press)
                         if (!menu.open && SDL_GetTicks() - start_closed_menu_at < 500) break;
@@ -2616,7 +2619,8 @@ int main(int argc, char** argv) {
                     // app's menu, GameActivity.java).
                     if (ntr::ds_of_pad(settings.buttons, b) == ntr::kDsStart && !testing) {
                         const int select_pad = settings.buttons.pad[size_t(ntr::kDsSelect)];
-                        if (!(select_pad >= 0 && SDL_GetGamepadButton(pad, SDL_GamepadButton(select_pad)))) menu_tap = 6;
+                        if (!(select_pad >= 0 && event_pad && SDL_GetGamepadButton(event_pad, SDL_GamepadButton(select_pad))))
+                            menu_tap = 6;
                     }
 #endif
                     if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !menu_open && !testing) shared.blow_pressed = true;
@@ -2697,10 +2701,12 @@ int main(int argc, char** argv) {
 
         // Buttons held (the keyboard's only while the menu is closed), fast-forward on the ` key.
         const bool* keys = SDL_GetKeyboardState(nullptr);
-        shared.pad_connected = pad != nullptr;
-        if (hold_back_start && !(gamepad_buttons(pad, settings.stick, settings.buttons) & ntr::KeyStart)) hold_back_start = false;
+        shared.pad_connected = !pads.empty();
+        uint32_t pad_held = 0;
+        for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons);
+        if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
         shared.pad_mode = settings.pad_mode;
-        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | gamepad_buttons(pad, settings.stick, settings.buttons)) | ntr::pad::held.load();
+        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
         // The analog stick: the gamepad's left stick or the phone's on-screen one, whichever is pushed farther.
@@ -2709,18 +2715,20 @@ int main(int argc, char** argv) {
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
-            if (pad && settings.stick) {
-                const float gx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
-                const float gy = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
-                if (std::hypot(gx, gy) > std::hypot(sx, sy)) sx = gx, sy = gy;
+            if (settings.stick) {
+                for (SDL_Gamepad* p : pads) {
+                    const float gx = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+                    const float gy = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+                    if (std::hypot(gx, gy) > std::hypot(sx, sy)) sx = gx, sy = gy;
+                }
             }
             shared.stick_x = int(std::clamp(sx, -1.0f, 1.0f) * 1000.0f);
             shared.stick_y = int(std::clamp(sy, -1.0f, 1.0f) * 1000.0f);
             // (the pointer on the game's screens takes the stick whatever the analog stick setting)
             float px = float(ntr::pad::stick_x.load()) / 1000.0f, py = float(ntr::pad::stick_y.load()) / 1000.0f;
-            if (pad) {
-                const float gx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
-                const float gy = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+            for (SDL_Gamepad* p : pads) {
+                const float gx = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+                const float gy = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
                 if (std::hypot(gx, gy) > std::hypot(px, py)) px = gx, py = gy;
             }
             shared.pointer_stick_x = menu_open ? 0 : int(std::clamp(px, -1.0f, 1.0f) * 1000.0f);
@@ -2729,7 +2737,10 @@ int main(int argc, char** argv) {
         shared.fast_forward = !menu_open && keys[SDL_SCANCODE_GRAVE];
         // The microphone: M, N, and right stick click (R3) trigger the clean blow sample (starting at its attack)
         // so both keyboard and gamepad blow checks succeed reliably across puzzles.
-        const bool pad_blow = !menu_open && pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        bool pad_blow = false;
+        if (!menu_open)
+            for (SDL_Gamepad* p : pads)
+                if (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) { pad_blow = true; break; }
         const bool key_blow = !menu_open && keys[SDL_SCANCODE_M];
         shared.blow = key_blow || pad_blow || ntr::pad::blow.load();
         shared.blow_sample = (!menu_open && keys[SDL_SCANCODE_N]) || key_blow || pad_blow || ntr::pad::blow_sample.load();
@@ -2944,7 +2955,7 @@ int main(int argc, char** argv) {
     ntr::perf::flush();
     const int rc = shared.started == -1 ? 1 : shared.exit_code;
     if (rc != 0 && ntr::last_fatal()[0]) error_box(std::string("The game stopped: ") + ntr::last_fatal(), window);
-    if (pad) SDL_CloseGamepad(pad);
+    for (SDL_Gamepad* p : pads) SDL_CloseGamepad(p);
     if (audio) SDL_DestroyAudioStream(audio);
 #ifdef __ANDROID__
     if (texture) SDL_DestroyTexture(texture);
