@@ -1130,9 +1130,15 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     // cache, return that frame's staging pointers.
     const auto w0 = std::chrono::steady_clock::now();
     dkFenceWait(&fence_[last_slot_], -1);
-    wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
+    const auto w1 = std::chrono::steady_clock::now();
+    wait_s_ += std::chrono::duration<double>(w1 - w0).count();
     dkMemBlockFlushCpuCache(staging_[last_slot_][0], 0, frame_bytes());
     dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, frame_bytes());
+    if (ntr::present_probe.on) {  // (opt9 probe: present-split)
+        const auto w2 = std::chrono::steady_clock::now();
+        ntr::present_probe.fence_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(w1 - w0).count());
+        ntr::present_probe.flush_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(w2 - w1).count());
+    }
     *top = staging_cpu_[last_slot_][0];
     *bottom = staging_cpu_[last_slot_][1];
     // Black-screen instrument: what the frontend is handed, frames 1-5 and

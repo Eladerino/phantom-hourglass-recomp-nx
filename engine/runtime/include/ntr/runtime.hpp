@@ -80,6 +80,16 @@ struct VideoSettings {
 };
 
 // One finished frame of both screens.
+// (opt9 probe) the present path's parts, accumulated in host nanoseconds on the game thread while `on`
+// (RuntimeOptions::frame_time) and printed and reset with each frame-time window ("present-split:"):
+// fence/flush = DekoRenderer::GetFramebuffers' GPU fence wait and staging cache flush (in end_frame, before
+// on_frame), upload = the presenter's per-screen glTexSubImage3D, swap = SDL_GL_SwapWindow.
+struct PresentProbe {
+    bool on = false;
+    uint64_t fence_ns = 0, flush_ns = 0, upload_ns = 0, swap_ns = 0, uploads = 0;
+};
+inline PresentProbe present_probe;
+
 struct Frame {
     // Software renderer: the two 256x192 screens (0xAARRGGBB); deko3d (Switch): the same, (256 x 192) * scale each.
     // Null for the GL renderers.

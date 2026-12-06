@@ -188,7 +188,8 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
     melonDS::FfccMicIrqOff = false;
     if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
-    ntr::g2d::on = options.frame_time;  // (opt9 probe: the 2D sub-split rides on the frame-time probe)
+    ntr::g2d::on = options.frame_time;
+    ntr::present_probe.on = options.frame_time;  // (opt9 probe: the 2D and present splits ride on the frame-time probe)
     if (options.frame_time) calibrate_probe_clock();
 
     melonDS::NDSCart::NDSCartArgs cart_args;
@@ -1056,6 +1057,17 @@ void RuntimeImpl::report_frame_time() {
             c[cSections] * perf, c[cParentSections] * perf, c[cCaptures] * perf);
         for (auto& x : t) x = 0;
         for (auto& x : c) x = 0;
+        // (opt9 probe) present-split: fence/flush run in end_frame before on_frame (outside "present");
+        // upload and swap are inside "present"; present-other = present - upload - swap (layout, HUD, draws).
+        auto& pp = ntr::present_probe;
+        const double ns_pf = 1e-6 / double(kFrames);
+        log("present-split: frames %llu-%llu: getframebuffers fence %.2f flush %.2f | present %.2f = upload %.2f "
+            "(%.1f uploads/f) + swap %.2f + other %.2f ms/f
+",
+            (unsigned long long)(frames_ - kFrames + 1), (unsigned long long)frames_, pp.fence_ns * ns_pf,
+            pp.flush_ns * ns_pf, present, pp.upload_ns * ns_pf, double(pp.uploads) / double(kFrames),
+            pp.swap_ns * ns_pf, present - (pp.upload_ns + pp.swap_ns) * ns_pf);
+        pp.fence_ns = pp.flush_ns = pp.upload_ns = pp.swap_ns = pp.uploads = 0;
     }
     ft_emu_s_ = ft_audio_s_ = ft_present_s_ = 0;
     ft_advance_t_ = ft_gpu3d_t_ = 0;

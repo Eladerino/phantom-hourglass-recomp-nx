@@ -292,8 +292,13 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
             soft_scale_ = k;
             glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 256 * k, 192 * k, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         }
+        const uint64_t up0 = ntr::present_probe.on ? SDL_GetTicksNS() : 0;  // (opt9 probe: present-split)
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256 * k, 192 * k, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                         layer == 0 ? frame.top : frame.bottom);
+        if (ntr::present_probe.on) {
+            ntr::present_probe.upload_ns += SDL_GetTicksNS() - up0;
+            ntr::present_probe.uploads++;
+        }
     } else if (frame.gl_texture) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
     } else {
@@ -652,6 +657,7 @@ void GlPresenter::end() {
     const uint64_t swap_start = SDL_GetTicksNS();  // (the frame timing log: last_swap_ms())
     const bool swapped = SDL_GL_SwapWindow(window_);
     swap_ms_ = double(SDL_GetTicksNS() - swap_start) / 1e6;
+    if (ntr::present_probe.on) ntr::present_probe.swap_ns += SDL_GetTicksNS() - swap_start;  // (opt9 probe)
     if (!swapped) {
         if (errors_logged_ < 40) {
             std::fprintf(stderr, "video: SDL_GL_SwapWindow failed: %s\n", SDL_GetError());
