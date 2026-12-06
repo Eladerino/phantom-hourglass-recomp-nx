@@ -707,6 +707,12 @@ void RuntimeImpl::end_frame() {
         frame.bottom = static_cast<const uint32_t*>(bottom);
         // (deko3d hands its pixels over like the software renderer, at its internal resolution)
         frame.scale = video_.renderer == Renderer::Deko ? video_.scale : 1;
+#ifdef __SWITCH__
+        // (opt12: with the presenter thread on, GetFramebuffers did not wait this frame's fence:
+        // hand the presenter the staging slot so it can wait the fence itself, on its own thread.)
+        if (video_.present_thread)
+            if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) frame.fb_slot = deko->last_slot_index();
+#endif
     }
 #ifndef __SWITCH__  // (the GL renderers are not built on Switch: the software renderer's GetFramebuffers
                      // always returns the two framebuffers, so this branch — the GL array texture and its
@@ -1592,6 +1598,17 @@ static bool compute_available() {
 }
 
 // Switches melonDS's renderer (between frames). Falls back to OpenGL when the context lacks compute shaders, and to
+// opt12: the presenter thread waits the deko frame fence for the slot it was handed (Frame::fb_slot).
+void RuntimeImpl::wait_frame_fence(int slot) {
+    if (!nds || slot < 0) return;
+#ifdef __SWITCH__
+    melonDS::NDS& n = *nds;
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) deko->WaitPresentSlot(slot);
+#else
+    (void)slot;
+#endif
+}
+
 // Software when there is no usable context at all.
 void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::NDS& n = *nds;
@@ -1682,6 +1699,11 @@ void RuntimeImpl::apply_video(VideoSettings s) {
         gx_->interpolate = s.interpolate && !s.display_rate && !options.gx_check;
         gx_->display_rate = s.display_rate && !options.gx_check;
     }
+#ifdef __SWITCH__
+    // (opt12: the presenter-thread gate lives on the live deko renderer, whichever apply created it.)
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) deko->set_present_thread(s.present_thread);
+    if (s.present_thread) log("video: presenter thread on: the deko fence wait moves to the presenter thread\n");
+#endif
     video_ = s;
     video_applied_ = true;
     log("video: %s renderer, %dx (%dx%d per screen)%s\n", renderer_name(s.renderer), s.scale,

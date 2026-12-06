@@ -1114,11 +1114,17 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
     }
     // Wait on the most recently submitted frame's fence, flush the CPU
     // cache, return that frame's staging pointers.
-    const auto w0 = std::chrono::steady_clock::now();
-    dkFenceWait(&fence_[last_slot_], -1);
-    wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
-    dkMemBlockFlushCpuCache(staging_[last_slot_][0], 0, frame_bytes());
-    dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, frame_bytes());
+    // (opt12, the staging gate: with the presenter thread on, the game thread does neither — the
+    // presenter waits this frame's fence itself (WaitPresentSlot, before it reads the pointers), so
+    // emulation of the next frame starts while the GPU finishes this one. deko_diag still waits
+    // here: its pixel scan below reads the staging on this thread.)
+    if (!present_thread_ || g_deko_diag) {
+        const auto w0 = std::chrono::steady_clock::now();
+        dkFenceWait(&fence_[last_slot_], -1);
+        wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
+        dkMemBlockFlushCpuCache(staging_[last_slot_][0], 0, frame_bytes());
+        dkMemBlockFlushCpuCache(staging_[last_slot_][1], 0, frame_bytes());
+    }
     *top = staging_cpu_[last_slot_][0];
     *bottom = staging_cpu_[last_slot_][1];
     // Black-screen instrument: what the frontend is handed, frames 1-5 and
@@ -1151,6 +1157,19 @@ bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
         std::fflush(stderr);
     }
     return true;
+}
+
+// opt12: the presenter thread's half of the GetFramebuffers gate (see there). Waits only the handed
+// slot's fence (fence_[] is stable member storage: a fence's address is baked into the submitted
+// command list), then flushes that slot's staging caches. The wait is charged to wait_s_, so the
+// VBlank log's "framebuffer wait avg" keeps measuring it — now on the presenter thread.
+void DekoRenderer::WaitPresentSlot(int slot) {
+    if (!ready_ || slot < 0 || slot > 1) return;
+    const auto w0 = std::chrono::steady_clock::now();
+    dkFenceWait(&fence_[slot], -1);
+    wait_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
+    dkMemBlockFlushCpuCache(staging_[slot][0], 0, frame_bytes());
+    dkMemBlockFlushCpuCache(staging_[slot][1], 0, frame_bytes());
 }
 
 bool DekoRenderer::NeedsShaderCompile() {

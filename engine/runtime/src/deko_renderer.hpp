@@ -69,6 +69,12 @@ public:
     void SyncVRAMCapture(melonDS::u32 bank, melonDS::u32 start, melonDS::u32 len,
                          bool complete) override;
     bool GetFramebuffers(void** top, void** bottom) override;
+    // opt12 (presenter thread): when on, GetFramebuffers() returns the staging pointers WITHOUT waiting
+    // the frame's fence or flushing the CPU cache; the presenter thread calls WaitPresentSlot() with the
+    // slot it was handed (Frame::fb_slot) before reading them. Set by apply_video on the live renderer.
+    void set_present_thread(bool on) { present_thread_ = on; }
+    int last_slot_index() const { return int(last_slot_); }
+    void WaitPresentSlot(int slot);
     bool NeedsShaderCompile() override;
     void ShaderCompileStep(int& current, int& count) override;
 
@@ -206,6 +212,7 @@ private:
     uint32_t scale_ = 1;  // see scale()
     bool better_polygons_ = false;
     bool ready_ = false;
+    bool present_thread_ = false;  // see set_present_thread
     uint64_t frame_ = 0;
     // Slice 1 instrumentation: average VBlank render+readback time, logged every 60 frames.
     double vblank_s_ = 0;

@@ -59,6 +59,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <condition_variable>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -375,6 +377,9 @@ struct Settings {
                                // "arm7-idle:" every 600 frames; pays off with sync_cycles 256, not at 64)
     int rtc_batch = 32;        // RTC ticks per melonDS event (1 = melonDS; fewer ARM7 slices)
     int spu_batch = 8;         // SPU samples per melonDS event (1 = melonDS; 8 = 0.24 ms)
+    bool present_thread = false;  // present on the presenter thread (opt12; Switch, a flight toggle, not a menu
+                                  // row): draw() splits into prepare (game thread) + render (presenter thread),
+                                  // one frame in flight, and the deko fence wait moves to the presenter.
     bool spi_instant = true;   // touchscreen/mic SPI bytes complete at once
     bool mic_fast = true;      // the silent mic sampler runs natively (ARM7 timer IRQ masked)
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
@@ -439,6 +444,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "arm7_idle") s.arm7_idle = v == "1";
         else if (k == "spi_instant") s.spi_instant = v == "1";
         else if (k == "rtc_batch") s.rtc_batch = std::clamp(std::atoi(v.c_str()), 1, 64);
+        else if (k == "present_thread") s.present_thread = v == "1";
         else if (k == "spu_batch") s.spu_batch = std::clamp(std::atoi(v.c_str()), 1, 32);
         else if (k == "mic_fast") s.mic_fast = v == "1";
         else if (k == "sync_cycles") s.sync_cycles = std::clamp(std::atoi(v.c_str()), 16, 4096);
@@ -496,6 +502,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "spi_instant=" << (s.spi_instant ? 1 : 0) << "\n";
     f << "rtc_batch=" << s.rtc_batch << "\n";
     f << "spu_batch=" << s.spu_batch << "\n";
+    f << "present_thread=" << (s.present_thread ? 1 : 0) << "\n";
     f << "mic_fast=" << (s.mic_fast ? 1 : 0) << "\n";
     f << "sync_cycles=" << s.sync_cycles << "\n";
     f << "sync_after_frame=" << s.sync_after_frame << "\n";
@@ -530,6 +537,7 @@ ntr::VideoSettings video_for(const Settings& s) {
                           : s.textures == 3 ? ntr::TextureSmoothing::Xbr : ntr::TextureSmoothing::Off;
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.deko_diag = s.deko_diag;
+    v.present_thread = s.present_thread;  // (opt12: deko3d's fence wait moves to the presenter thread)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.interp;  // (3D at 60 fps: the geometry engine blends scenes; needs no GPU
                                // renderer — apply_video creates gx::Streams for it regardless of renderer.
@@ -747,6 +755,9 @@ public:
     void set_resume(bool continue_at_start, bool resume) { continue_ = continue_at_start, resume_ = resume; }
     void set_start_slot(int slot) { start_slot_ = slot; }  // (Migrate: that slot as soon as the game runs)
     void set_gl(ntr::GlPresenter* gl) { gl_ = gl; }
+    // opt12: drain and join the presenter thread, if it ever started, and take the GL context back
+    // on the calling (game) thread. Defined after the class; a no-op when the presenter never ran.
+    void stop_presenter();
     double last_present_ms() const override { return last_present_ms_; }
 
     bool on_frame(const ntr::Frame& frame) override {
@@ -902,6 +913,10 @@ public:
             }
         }
         if (s_.paused.load()) {  // (Android: the window's surface goes in the background)
+#ifdef __SWITCH__
+            stop_presenter();  // (opt12: the presenter thread owns the GL context; drain it and take the
+                               // context back before the release below. It restarts on the next frame.)
+#endif
             if (gl_) {
                 ntr::second::release();  // (Java may take its window away while the game waits: it does not wait for us)
                 gl_->release();
@@ -1051,11 +1066,255 @@ private:
         if (!ntr::write_png(path, pixels.data(), w, h)) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
     }
 
-    // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
-    void draw(const ntr::Frame& frame, bool count_game_frame = true) {
+
+    // ---- opt12: the presenter thread (present_thread=1, Switch) --------------------------------
+    // What prepare_draw (game thread) hands draw_render (the GL half): everything the render half
+    // reads that is not in the Frame itself, snapshotted while the game thread still owns the
+    // frame's moment. With the setting off, render runs inline right after prepare, as before.
+    struct PreparedDraw {
         Settings view;
-        bool menu_open, video_dirty, ach_reset_confirm = false;
-        int selected, page, category = 0, ach_filter = 0, ach_scroll = 0, capture = -1, bind_focus = 0;
+        bool menu_open = false;
+        bool ach_reset_confirm = false;
+        int selected = 0, page = 0, category = 0, ach_filter = 0, ach_scroll = 0, capture = -1, bind_focus = 0;
+        int extra = 0;
+        bool moved = false;
+        int w = 0, h = 0;
+        float ui = 1.0f;
+        std::array<ntr::HudMove, 32> frame_hud{};
+        int frame_hud_count = 0;
+        ntr::Views views{};
+        bool has_views = false;
+        std::vector<ph::TextBox> minimap_boxes;
+        bool minimap_boxes_ready = false;
+        std::string picker_text;
+        std::string warp_where;
+        std::string warp_armed;
+    };
+
+#ifdef __SWITCH__
+    struct PresentJob {
+        ntr::Frame frame;
+        PreparedDraw prep;
+        bool count = true;
+    };
+
+    bool view_present_thread() {
+        std::lock_guard<std::mutex> lock(s_.view_mutex);
+        return s_.view.present_thread;
+    }
+
+    static int SDLCALL presenter_entry(void* p) {
+        static_cast<Host*>(p)->presenter_main();
+        return 0;
+    }
+
+    // The presenter thread: takes the GL context once, for its whole life (release()/acquire() is
+    // the existing context handoff; no per-frame validity checks — can_display keeps its own
+    // change-only check, on this thread, where the context is current), then renders one handed
+    // frame at a time until stopped with the mailbox drained.
+    void presenter_main() {
+        const bool ok = gl_ && gl_->acquire();
+        {
+            std::lock_guard<std::mutex> lock(present_mutex_);
+            presenter_acquire_ok_ = ok;
+            presenter_acquire_done_ = true;
+        }
+        present_cv_.notify_all();
+        if (!ok) return;
+        while (true) {
+            PresentJob job;
+            {
+                std::unique_lock<std::mutex> lock(present_mutex_);
+                present_cv_.wait(lock, [&] { return presenter_stop_ || present_job_.has_value(); });
+                if (!present_job_.has_value()) break;  // (stopped, with the mailbox drained)
+                job = std::move(*present_job_);
+                present_job_.reset();
+                present_busy_ = true;
+            }
+            const auto t0 = std::chrono::steady_clock::now();
+            // (The deko fence wait, moved off the game thread: this frame's staging is complete
+            // and cache-flushed before screen() uploads it. fb_slot < 0: nothing to wait.)
+            if (job.frame.fb_slot >= 0 && rt_) rt_->wait_frame_fence(job.frame.fb_slot);
+            const auto t1 = std::chrono::steady_clock::now();
+            if (!draw_render(job.frame, job.prep, job.count)) presenter_display_lost_ = true;
+            const auto t2 = std::chrono::steady_clock::now();
+            {
+                std::lock_guard<std::mutex> lock(present_mutex_);
+                present_result_render_ms_ = std::chrono::duration<double, std::milli>(t2 - t1).count();
+                present_result_fence_ms_ = std::chrono::duration<double, std::milli>(t1 - t0).count();
+                present_result_menu_ = job.prep.menu_open;
+                present_result_ready_ = true;
+                present_busy_ = false;
+            }
+            present_cv_.notify_all();
+        }
+        gl_->release();
+    }
+
+    bool start_presenter() {
+        if (!gl_) return false;
+        gl_->release();  // (the game thread hands the context over for the presenter's lifetime)
+        presenter_stop_ = false;
+        presenter_acquire_done_ = false;
+        presenter_acquire_ok_ = false;
+        SDL_PropertiesID props = SDL_CreateProperties();
+        SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER,
+                               reinterpret_cast<void*>(&presenter_entry));
+        SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "presenter");
+        SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 4 * 1024 * 1024);
+        SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, this);
+        presenter_thread_ = SDL_CreateThreadWithProperties(props);
+        SDL_DestroyProperties(props);
+        if (!presenter_thread_) {
+            std::fprintf(stderr, "present-thread: could not create the presenter thread (%s); presenting on the game thread\n",
+                         SDL_GetError());
+            gl_->acquire();
+            return false;
+        }
+        {
+            std::unique_lock<std::mutex> lock(present_mutex_);
+            present_cv_.wait(lock, [&] { return presenter_acquire_done_; });
+        }
+        if (!presenter_acquire_ok_) {
+            {
+                std::lock_guard<std::mutex> lock(present_mutex_);
+                presenter_stop_ = true;
+            }
+            present_cv_.notify_all();
+            SDL_WaitThread(presenter_thread_, nullptr);
+            presenter_thread_ = nullptr;
+            std::fprintf(stderr, "present-thread: the presenter could not take the GL context; presenting on the game thread\n");
+            gl_->acquire();
+            return false;
+        }
+        presenter_started_ = true;
+        std::fprintf(stderr, "present-thread: on (one frame in flight; the deko fence wait is on the presenter thread)\n");
+        return true;
+    }
+
+    // Wait until the presenter has finished everything handed to it (the drain point: renderer
+    // changes, the setting flipping off, pausing, shutdown).
+    void drain_presenter() {
+        if (!presenter_started_) return;
+        std::unique_lock<std::mutex> lock(present_mutex_);
+        present_cv_.wait(lock, [&] { return !present_job_.has_value() && !present_busy_; });
+        collect_result_locked();
+    }
+
+    // (present_mutex_ held) Fold the last finished job's times into the witnesses. Every witness
+    // counter is written on the game thread only; the presenter reports through the job slot.
+    void collect_result_locked() {
+        if (!present_result_ready_) return;
+        present_result_ready_ = false;
+        present_presented_++;
+        present_render_ms_ += present_result_render_ms_;
+        present_fence_ms_ += present_result_fence_ms_;
+        if (present_result_menu_) {
+            present_render_menu_ms_ += present_result_render_ms_;
+            present_render_menu_n_++;
+        }
+    }
+
+    // Hand one prepared frame to the presenter thread. One frame in flight: this waits for the
+    // previous frame's render to finish first — the deko staging slot the new frame will point
+    // into two frames from now, and the software renderer's front buffer, are only reused once
+    // the presenter is done with them. It blocks when the presenter is slower; it never drops a
+    // frame and never queues, so there is no drop counter: gate waits are counted instead.
+    bool present_frame(const ntr::Frame& frame, const PreparedDraw& prep, bool count_game_frame) {
+        if (!presenter_started_ && !start_presenter()) {
+            presenter_failed_ = true;
+            return false;
+        }
+        {
+            std::unique_lock<std::mutex> lock(present_mutex_);
+            if (present_job_.has_value() || present_busy_) {
+                const auto w0 = std::chrono::steady_clock::now();
+                present_cv_.wait(lock, [&] { return !present_job_.has_value() && !present_busy_; });
+                present_gate_ms_ +=
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count();
+                present_gate_waits_++;
+            }
+            collect_result_locked();
+            present_job_ = PresentJob{frame, prep, count_game_frame};
+            present_entered_++;
+        }
+        present_cv_.notify_all();
+        if (present_entered_ % 600 == 0) {
+            const double n = present_presented_ ? double(present_presented_) : 1.0;
+            std::fprintf(stderr,
+                         "present-thread: entered %llu presented %llu gate waits %llu (%.1f ms) render avg %.2f ms fence avg %.2f ms, menu-open render avg %.2f ms (%llu frames)\n",
+                         (unsigned long long)present_entered_, (unsigned long long)present_presented_,
+                         (unsigned long long)present_gate_waits_, present_gate_ms_, present_render_ms_ / n,
+                         present_fence_ms_ / n,
+                         present_render_menu_n_ ? present_render_menu_ms_ / double(present_render_menu_n_) : 0.0,
+                         (unsigned long long)present_render_menu_n_);
+        }
+        return true;
+    }
+
+    SDL_Thread* presenter_thread_ = nullptr;
+    bool presenter_started_ = false;
+    bool presenter_failed_ = false;  // (could not start, or lost the display: inline for the rest of the run)
+    bool presenter_stop_ = false;
+    bool presenter_acquire_done_ = false;
+    bool presenter_acquire_ok_ = false;
+    std::mutex present_mutex_;
+    std::condition_variable present_cv_;
+    std::optional<PresentJob> present_job_;
+    bool present_busy_ = false;
+    bool present_result_ready_ = false;
+    bool present_result_menu_ = false;
+    double present_result_render_ms_ = 0, present_result_fence_ms_ = 0;
+    std::atomic<bool> presenter_display_lost_{false};
+    uint64_t present_entered_ = 0, present_presented_ = 0, present_gate_waits_ = 0, present_render_menu_n_ = 0;
+    double present_gate_ms_ = 0, present_render_ms_ = 0, present_fence_ms_ = 0, present_render_menu_ms_ = 0;
+#endif  // __SWITCH__
+
+    // Shows the frame: prepare on the game thread, then the GL render — inline here (the setting
+    // off, the behaviour before opt12), or on the presenter thread (opt12), which renders this
+    // frame while the game thread goes on emulating the next one.
+    void draw(const ntr::Frame& frame, bool count_game_frame = true) {
+#ifdef __SWITCH__
+        if (presenter_started_) {
+            if (presenter_display_lost_.load()) {
+                stop_presenter();
+                presenter_failed_ = true;
+                presenter_display_lost_ = false;
+            } else if (!view_present_thread()) {
+                stop_presenter();  // (the setting flipped off: the in-flight frame finished on the
+                                   // presenter; the change takes effect at this frame boundary)
+            }
+        }
+#endif
+        PreparedDraw prep;
+        if (!prepare_draw(frame, &prep)) return;
+#ifdef __SWITCH__
+        if (prep.view.present_thread && gl_ && !presenter_failed_ && !s_.paused.load() &&
+            present_frame(frame, prep, count_game_frame))
+            return;
+#endif
+        draw_render(frame, prep, count_game_frame);
+    }
+
+    // The game thread's half of draw(): the settings snapshot, the renderer change the menu asked
+    // for, the two-screen 3D state (its ph:: side effects belong to the game's next frame), and
+    // every game-state read the render half needs, snapshotted into `prep`. (can_display moved to
+    // the render half: it asks which thread holds the GL context, and with the presenter thread
+    // that is no longer this one. Its software-renderer fallback therefore lands a frame later
+    // than before, on a path that does not fire in normal Switch runs.)
+    bool prepare_draw(const ntr::Frame& frame, PreparedDraw* prep_out) {
+        PreparedDraw& prep = *prep_out;
+        Settings& view = prep.view;
+        bool video_dirty = false;
+        bool& menu_open = prep.menu_open;
+        bool& ach_reset_confirm = prep.ach_reset_confirm;
+        int& selected = prep.selected;
+        int& page = prep.page;
+        int& category = prep.category;
+        int& ach_filter = prep.ach_filter;
+        int& ach_scroll = prep.ach_scroll;
+        int& capture = prep.capture;
+        int& bind_focus = prep.bind_focus;
         {
             std::lock_guard<std::mutex> lock(s_.view_mutex);
             view = s_.view;
@@ -1087,17 +1346,14 @@ private:
             // below latches gpu_failed again only if that try falls back too.)
             s_.gpu_failed = false;
 #endif
+#ifdef __SWITCH__
+            if (presenter_started_) drain_presenter();  // (opt12: the presenter may be rendering
+                                                        // with the old renderer; it must be idle first)
+#endif
             const ntr::VideoSettings vs = video_for(view);
             ph::set_wide_extra(vs.wide_extra);
             rt_->set_video(vs);
             video_asked_ = frames_;
-        }
-        if (!gl_->can_display(frame)) {
-            if (!s_.gpu_failed.exchange(true)) {
-                std::fprintf(stderr, "video: Android renderer resources were lost; using software renderer for this run\n");
-                rt_->set_video(ntr::VideoSettings{});
-            }
-            return;
         }
         // A GPU renderer that could not start falls back to software: say so in the menu. (The runtime switches
         // between frames, so until a couple of frames after a change it still reports the renderer it had.)
@@ -1128,17 +1384,17 @@ private:
         // (Off by default: Spirit Tracks' fix for the gap its tall split view leaves between the screens. On with
         // --join-screens / join_screens=1 to see whether Phantom Hourglass's opening needs it.)
         ffcc_join_screens = dual_3d_ && s_.join_screens.load() ? 1 : 0;
-        if (extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
-        const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
-        const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
+        prep.extra = extra;
+        prep.moved = moved;
 
-        int w = 0, h = 0;
+        int& w = prep.w;
+        int& h = prep.h;
         SDL_GetWindowSizeInPixels(window_, &w, &h);
-        const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
+        prep.ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
         s_.wide_extra = extra;
         s_.wide_layer = dual_3d_ ? 2 : frame.wide_layer;
-        std::array<ntr::HudMove, 32> frame_hud{};
-        int frame_hud_count = 0;
+        std::array<ntr::HudMove, 32>& frame_hud = prep.frame_hud;
+        int& frame_hud_count = prep.frame_hud_count;
         {
             std::lock_guard<std::mutex> lock(s_.hud_mutex);
             s_.hud_count = extra ? frame.hud_moves : 0;
@@ -1149,6 +1405,57 @@ private:
                 frame_hud[size_t(i)] = s_.hud[size_t(i)];
             }
         }
+        // (The window's views, computed here: pure math, and the render half may run on the
+        // presenter thread while the next frame emulates. A second display computes its own views
+        // in the render half, as before.)
+        {
+            const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
+            prep.views = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
+            prep.has_views = true;
+        }
+        // (The minimap's text boxes, snapshotted here, so the render half reads no game state.
+        // Same conditions as the minimap block below; a second display skips that block anyway.)
+        if (prep.views.top_shown != prep.views.bottom_shown && ntr::pad::map_w.load() > 0 &&
+            ntr::pad::map_h.load() > 0 && frame.hud_absent < 30 && !dual_3d_) {
+            ph::text_boxes(prep.views.top_shown ? 1 : 0, prep.minimap_boxes);
+            prep.minimap_boxes_ready = true;
+        }
+        prep.picker_text = ph::temple::picker_text();
+        if (s_.debug_overlay.load()) {
+            prep.warp_where = ph::warp::where_text();
+            prep.warp_armed = ph::warp::armed_text();
+        }
+        return true;
+    }
+
+    // The GL half of draw(): can_display to end(). Runs on the game thread (the setting off), or on
+    // the presenter thread (opt12), which owns the GL context then. It reads only the Frame, the
+    // PreparedDraw snapshot, Shared's atomics, and its own members — no game state.
+    bool draw_render(const ntr::Frame& frame, const PreparedDraw& prep, bool count_game_frame) {
+        const Settings& view = prep.view;
+        const bool menu_open = prep.menu_open;
+        const int selected = prep.selected, page = prep.page, category = prep.category;
+        const int capture = prep.capture, bind_focus = prep.bind_focus;
+        const int ach_filter = prep.ach_filter, ach_scroll = prep.ach_scroll;
+        const bool ach_reset_confirm = prep.ach_reset_confirm;
+        (void)selected, (void)category, (void)capture, (void)bind_focus, (void)ach_filter, (void)ach_scroll,
+            (void)ach_reset_confirm;
+        const int extra = prep.extra;
+        const int w = prep.w, h = prep.h;
+        const float ui = prep.ui;
+        const std::array<ntr::HudMove, 32>& frame_hud = prep.frame_hud;
+        const int frame_hud_count = prep.frame_hud_count;
+        if (!gl_->can_display(frame)) {
+            if (!s_.gpu_failed.exchange(true)) {
+                std::fprintf(stderr, "video: Android renderer resources were lost; using software renderer for this run\n");
+                rt_->set_video(ntr::VideoSettings{});
+            }
+            return false;
+        }
+        if (extra > 0 && frame.gl_texture && (prep.moved || dual_3d_)) gl_->hold_wide(frame);
+        const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
+        const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
+
         // A second display (dual-screen handhelds, second_display.hpp): one screen there, the other in the window,
         // whatever the layout asked for. Drawn first, into its own EGL surface; then SDL's window is current again.
         ntr::Views v;
@@ -1166,6 +1473,8 @@ private:
             gl_->draw_hd_text(sl, d.second, layer_wide(sl) ? extra : 0, hud_here ? frame_hud.data() : nullptr,
                               hud_here ? frame_hud_count : 0);
             ntr::second::end();
+        } else if (prep.has_views) {
+            v = prep.views;  // (computed in prepare_draw, on the game thread)
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
             v = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
@@ -1224,7 +1533,8 @@ private:
                 const int main_extra = layer_wide(main_layer) ? extra : 0;
                 const float mx = main_r.w / (256.0f + 2.0f * float(main_extra)), my = main_r.h / 192.0f;
                 std::vector<ph::TextBox> boxes;
-                ph::text_boxes(main_layer, boxes);
+                if (prep.minimap_boxes_ready) boxes = prep.minimap_boxes;
+                else ph::text_boxes(main_layer, boxes);
                 float bottom = r.y + r.h;
                 for (const ph::TextBox& b : boxes) {
                     const float x0 = main_r.x + (b.x0 + float(main_extra)) * mx, x1 = main_r.x + (b.x1 + float(main_extra)) * mx;
@@ -1267,7 +1577,7 @@ private:
             gl_->fill({bx, by, bw, bh}, 0xA0000000);
             gl_->text(bx + 4 * ui, by + 4 * ui, size, text, 0xFFFFFFFF);
         }
-        if (const std::string pick = ph::temple::picker_text(); !pick.empty()) {  // the lobby's floor picker
+        if (const std::string pick = prep.picker_text; !pick.empty()) {  // the lobby's floor picker (snapshotted in prepare)
             const ntr::Rect pic = v.top_shown ? v.top : v.bottom;
             const float size = 14 * ui, tw = size * float(pick.size());
             const float x = pic.x + std::max(4 * ui, (pic.w - tw) / 2), y = pic.y + 28 * ui;
@@ -1288,8 +1598,8 @@ private:
                           ntr::pad::game_fps10.load() % 10, debug_total_ms_, debug_game_ms_, speeds[std::clamp(s_.debug_speed.load(), 0, 3)],
                           s_.debug_hold.load() ? "  PAUSED" : "");
             lines.push_back(line);
-            lines.push_back(ph::warp::where_text());  // (the game's course and map)
-            if (std::string armed = ph::warp::armed_text(); !armed.empty()) lines.push_back(std::move(armed));
+            lines.push_back(prep.warp_where);  // (the game's course and map; snapshotted in prepare)
+            if (!prep.warp_armed.empty()) lines.push_back(prep.warp_armed);
             lines.push_back(s_.debug_about);
             const float size = 10 * ui;
             size_t longest = 1;
@@ -1396,6 +1706,7 @@ private:
         (void)menu_open;
 #endif
         gl_->end();
+        return true;
     }
 
     // Runs at the DS's 59.83 frames a second (unless unpaced, by --unpaced or the menu's developer option, or
@@ -1485,6 +1796,25 @@ private:
 #endif
 };
 
+// opt12: see the presenter machinery in the class. Drains the in-flight frame (it finishes on the
+// presenter), joins the thread — it releases the GL context on its way out — and takes the context
+// back on the calling (game) thread, so later drawing and gl.shutdown() work as before.
+void Host::stop_presenter() {
+#ifdef __SWITCH__
+    if (!presenter_started_) return;
+    drain_presenter();
+    {
+        std::lock_guard<std::mutex> lock(present_mutex_);
+        presenter_stop_ = true;
+    }
+    present_cv_.notify_all();
+    SDL_WaitThread(presenter_thread_, nullptr);
+    presenter_thread_ = nullptr;
+    presenter_started_ = false;
+    if (gl_) gl_->acquire();
+#endif
+}
+
 // Everything the game thread needs to create and run the game.
 struct GameThreadArgs {
     Shared* shared;
@@ -1547,6 +1877,8 @@ int SDLCALL game_thread(void* p) {
         std::fprintf(stderr, "[diag] game_thread: Runtime::create done\n");
         a->shared->started = 1;
         a->shared->exit_code = rt->run();
+        a->host->stop_presenter();  // (opt12: drain + join the presenter thread and take the GL context
+                                    // back before the runtime and the presenter are destroyed below)
         // (rt is destroyed here, on this thread: the GPU renderer's resources need the context)
     }
     if (have_gl) {

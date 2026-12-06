@@ -77,6 +77,8 @@ struct VideoSettings {
     bool wide_follow_scene = false;  // widescreen: a full-screen viewport is set again each frame from the scene's
                                      // wide state (a game that sets its viewport once per scene: Spirit Tracks)
     bool deko_diag = false;          // deko3d (Switch): the bring-up [diag] log lines and frame dumps (testing only)
+    bool present_thread = false;     // deko3d (Switch): the frontend presents on its own thread (opt12): GetFramebuffers
+                                     // does not wait the frame's fence; the presenter waits it via wait_frame_fence
 };
 
 // One finished frame of both screens.
@@ -89,6 +91,10 @@ struct Frame {
     // layer 1 the bottom.
     unsigned gl_texture = 0;
     int scale = 1;
+    // VideoSettings::present_thread with the deko3d renderer: the staging slot (0 or 1) top/bottom point into.
+    // The presenter thread calls Runtime::wait_frame_fence(fb_slot) before reading them. -1: no fence to wait
+    // (the software renderer's buffers, or the setting off: GetFramebuffers already waited).
+    int fb_slot = -1;
     // Widescreen: the array texture is (256 + 2 * wide_extra) * scale texels wide (0: 256 * scale). The screen that
     // shows engine A (the 3D one), layer `wide_layer`, fills it; the other screen's 256 pixels are in the middle.
     int wide_extra = 0;
@@ -213,6 +219,12 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
+
+    // VideoSettings::present_thread (opt12): wait until the deko3d frame in staging `slot` (Frame::fb_slot)
+    // is complete and its CPU cache is flushed, so the calling (presenter) thread may read Frame::top/bottom.
+    // A no-op for other renderers and slots. Thread-safe: the slot's fence lives in stable storage in the
+    // renderer, and the game thread does not wait it in this mode.
+    virtual void wait_frame_fence(int slot) {}
 };
 
 // The microphone: while on, the DS's mic hears loud noise, as when the player blows into it or shouts (a button can
