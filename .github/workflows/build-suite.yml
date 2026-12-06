@@ -176,6 +176,30 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Android SDK folder
+        run: echo "ANDROID_SDK_DIR=$ANDROID_HOME" >> "$GITHUB_ENV"
+      - name: NDK + CMake cache
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_SDK_DIR }}/ndk/28.2.13676358
+            ${{ env.ANDROID_SDK_DIR }}/cmake/3.31.6
+          key: android-ndk-28.2.13676358-cmake-3.31.6-${{ runner.os }}
+      - name: NDK + CMake
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          for try in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null &&
+               [ -f "$ANDROID_HOME/ndk/28.2.13676358/source.properties" ] && [ -x "$ANDROID_HOME/cmake/3.31.6/bin/cmake" ]; then
+              exit 0
+            fi
+            echo "::warning::NDK/CMake download failed (try $try of 3)"
+            rm -rf "$ANDROID_HOME/ndk/28.2.13676358" "$ANDROID_HOME/cmake/3.31.6"
+            sleep $((try * 20))
+          done
+          exit 1
       - name: SDL source and device clang
         run: |
           git clone --depth 1 -b release-3.4.22 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl3-src"
