@@ -147,6 +147,26 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeRequestResume)(
     ntr::pad::resume_request.store(true);
 }
 
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeFluteActive)(JNIEnv*, jclass) {
+    return ntr::pad::flute_active.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFlutePipe)(JNIEnv*, jclass, jint pipe) {
+    ntr::pad::flute_pipe.store(pipe >= 0 && pipe < 6 ? int(pipe) : -1);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativePlayFluteSong)(JNIEnv*, jclass, jint song) {
+    ntr::pad::flute_song.store(song >= 0 && song < 5 ? int(song) : -1);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFluteSingleScreen)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::flute_single.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFluteAutoDuet)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::flute_auto_duet.store(on != JNI_FALSE);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeResumeDone)(JNIEnv*, jclass) {
     return ntr::pad::resume_done.load() && !ntr::pad::resume_request.load() ? JNI_TRUE : JNI_FALSE;
 }

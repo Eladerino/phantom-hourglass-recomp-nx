@@ -274,7 +274,8 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 }
 
-void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide, bool held) {
+void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide, bool held,
+                         float v0, float v1) {
     glActiveTexture(GL_TEXTURE0);
     const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
     if (from_held) {
@@ -303,7 +304,7 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
     glUniform1f(u_layer_, from_held ? 0.0f : float(layer));
     glUniform1i(u_swap_, kEs && frame.top && frame.bottom ? 1 : 0);
     glDisable(GL_BLEND);
-    quad(where, u0, 0, u1, 1);
+    quad(where, u0, v0, u1, v1);
     glEnable(GL_BLEND);
     glUniform1i(u_swap_, 0);
 }

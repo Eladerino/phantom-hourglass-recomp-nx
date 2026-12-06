@@ -447,6 +447,8 @@ struct Shared {
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
+    std::atomic<bool> flute_active{false};
+    std::atomic<int> flute_pipe{-1};
     std::atomic<bool> pad_connected{false};
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
@@ -615,25 +617,44 @@ public:
             std::fprintf(stderr, "pad: pointer %s (frame %llu)\n", pointing ? "on" : "off", (unsigned long long)f);
         // The screen (st_actions.hpp, screen_of): on the train B touches nothing (the corner is "Route" there); on
         // the Spirit Flute Left / Right (or the stick) slide the flute, and L, R or X blows (X: else the spin attack).
-        const st::actions::Screen screen = pad_play ? screen_now() : st::actions::Screen::Other;
+        const st::actions::Screen screen = screen_now();
         if (screen != last_screen_ && st::pad_debug())
             std::fprintf(stderr, "pad: screen %d (frame %llu)\n", int(screen), (unsigned long long)f);
         last_screen_ = screen;
-        const bool flute = pointing && screen == st::actions::Screen::Flute;
+        const bool flute_active = screen == st::actions::Screen::Flute;
+        s_.flute_active.store(flute_active);
+        ntr::pad::flute_active.store(flute_active);
+        const bool flute = pointing && flute_active;
         const float pointer_sx = pointing && live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float pointer_sy = pointing && live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
         const st::actions::Pointer::Touch pt = pointer_.step(
             pointing, flute ? held & ~kLeftRight : held, pressed, flute ? 0.0f : pointer_sx, flute ? 0.0f : pointer_sy,
-            item || screen == st::actions::Screen::Train);
+            item || (pad_play && screen == st::actions::Screen::Train));
         const st::actions::Pointer::Touch ft = flute ? flute_.step(held, pointer_sx) : st::actions::Pointer::Touch{};
-        if (!flute) flute_.reset();
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
         st::set_pad_active(pad_play && !pointing);
         st::set_pad_play(pad_play);
         s_.pointer_shown = pointer_.visible(pointer_on);
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
+        st::set_flute_auto_duet(ntr::pad::flute_auto_duet.load());
+        const int req_song = ntr::pad::flute_song.exchange(-1);
+        if (flute_active) {
+            if (req_song >= 0) flute_.start_song(req_song);
+            if (touching) {
+                flute_.stop_song();
+                st::set_flute_override(-1, false);
+            } else {
+                const auto pr = flute_.step_pipe(live ? s_.flute_pipe.load() : -1);
+                st::set_flute_override(pr.pipe, pr.blow);
+                if (pr.blow) blow_sample = true;
+            }
+        } else {
+            st::set_flute_override(-1, false);
+            st::clear_duet_override();
+            flute_.reset();
+        }
         // The analog stick (st_stick.hpp: the game's code reads it this frame); a finger on the touch screen comes first.
         // The hooks get it with the buttons, its direction among them (st::set_buttons, as Phantom Hourglass's
         // padhooks): the D-pad's moves decide from a direction held whether Link moves at all, the stick then the
@@ -939,6 +960,7 @@ private:
         ntr::Views v;
         int second_w = 0, second_h = 0;
         const bool two_displays = ntr::second::begin(second_w, second_h);
+        bool flute_single = false;
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
                                                            ntr::second::layer(), view.stretch, extra,
@@ -954,7 +976,12 @@ private:
             ntr::second::end();
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
-            v = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
+            flute_single = s_.flute_active.load() && (ntr::pad::flute_single.load() != 0) && shown != Layout::Both &&
+                           !dual_3d_;
+            if (flute_single)
+                v = ntr::compute_flute_views(float(w), float(h), view.stretch, extra, frame.wide_layer);
+            else
+                v = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         gl_->begin(w, h);
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
@@ -965,14 +992,16 @@ private:
                               hud_top ? frame_hud_count : 0);
         }
         if (v.bottom_shown) {
-            gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
+            gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1),
+                        flute_single ? ntr::kFluteCropV0 : 0.0f, 1.0f);
             const bool hud_bot = extra > 0 && frame.wide_layer == 1;
-            gl_->draw_hd_text(1, v.bottom, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
-                              hud_bot ? frame_hud_count : 0);
+            if (!flute_single)
+                gl_->draw_hd_text(1, v.bottom, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
+                                  hud_bot ? frame_hud_count : 0);
             if (!v.top_shown && view.subtitles) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
             }
-            draw_pointer(v.bottom, layer_wide(1) ? extra : 0);
+            if (!flute_single) draw_pointer(v.bottom, layer_wide(1) ? extra : 0);
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -986,8 +1015,8 @@ private:
                             (s_.held.load() & (ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight)) != 0;
         map_input_quiet_ = moving ? 0 : std::min(map_input_quiet_ + 1, 1000);
         const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60;
-        ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
-        if (v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !map_off) {
+        ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
+        if (!flute_single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !map_off) {
             const int layer = v.top_shown ? 1 : 0;
             const int layer_extra = layer_wide(layer) ? extra : 0;
             const float aspect = (256.0f + 2.0f * float(layer_extra)) / 192.0f;
@@ -2464,6 +2493,18 @@ int main(int argc, char** argv) {
         shared.blow = (!menu_open && keys[SDL_SCANCODE_M]) ||
                       (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) || ntr::pad::blow.load();
         shared.blow_sample = (!menu_open && keys[SDL_SCANCODE_N]) || ntr::pad::blow_sample.load();
+        int pipe = ntr::pad::flute_pipe.load();
+        if (pipe < 0 && shared.flute_active.load() && !menu_open) {
+            constexpr SDL_Scancode kPipeKeys[6] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3,
+                                                   SDL_SCANCODE_4, SDL_SCANCODE_5, SDL_SCANCODE_6};
+            for (int i = 0; i < 6; i++) {
+                if (keys[kPipeKeys[i]]) {
+                    pipe = i;
+                    break;
+                }
+            }
+        }
+        shared.flute_pipe = pipe;
         // The lid: closed while C is held (or the pad's Lid button is on).
         ntr::set_lid_closed((!menu_open && keys[SDL_SCANCODE_C]) || ntr::pad::lid.load());
         // Choices from the Android app's on-screen pad and menu.
@@ -2531,6 +2572,9 @@ int main(int argc, char** argv) {
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
         bool on_touch = false;
+        const bool flute_single = !ntr::second::active() && shared.flute_active.load() &&
+                                  (ntr::pad::flute_single.load() != 0) && settings.layout != Layout::Both &&
+                                  wide_layer != 2;
         if (ntr::second::active()) {  // (two displays: as the game thread laid them out)
             int sw = 0, sh = 0;
             ntr::second::size(sw, sh);
@@ -2540,6 +2584,8 @@ int main(int argc, char** argv) {
             float sx = 0, sy = 0;  // a finger on the second display, when it shows the touch screen (the AYN Thor)
             if (d.second_layer == 1 && !menu_open && ntr::second::finger(sx, sy) && d.second.w > 0 && d.second.contains(sx, sy))
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
+        } else if (flute_single) {
+            views = ntr::compute_flute_views(float(win_pw), float(win_ph), settings.stretch, wide_extra, wide_layer);
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
             views = ntr::compute_views(float(win_pw), float(win_ph), shown, settings.stretch, wide_extra, wide_layer);
@@ -2557,7 +2603,11 @@ int main(int argc, char** argv) {
                 hud = shared.hud;
                 hud_count = shared.hud_count;
             }
-            ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
+            if (flute_single)
+                ntr::to_ds_crop(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, ntr::kFluteCropY, kH - 1, tx, ty,
+                                hud.data(), hud_count);
+            else
+                ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
             shared.touch_x = tx;
             shared.touch_y = ty;
         }
@@ -2587,7 +2637,9 @@ int main(int argc, char** argv) {
         SDL_SetTextureScaleMode(texture, settings.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
-        const SDL_FRect top{0, 0, float(kW), float(kH)}, bottom{0, float(kH), float(kW), float(kH)};
+        const SDL_FRect top{0, 0, float(kW), float(kH)};
+        const SDL_FRect bottom{0, float(kH + (flute_single ? ntr::kFluteCropY : 0)), float(kW),
+                               float(kH - (flute_single ? ntr::kFluteCropY : 0))};
         const SDL_FRect top_at{views.top.x, views.top.y, views.top.w, views.top.h};
         const SDL_FRect bottom_at{views.bottom.x, views.bottom.y, views.bottom.w, views.bottom.h};
         if (views.top_shown) SDL_RenderTexture(renderer, texture, &top, &top_at);

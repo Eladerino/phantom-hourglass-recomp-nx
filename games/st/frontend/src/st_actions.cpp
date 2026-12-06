@@ -103,4 +103,64 @@ Pointer::Touch Flute::step(uint32_t held, float stick_x) {
     return t;
 }
 
+namespace {
+struct FluteSong {
+    int len;
+    int notes[6];
+};
+// Pipe indices 0..5 (left-to-right): 0 Blue, 1 White, 2 Yellow, 3 Orange, 4 Green, 5 Purple.
+constexpr FluteSong kFluteSongs[Flute::kSongCount] = {
+    {2, {5, 3, 0, 0, 0, 0}},  // 0: Song of Awakening (Purple, Orange)
+    {3, {4, 1, 4, 0, 0, 0}},  // 1: Song of Healing (Green, White, Green)
+    {3, {3, 1, 3, 0, 0, 0}},  // 2: Song of Birds (Orange, White, Orange)
+    {4, {5, 2, 0, 3, 0, 0}},  // 3: Song of Light (Purple, Yellow, Blue, Orange)
+    {5, {0, 2, 0, 3, 1, 0}},  // 4: Song of Discovery (Blue, Yellow, Blue, Orange, White)
+};
+}  // namespace
+
+void Flute::start_song(int song_index) {
+    if (song_index < 0 || song_index >= kSongCount) return;
+    song_idx_ = song_index;
+    song_note_ = 0;
+    song_len_ = kFluteSongs[song_index].len;
+    song_blow_frames_ = 0;
+    song_pause_frames_ = 0;
+}
+
+void Flute::stop_song() {
+    song_idx_ = -1;
+    song_note_ = 0;
+    song_len_ = 0;
+    song_blow_frames_ = 0;
+    song_pause_frames_ = 0;
+}
+
+void Flute::reset() {
+    dragging_ = false;
+    stop_song();
+}
+
+Flute::PipeResult Flute::step_pipe(int target_pipe) {
+    if (target_pipe >= 0 && target_pipe < kPipeCount) {
+        stop_song();
+        return {target_pipe, true};
+    }
+    if (song_idx_ >= 0 && song_note_ < song_len_) {
+        if (song_pause_frames_ > 0) {
+            song_pause_frames_--;
+            return {};
+        }
+        if (song_blow_frames_ < 26) {
+            song_blow_frames_++;
+            return {kFluteSongs[song_idx_].notes[song_note_], true};
+        }
+        song_blow_frames_ = 0;
+        song_note_++;
+        if (song_note_ >= song_len_) stop_song();
+        else song_pause_frames_ = 6;
+        return {};
+    }
+    return {};
+}
+
 }  // namespace st::actions

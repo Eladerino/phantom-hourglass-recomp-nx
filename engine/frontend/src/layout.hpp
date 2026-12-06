@@ -111,4 +111,52 @@ inline void to_ds(const Rect& r, int extra, float px, float py, int& x, int& y, 
     x = std::clamp(wx, 0, 255);
 }
 
+// Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen
+// (covering the flute pipes and the bottom-left back arrow at (16, 180)).
+constexpr int kFluteCropY = 104;
+constexpr float kFluteCropV0 = float(kFluteCropY) / 192.0f;
+
+inline Views compute_flute_views(float win_w, float win_h, bool stretch = false, int wide_extra = 0,
+                                 int wide_layer = 1) {
+    constexpr float kW = 256.0f, kTopH = 192.0f, kBotH = float(192 - kFluteCropY);
+    constexpr float kContentH = kTopH + kBotH;
+    Views v;
+    v.top_shown = true;
+    v.bottom_shown = true;
+    if (stretch) {
+        const float top_h = win_h * (kTopH / kContentH);
+        v.top = {0, 0, win_w, top_h};
+        v.bottom = {0, top_h, win_w, win_h - top_h};
+        return v;
+    }
+    const float top_w = kW + (wide_layer != 1 ? 2.0f * float(wide_extra) : 0.0f);
+    const float bottom_w = kW + (wide_layer != 0 ? 2.0f * float(wide_extra) : 0.0f);
+    const float content_w = std::max(top_w, bottom_w);
+    const float scale = std::max(0.0f, std::min(win_w / content_w, win_h / kContentH));
+    const float th = kTopH * scale, bh = kBotH * scale, tw = top_w * scale, bw = bottom_w * scale;
+    const bool tall = win_h > win_w * 1.25f;
+    const float tx = (win_w - tw) / 2.0f, bx = (win_w - bw) / 2.0f;
+    const float y = tall ? std::max(0.0f, std::min((win_h - kContentH * scale) / 2.0f, win_h * 0.035f))
+                         : (win_h - kContentH * scale) / 2.0f;
+    v.top = {tx, y, tw, th};
+    v.bottom = {bx, y + th, bw, bh};
+    return v;
+}
+
+inline void to_ds_crop(const Rect& r, int extra, float px, float py, int y_min, int y_max, int& x, int& y,
+                       const HudMove* moves = nullptr, int count = 0) {
+    const float total = 256.0f + 2.0f * float(extra);
+    int wx = int((px - r.x) / r.w * total) - extra;
+    const float span = float(y_max - y_min + 1);
+    y = std::clamp(y_min + int((py - r.y) / r.h * span), y_min, y_max);
+    for (int i = 0; i < count; i++) {
+        const HudMove& m = moves[i];
+        if (y >= m.y0 && y < m.y1 && wx - m.dx >= m.x0 && wx - m.dx < m.x1) {
+            wx -= m.dx;
+            break;
+        }
+    }
+    x = std::clamp(wx, 0, 255);
+}
+
 }  // namespace ntr

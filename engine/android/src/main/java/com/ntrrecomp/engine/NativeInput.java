@@ -124,4 +124,19 @@ public final class NativeInput {
 
     /** Reset all locally unlocked achievements. */
     public static native void nativeResetAchievements();
+
+    /** True when the Spirit Flute / Duet screen is active. */
+    public static native boolean nativeFluteActive();
+
+    /** Hold a Spirit Flute pipe (0..5 left-to-right, or -1 to release). */
+    public static native void nativeSetFlutePipe(int pipe);
+
+    /** Auto-play a learned Spirit Flute song (0..4). */
+    public static native void nativePlayFluteSong(int song);
+
+    /** Enable/disable single-screen Spirit Flute / Duet layout. */
+    public static native void nativeSetFluteSingleScreen(boolean on);
+
+    /** Enable/disable optional Lokomo duet auto-pass. */
+    public static native void nativeSetFluteAutoDuet(boolean on);
 }
