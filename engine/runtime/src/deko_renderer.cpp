@@ -6,6 +6,7 @@
 // real 2D output through the two DekoRenderer2D engines and the final
 // composite pass below.
 #include "deko_renderer.hpp"
+#include "gpu2d_probe.hpp"  // (opt9 probe: frame_time 2D sub-split)
 
 #include <algorithm>
 #include <chrono>
@@ -489,6 +490,7 @@ void DekoRenderer::cleanup() {
 // ---------------------------------------------------------------------------
 
 void DekoRenderer::DrawScanline(melonDS::u32 line) {
+    ntr::g2d::Scope p2d_scope(ntr::g2d::kParentDraw);
     uint32_t dispcnt_a_diff = dispcnt_a_ ^ GPU.GPU2D_A.DispCnt;
     uint32_t dispcnt_b_diff = dispcnt_b_ ^ GPU.GPU2D_B.DispCnt;
     uint32_t capturecnt_diff = capture_cnt_ ^ GPU.CaptureCnt;
@@ -513,15 +515,19 @@ void DekoRenderer::DrawScanline(melonDS::u32 line) {
     Rend2D_A->DrawScanline(line);
     Rend2D_B->DrawScanline(line);
 
+    uint64_t p2d = ntr::g2d::tick();
     if (need_render && (line > 0)) {
         render_screen(last_line_, line);
         last_line_ = line;
+        ntr::g2d::count(ntr::g2d::cParentSections);
     }
 
     if (need_capture && (line > 0)) {
         do_capture(last_cap_line_, line);
         last_cap_line_ = line;
+        ntr::g2d::count(ntr::g2d::cCaptures);
     }
+    ntr::g2d::lap(ntr::g2d::kRedraw, p2d);
 
     dispcnt_a_ = GPU.GPU2D_A.DispCnt;
     dispcnt_b_ = GPU.GPU2D_B.DispCnt;
@@ -583,9 +589,16 @@ void DekoRenderer::DrawScanline(melonDS::u32 line) {
         uint16_t* adst = &aux_input_[1][line * 256];
         for (int i = 0; i < 256; i++) adst[i] = GPU.DispFIFOBuffer[i];
     }
+    ntr::g2d::lap(ntr::g2d::kParentLine, p2d);
+}
+
+void DekoRenderer::Start3DRendering() {
+    ntr::g2d::Scope p2d_scope(ntr::g2d::k3D);
+    if (Rend3D) Rend3D->RenderFrame();
 }
 
 void DekoRenderer::DrawSprites(melonDS::u32 line) {
+    ntr::g2d::Scope p2d_scope(ntr::g2d::kParentSpr);
     Rend2D_A->DrawSprites(line);
     Rend2D_B->DrawSprites(line);
 }
@@ -724,6 +737,7 @@ void DekoRenderer::render_screen(int ystart, int yend) {
 // ---------------------------------------------------------------------------
 
 void DekoRenderer::VBlank() {
+    ntr::g2d::Scope p2d_scope(ntr::g2d::kVBlank);
     if (!ready_) return;
     // Slice 1 crash instrument: VBlank entry marker (frames 1-120).
     // frame_ counts completed frames, so the frame being submitted is

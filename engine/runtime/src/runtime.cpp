@@ -24,6 +24,7 @@
 #endif
 #include "NDSCart.h"
 #include "SPU.h"
+#include "gpu2d_probe.hpp"
 #include "gx_hook.hpp"
 #include "ntr/hash.hpp"
 #include "ntr/rom.hpp"
@@ -187,6 +188,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
     melonDS::FfccMicIrqOff = false;
     if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
+    ntr::g2d::on = options.frame_time;  // (opt9 probe: the 2D sub-split rides on the frame-time probe)
     if (options.frame_time) calibrate_probe_clock();
 
     melonDS::NDSCart::NDSCartArgs cart_args;
@@ -1035,6 +1037,26 @@ void RuntimeImpl::report_frame_time() {
         (unsigned long long)ft_arm7_calls_, (unsigned long long)ft_dma_calls_, (unsigned long long)ft_tmr_calls_,
         (unsigned long long)ft_runsys_calls_, (unsigned long long)ft_ev_calls_, reads_pf,
         reads_pf * ft_tick_ns_ * 1e-6);
+    {
+        // (opt9 probe) the gpu2d bucket's split. renderer = parent DrawScanline + DrawSprites + VBlank + 3D record
+        // (each timed whole); core = gpu2d minus renderer (melonDS's own per-line register/window/DMA work and
+        // the event dispatch). The engine parts (vram..redraw) and parent-line add up to the renderer's
+        // DrawScanline + DrawSprites.
+        using namespace ntr::g2d;
+        const double rend = tick_ms(t[kParentDraw] + t[kParentSpr] + t[kVBlank] + t[k3D]);
+        const double perf = 1.0 / double(kFrames);
+        log("gpu2d-split: frames %llu-%llu: gpu2d %.2f = renderer %.2f + core %.2f | renderer: drawscanline %.2f "
+            "drawsprites %.2f vblank %.2f 3d-record %.2f | parts: vram-flatten %.2f checks %.2f cfg+upload %.2f "
+            "sprites %.2f redraw+capture %.2f parent-line %.2f | per frame: bg-vram-dirty lines %.1f, sprite rebuilds %.1f, "
+            "layer prerenders %.1f, engine sections %.1f, parent sections %.1f, captures %.1f\n",
+            (unsigned long long)(frames_ - kFrames + 1), (unsigned long long)frames_, gpu2d, rend, gpu2d - rend,
+            tick_ms(t[kParentDraw]), tick_ms(t[kParentSpr]), tick_ms(t[kVBlank]), tick_ms(t[k3D]), tick_ms(t[kVram]),
+            tick_ms(t[kChecks]), tick_ms(t[kCfgUpload]), tick_ms(t[kSprites]), tick_ms(t[kRedraw]),
+            tick_ms(t[kParentLine]), c[cBgVramLines] * perf, c[cSpriteRebuilds] * perf, c[cLayerPrerenders] * perf,
+            c[cSections] * perf, c[cParentSections] * perf, c[cCaptures] * perf);
+        for (auto& x : t) x = 0;
+        for (auto& x : c) x = 0;
+    }
     ft_emu_s_ = ft_audio_s_ = ft_present_s_ = 0;
     ft_advance_t_ = ft_gpu3d_t_ = 0;
     ft_max_emu_s_ = 0;

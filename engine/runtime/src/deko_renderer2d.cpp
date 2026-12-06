@@ -35,6 +35,7 @@
 #include "GPU.h"  // melonDS::GPU, VRAMTrackingSet, NonStupidBitField
 #include "deko_renderer.hpp"  // parent accessors (cmd/slot/shaders)
 #include "deko_shaders.hpp"
+#include "gpu2d_probe.hpp"  // (opt9 probe: frame_time 2D sub-split)
 
 namespace {
 
@@ -752,6 +753,7 @@ void DekoRenderer2D::update_and_render(int line) {
         // confounded by it.
         if (!vram_zeroed_) zero_vram_textures();
     }
+    uint64_t p2d = ntr::g2d::tick();
     ensure_frame_ubos();
     const uint32_t palmask = 1 << (GPU2D.Num * 2);
 
@@ -793,6 +795,7 @@ void DekoRenderer2D::update_and_render(int line) {
     if ((GPU2D.BlendCnt != blend_cnt_) || (GPU2D.EVA != eva_) || (GPU2D.EVB != evb_) ||
         (GPU2D.EVY != evy_))
         comp_dirty = true;
+    ntr::g2d::lap(ntr::g2d::kChecks, p2d);
 
     // check if VRAM was modified, and flatten it as needed
 
@@ -824,6 +827,7 @@ void DekoRenderer2D::update_and_render(int line) {
             GPU.MakeVRAMFlat_BOBJExtPalCoherent(objExtPalDirty);
         }
     }
+    ntr::g2d::lap(ntr::g2d::kVram, p2d);
 
     // for each layer, check if the VRAM and palettes involved are dirty
 
@@ -859,6 +863,7 @@ void DekoRenderer2D::update_and_render(int line) {
     }
 
     if (layer_pre_dirty) comp_dirty = true;
+    ntr::g2d::lap(ntr::g2d::kChecks, p2d);
 
     // Slice 1 crash instrument: per-frame [diag] header (frames 1-120,
     // once per update_and_render line 0). Live GPU2D registers (the
@@ -888,7 +893,9 @@ void DekoRenderer2D::update_and_render(int line) {
     if (comp_dirty && (line > 0)) {
         render_screen(last_line_, line);
         last_line_ = line;
+        ntr::g2d::count(ntr::g2d::cSections);
     }
+    ntr::g2d::lap(ntr::g2d::kRedraw, p2d);
 
     // update registers
 
@@ -911,6 +918,7 @@ void DekoRenderer2D::update_and_render(int line) {
 
     int dirtybits = GPU2D.Num ? 256 : 1024;
     if (bgDirty.CheckRange(0, dirtybits)) {
+        ntr::g2d::count(ntr::g2d::cBgVramLines);
         uint8_t* vram;
         uint32_t vrammask;
         GPU2D.GetBGVRAM(vram, vrammask);
@@ -953,6 +961,7 @@ void DekoRenderer2D::update_and_render(int line) {
     }
 
     GPU.PaletteDirty &= ~palmask;
+    ntr::g2d::lap(ntr::g2d::kCfgUpload, p2d);
 
     if (layer_pre_dirty) {
         // pre-render BG layers with the new settings. The barrier makes the
@@ -962,10 +971,13 @@ void DekoRenderer2D::update_and_render(int line) {
         for (int layer = 0; layer < 4; layer++) {
             if (!(layer_pre_dirty & (1 << layer))) continue;
             prerender_layer(layer);
+            ntr::g2d::count(ntr::g2d::cLayerPrerenders);
         }
     }
+    ntr::g2d::lap(ntr::g2d::kRedraw, p2d);
 
     if (sprite_dirty_) {
+        ntr::g2d::count(ntr::g2d::cSpriteRebuilds);
         // OAM and VRAM have already been updated prior
         // palette needs to be updated here though
 
@@ -993,6 +1005,7 @@ void DekoRenderer2D::update_and_render(int line) {
 
         last_sprite_line_ = line;
     }
+    ntr::g2d::lap(ntr::g2d::kSprites, p2d);
 
     layer_config_dirty_ = false;
     sprite_dirty_ = false;
@@ -2121,6 +2134,7 @@ void DekoRenderer2D::render_screen(int ystart, int yend) {
 }
 
 void DekoRenderer2D::DrawSprites(uint32_t line) {
+    ntr::g2d::Scope p2d_scope(ntr::g2d::kSprites);
     ensure_frame_ubos();
     uint32_t oammask = 1 << GPU2D.Num;
     bool dirty = false;

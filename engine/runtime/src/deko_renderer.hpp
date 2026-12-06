@@ -60,7 +60,7 @@ public:
     void DrawScanline(melonDS::u32 line) override;
     void DrawSprites(melonDS::u32 line) override;
     // (The core calls all three every frame; Rend3D is null after Stop().)
-    void Start3DRendering() override { if (Rend3D) Rend3D->RenderFrame(); }
+    void Start3DRendering() override;  // (opt9 probe: timed in deko_renderer.cpp)
     void Finish3DRendering() override {}
     void Restart3DRendering() override {}
     void VBlank() override;
