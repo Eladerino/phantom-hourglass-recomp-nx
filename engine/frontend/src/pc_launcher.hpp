@@ -17,7 +17,27 @@
 
 namespace ntr::launcher {
 
-enum class Action { None, Play, Continue, ChangeRom, Rebuild, OpenFolder, ReportBug, Migrate, Quit, Changed };
+enum class Action {
+    None,
+    Play,
+    Continue,
+    ChangeRom,
+    Rebuild,
+    OpenFolder,
+    ReportBug,
+    Migrate,
+    Quit,
+    Changed,
+    KeyPreset,
+    KeyBind,
+    KeyReset
+};
+
+// A keyboard binding shown in the launcher's Keyboard tab.
+struct KeyBinding {
+    std::string label;
+    std::string key;
+};
 
 // A setting: its label and a line of choices (a disabled choice is greyed out and cannot be chosen).
 struct Option {
@@ -43,6 +63,8 @@ struct View {
     std::string migrate_line; // save states made with another ROM of this game ("" = none)
     bool can_migrate = false; // there are some: Migrate opens one with its ROM
     std::vector<Option> options;
+    int key_layout = 0;                     // 0 = Default, 1 = WASD, 2 = Custom
+    std::vector<KeyBinding> key_bindings;   // when non-empty, adds a Keyboard tab in Settings
 };
 
 class Window {
@@ -56,6 +78,9 @@ public:
     // Shows `view` until the player picks something. Action::Changed: view.options[changed_option].chosen was changed.
     Action run(View& view);
     int changed_option = -1;
+    int chosen_key_preset = -1;
+    int bound_key_index = -1;
+    int bound_scancode = 0;
     void hide();
     void show();
 
@@ -67,6 +92,8 @@ private:
         int rail_page = -1;  // a rail item: the page it shows
         int tab = -1;        // a settings tab
         int option = -1;     // a setting's row
+        int key_preset = -1; // Keyboard tab preset chip (0 = Default, 1 = WASD, 2 = Custom)
+        int key_bind = -1;   // Keyboard tab binding row
         std::string text;
         bool enabled = true, primary = false, rail = false;
         std::vector<SDL_FRect> chips;
@@ -101,6 +128,7 @@ private:
     float w_ = 960, h_ = 600;  // the layout's size: at least 960 x 600, the window's shape
     std::vector<SDL_Gamepad*> pads_;
     int page_ = 0, tab_ = 0, focus_ = -1, hover_ = -1;
+    int capturing_key_ = -1;
     bool keys_ = false;  // the focus ring shows (keyboard or gamepad in use)
     uint64_t start_ = 0;
 };

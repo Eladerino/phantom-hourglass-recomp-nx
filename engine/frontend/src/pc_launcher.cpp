@@ -462,15 +462,28 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
         SDL_SetRenderDrawColor(renderer_, R(kChip), G(kChip), B(kChip), 255);
         SDL_RenderFillRect(renderer_, &line);
         const float note_w = panel.w - 56;
+        const bool has_kb = !v.key_bindings.empty();
         if (tab_ == 0)
             text(panel.x + 28, panel.y + panel.h - kFooter + 10,
                  fit("Saved for the next start. In the game, F1 or Esc opens the menu with the rest.", kSmall, note_w),
                  kSmall, kGrey);
-        else
+        else if (has_kb && tab_ == 1) {
+            const std::string note =
+                capturing_key_ >= 0 && capturing_key_ < int(v.key_bindings.size())
+                    ? "Press a key for " + v.key_bindings[size_t(capturing_key_)].label +
+                          " (Esc cancels). A key already in use swaps places."
+                    : "Click a key or press Enter to remap. A key already in use swaps places. Saved for the next start.";
+            text(panel.x + 28, panel.y + panel.h - kFooter + 10, fit(note, kSmall, note_w), kSmall,
+                 capturing_key_ >= 0 ? v.accent : kGrey);
+        } else
             text(panel.x + 28, panel.y + panel.h - kFooter + 10,
                  fit("Saves (saves\\) and save states (states\\) stay when you change the ROM or rebuild.", kSmall, note_w),
                  kSmall, kGrey);
     }
+
+    const int files_tab = v.key_bindings.empty() ? 1 : 2;
+    if (page_ == 1 && !v.key_bindings.empty() && tab_ == 1)
+        text(kRail + 28 + 28, kHeader + 24 + 70 + 8, "Layout", kBody, kText);
 
     for (size_t i = 0; i < stops.size(); i++) {
         const Stop& s = stops[i];
@@ -499,6 +512,38 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
             }
             continue;
         }
+        if (s.key_preset >= 0) {
+            const bool on = s.key_preset == v.key_layout;
+            round_rect(s.at, 6, on ? (s.enabled ? v.accent : kDim) : s.enabled ? kChip : kChipOff,
+                       on || s.enabled ? 255 : 200);
+            if (focus) round_rect({s.at.x - 2, s.at.y - 2, s.at.w + 4, s.at.h + 4}, 7, 0xFFFFFF, 210);
+            const std::string shown = fit(s.text, kNote, s.at.w - 8);
+            text(s.at.x + (s.at.w - text_width(shown, kNote)) / 2, s.at.y + (s.at.h - 16) / 2, shown, kNote,
+                 on ? kInk : s.enabled ? kText : kDim);
+            continue;
+        }
+        if (s.key_bind >= 0) {
+            const int idx = s.key_bind;
+            const bool capturing = capturing_key_ == idx;
+            round_rect(s.at, 6, kChip, hover || capturing ? 175 : 115);
+            if (focus) round_rect({s.at.x - 2, s.at.y + 4, 3, s.at.h - 8}, 1.5f, v.accent);
+            const KeyBinding& kb = v.key_bindings[size_t(idx)];
+            const float chip_w = std::min(150.0f, s.at.w * 0.48f);
+            const SDL_FRect chip{s.at.x + s.at.w - chip_w - 6, s.at.y + 4, chip_w, s.at.h - 8};
+            text(s.at.x + 10, s.at.y + (s.at.h - 16) / 2, fit(kb.label, kNote, chip.x - s.at.x - 16), kNote,
+                 focus || capturing ? 0xFFFFFF : kText);
+            round_rect(chip, 5, capturing ? v.accent : kChipOff, 255);
+            const std::string shown = fit(capturing ? "Press key..." : kb.key, kNote, chip.w - 10);
+            text(chip.x + (chip.w - text_width(shown, kNote)) / 2, chip.y + (chip.h - 15) / 2, shown, kNote,
+                 capturing ? kInk : kText);
+            continue;
+        }
+        if (s.action == Action::KeyReset) {
+            if (focus) round_rect({s.at.x - 2, s.at.y - 2, s.at.w + 4, s.at.h + 4}, 7, 0xFFFFFF, 210);
+            round_rect(s.at, 6, kChip, hover ? 255 : 220);
+            text(s.at.x + (s.at.w - text_width(s.text, kNote)) / 2, s.at.y + (s.at.h - 16) / 2, s.text, kNote, kText);
+            continue;
+        }
         if (page_ == 1) continue;  // (the Game files buttons: drawn over their cards, below)
         // The game page's buttons.
         if (s.primary) {
@@ -517,7 +562,7 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
             text(s.at.x + (s.at.w - text_width(s.text, kBody)) / 2, s.at.y + (s.at.h - 19) / 2, s.text, kBody, kText);
         }
     }
-    if (page_ == 1 && tab_ == 1) {  // the Game files rows' titles and details
+    if (page_ == 1 && tab_ == files_tab) {  // the Game files rows' titles and details
         const float px = kRail + 28 + 28;
         const std::array<std::pair<std::string, std::string>, 5> rows = {{
             {"Game ROM", v.rom_line.empty() ? "None kept yet" : v.rom_line},
@@ -584,9 +629,13 @@ std::vector<Window::Stop> Window::layout(const View& v) const {
         return stops;
     }
     const SDL_FRect panel{kRail + 28, kHeader + 24, w_ - kRail - 56, h_ - kHeader - 48};
-    const char* tabs[] = {"Display", "Game files"};
+    const bool has_kb = !v.key_bindings.empty();
+    const char* tabs3[] = {"Display", "Keyboard", "Game files"};
+    const char* tabs2[] = {"Display", "Game files"};
+    const int tab_count = has_kb ? 3 : 2;
+    const char* const* tabs = has_kb ? tabs3 : tabs2;
     float tx = panel.x + 20;
-    for (int t = 0; t < 2; t++) {
+    for (int t = 0; t < tab_count; t++) {
         Stop s;
         s.tab = t, s.text = tabs[t];
         const float w = text_width(s.text, kBody) + 32;
@@ -612,6 +661,35 @@ std::vector<Window::Stop> Window::layout(const View& v) const {
             for (size_t i = 0; i < n; i++) s.chips.push_back({chips_x + float(i) * (cw + 6), y, cw, row_h});
             stops.push_back(s);
             y += pitch;
+        }
+    } else if (has_kb && tab_ == 1) {
+        const float top = panel.y + 70;
+        const char* presets[] = {"Default", "WASD", "Custom"};
+        float px = panel.x + 120;
+        for (int p = 0; p < 3; p++) {
+            Stop s;
+            s.key_preset = p, s.text = presets[p], s.enabled = p != 2;
+            s.at = {px, top, 96, 32};
+            px += 104;
+            stops.push_back(s);
+        }
+        Stop reset;
+        reset.text = "Reset keys", reset.action = Action::KeyReset;
+        reset.at = {panel.x + panel.w - 28 - 120, top, 120, 32};
+        stops.push_back(reset);
+
+        const float grid_top = panel.y + 116, bottom = panel.y + panel.h - kFooter;
+        const int count = int(v.key_bindings.size());
+        const int rows = std::max(1, (count + 1) / 2);
+        const float pitch = std::min(40.0f, (bottom - grid_top + 6) / float(rows));
+        const float row_h = std::clamp(pitch - 6, 26.0f, 34.0f);
+        const float col_gap = 20.0f, col_w = (panel.w - 56 - col_gap) / 2.0f;
+        for (int idx = 0; idx < count; idx++) {
+            const int r = idx / 2, c = idx % 2;
+            Stop s;
+            s.key_bind = idx;
+            s.at = {panel.x + 28 + float(c) * (col_w + col_gap), grid_top + float(r) * pitch, col_w, row_h};
+            stops.push_back(s);
         }
     } else {
         const std::pair<const char*, Action> rows[] = {
@@ -641,14 +719,26 @@ Action Window::activate(View& v, const std::vector<Stop>& stops, int index) {
     const Stop& s = stops[size_t(index)];
     if (!s.enabled) return Action::None;
     if (s.rail && s.rail_page >= 0) {
+        capturing_key_ = -1;
         if (page_ != s.rail_page) page_ = s.rail_page, tab_ = 0;
         focus_ = index;
         return Action::None;
     }
     if (s.tab >= 0) {
+        capturing_key_ = -1;
         tab_ = s.tab;
         return Action::None;
     }
+    if (s.key_preset >= 0) {
+        capturing_key_ = -1;
+        chosen_key_preset = s.key_preset;
+        return Action::KeyPreset;
+    }
+    if (s.key_bind >= 0) {
+        capturing_key_ = capturing_key_ == s.key_bind ? -1 : s.key_bind;
+        return Action::None;
+    }
+    if (s.action == Action::KeyReset) capturing_key_ = -1;
     (void)v;
     return s.action;
 }
@@ -703,21 +793,36 @@ Action Window::move(View& v, const std::vector<Stop>& stops, int dy, int dx) {
         }
         return Action::None;
     }
+    int best = -1;
+    float best_dy = 1e9f, best_dx = 1e9f;
     for (int i = focus_ + dy; i >= 0 && i < n; i += dy) {
         const Stop& o = stops[size_t(i)];
         if (o.rail != s.rail || !o.enabled) continue;
         if (!s.rail && o.tab >= 0 && s.tab >= 0) continue;  // (tabs: left/right)
         if (!s.rail && std::fabs(o.at.y - s.at.y) <= 4) continue;  // (same line: left/right)
-        focus_ = i;
-        if (o.rail && o.rail_page >= 0 && o.rail_page != page_) page_ = o.rail_page, tab_ = 0;
-        break;
+        if (s.rail) {
+            focus_ = i;
+            if (o.rail_page >= 0 && o.rail_page != page_) page_ = o.rail_page, tab_ = 0, capturing_key_ = -1;
+            break;
+        }
+        const float row_dy = std::fabs(o.at.y - s.at.y);
+        const float col_dx = std::fabs((o.at.x + o.at.w * 0.5f) - (s.at.x + s.at.w * 0.5f));
+        if (row_dy < best_dy - 4 || (std::fabs(row_dy - best_dy) <= 4 && col_dx < best_dx)) {
+            best = i, best_dy = row_dy, best_dx = col_dx;
+        }
     }
+    if (best >= 0) focus_ = best;
     return Action::None;
 }
 
 Action Window::run(View& v) {
     if (!renderer_) return Action::Play;
     changed_option = -1;
+    chosen_key_preset = -1;
+    bound_key_index = -1;
+    bound_scancode = 0;
+    const int tab_count = v.key_bindings.empty() ? 2 : 3;
+    if (tab_ >= tab_count) tab_ = 0;
     for (;;) {
         std::vector<Stop> stops = layout(v);
         if (focus_ < 0 || focus_ >= int(stops.size())) focus_default(stops);
@@ -738,6 +843,17 @@ Action Window::run(View& v) {
                     break;
                 case SDL_EVENT_KEY_DOWN:
                     keys_ = true;
+                    if (capturing_key_ >= 0) {
+                        if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
+                            capturing_key_ = -1;
+                        } else if (e.key.scancode != SDL_SCANCODE_UNKNOWN) {
+                            bound_key_index = capturing_key_;
+                            bound_scancode = int(e.key.scancode);
+                            capturing_key_ = -1;
+                            a = Action::KeyBind;
+                        }
+                        break;
+                    }
                     switch (e.key.scancode) {
                         case SDL_SCANCODE_ESCAPE:
                             if (page_ != 0) page_ = 0, focus_ = -1;
@@ -751,7 +867,7 @@ Action Window::run(View& v) {
                         case SDL_SCANCODE_LEFT: a = move(v, stops, 0, -1); break;
                         case SDL_SCANCODE_RIGHT: a = move(v, stops, 0, 1); break;
                         case SDL_SCANCODE_TAB:
-                            if (page_ == 1) tab_ ^= 1, focus_ = -1;
+                            if (page_ == 1) tab_ = (tab_ + 1) % tab_count, focus_ = -1;
                             break;
                         default: break;
                     }
@@ -761,6 +877,10 @@ Action Window::run(View& v) {
                     break;
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
                     keys_ = true;
+                    if (capturing_key_ >= 0) {
+                        if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) capturing_key_ = -1;
+                        break;
+                    }
                     switch (e.gbutton.button) {
                         case SDL_GAMEPAD_BUTTON_SOUTH:
                         case SDL_GAMEPAD_BUTTON_START: a = activate(v, stops, focus_); break;
@@ -769,8 +889,10 @@ Action Window::run(View& v) {
                             break;
                         case SDL_GAMEPAD_BUTTON_BACK: page_ = page_ == 0 ? 1 : 0, tab_ = 0, focus_ = -1; break;
                         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+                            if (page_ == 1) tab_ = (tab_ + tab_count - 1) % tab_count, focus_ = -1;
+                            break;
                         case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
-                            if (page_ == 1) tab_ ^= 1, focus_ = -1;
+                            if (page_ == 1) tab_ = (tab_ + 1) % tab_count, focus_ = -1;
                             break;
                         case SDL_GAMEPAD_BUTTON_DPAD_UP: a = move(v, stops, -1, 0); break;
                         case SDL_GAMEPAD_BUTTON_DPAD_DOWN: a = move(v, stops, 1, 0); break;
@@ -788,21 +910,28 @@ Action Window::run(View& v) {
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (e.button.button != SDL_BUTTON_LEFT) break;
                     keys_ = false;
-                    for (size_t i = 0; i < stops.size(); i++) {
-                        const Stop& s = stops[i];
-                        if (s.option < 0) {
-                            if (inside(s.at, e.button.x, e.button.y)) focus_ = int(i), a = activate(v, stops, int(i));
-                            continue;
-                        }
-                        Option& o = v.options[size_t(s.option)];
-                        for (size_t c = 0; c < s.chips.size(); c++)
-                            if (inside(s.chips[c], e.button.x, e.button.y) && (c >= o.enabled.size() || o.enabled[c]) &&
-                                int(c) != o.chosen) {
-                                focus_ = int(i);
-                                o.chosen = int(c);
-                                changed_option = s.option;
-                                a = Action::Changed;
+                    {
+                        bool hit_bind = false;
+                        for (size_t i = 0; i < stops.size(); i++) {
+                            const Stop& s = stops[i];
+                            if (s.option < 0) {
+                                if (inside(s.at, e.button.x, e.button.y)) {
+                                    if (s.key_bind >= 0) hit_bind = true;
+                                    focus_ = int(i), a = activate(v, stops, int(i));
+                                }
+                                continue;
                             }
+                            Option& o = v.options[size_t(s.option)];
+                            for (size_t c = 0; c < s.chips.size(); c++)
+                                if (inside(s.chips[c], e.button.x, e.button.y) && (c >= o.enabled.size() || o.enabled[c]) &&
+                                    int(c) != o.chosen) {
+                                    focus_ = int(i);
+                                    o.chosen = int(c);
+                                    changed_option = s.option;
+                                    a = Action::Changed;
+                                }
+                        }
+                        if (!hit_bind) capturing_key_ = -1;
                     }
                     break;
                 default: break;
