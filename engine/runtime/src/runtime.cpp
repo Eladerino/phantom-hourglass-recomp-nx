@@ -25,6 +25,8 @@ namespace melonDS {
 extern int FfccComputeOutputWidth;
 extern int FfccDrawnScreenSwap;
 extern s32 FfccMaxIterationCycles;  // (NDS.cpp: the NextTarget cap, option sync_cycles)
+extern int FfccRtcBatch;  // (RTC.cpp: RTC ticks per event, option rtc_batch)
+extern int FfccSpuBatch;  // (SPU.cpp: output samples per event, option spu_batch)
 }
 
 namespace ntr {
@@ -83,6 +85,10 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (options.sync_cycles != 64)
         log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
             options.sync_after_frame ? " from sync_after_frame on" : "");
+    melonDS::FfccRtcBatch = std::clamp(options.rtc_batch, 1, 64);
+    melonDS::FfccSpuBatch = std::clamp(options.spu_batch, 1, 32);
+    if (options.rtc_batch > 1 || options.spu_batch > 1)
+        log("events: RTC ticks x%d, SPU samples x%d per event\n", melonDS::FfccRtcBatch, melonDS::FfccSpuBatch);
     melonDS::NDSArgs args;
     args.JIT = std::nullopt;
     args.OutputSampleRate = 48000.0;
