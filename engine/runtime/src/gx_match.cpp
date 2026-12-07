@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <unordered_map>
 
 namespace ntr::gx {
 
@@ -34,42 +35,200 @@ int param_count(uint8_t op) {
 std::vector<Chunk> chunks(const std::vector<Entry>& e) {
     std::vector<Chunk> out;
     uint8_t prev_op = 0;
+    uint32_t mode = 0;
     uint64_t h = 0;
+    struct Pose {
+        double lin[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        double t[3] = {0, 0, 0};
+    };
+    Pose pose;
+    const auto store_pose = [&](Chunk& c) {
+        if (!c.has_pose) return;
+        for (int k = 0; k < 9; k++)
+            c.linear[k] = int32_t(std::clamp(std::llround(pose.lin[k] * 4096.0), int64_t(-2147483647LL - 1), int64_t(2147483647LL)));
+        c.tx = std::llround(pose.t[0] * 4096.0);
+        c.ty = std::llround(pose.t[1] * 4096.0);
+        c.tz = std::llround(pose.t[2] * 4096.0);
+    };
     for (size_t i = 0; i < e.size();) {
         const uint8_t op = e[i].op;
         const size_t n = std::min<size_t>(entry_count(op), e.size() - i);
+        // Split after store/push/identity (0x13/0x11/0x15) so camera setup stays separate from the first object and
+        // trailing matrix cleanup after an object doesn't leak into the next object's key. Keep SWAP_BUFFERS (0x50)
+        // in its own chunk so the last object keeps the same key as earlier instances.
         const bool starts = op == 0x10 || op == 0x12 || op == 0x14 || op == 0x15 || op == 0x16 || op == 0x17;
-        if (out.empty() || (starts && !is_matrix_op(prev_op))) {
+        if (out.empty() || op == 0x50 ||
+            (starts && (!is_matrix_op(prev_op) || prev_op == 0x13 || prev_op == 0x11 || prev_op == 0x15))) {
+            if (!out.empty()) store_pose(out.back());
             out.push_back({0, i, 0});
             h = 1469598103934665603ull;
+            pose = Pose{};
         }
         const auto mix = [&](uint64_t v) {
             h ^= v;
             h *= 1099511628211ull;
         };
         mix(op);
-        if (op == 0x10 || op == 0x2A || op == 0x2B) mix(e[i].param);
-        if (op == 0x29) mix(e[i].param & 0xFFFF);  // without the alpha and polygon ID
+        if (op == 0x10) {
+            mode = e[i].param & 3;
+            mix(e[i].param);
+        } else if (op == 0x2A || op == 0x2B) {
+            mix(e[i].param);
+        } else if (op == 0x29) {
+            mix(e[i].param & 0xFFFF);  // without the alpha and polygon ID
+        }
+        if (mode != 3 && is_matrix_op(op) && n == size_t(entry_count(op))) {
+            const auto fx = [&](size_t k) { return int32_t(e[i + k].param) / 4096.0; };
+            const auto mul_lin = [&](const double r[9]) {
+                double next[9]{};
+                for (int row = 0; row < 3; row++)
+                    for (int col = 0; col < 3; col++)
+                        for (int k = 0; k < 3; k++) next[row * 3 + col] += r[row * 3 + k] * pose.lin[k * 3 + col];
+                for (int k = 0; k < 9; k++) pose.lin[k] = next[k];
+            };
+            const auto add_trans = [&](double x, double y, double z) {
+                for (int k = 0; k < 3; k++) pose.t[k] += x * pose.lin[k] + y * pose.lin[3 + k] + z * pose.lin[6 + k];
+            };
+            switch (op) {
+            case 0x15:
+                pose = Pose{};
+                break;
+            case 0x16: {
+                const double r[9] = {fx(0), fx(1), fx(2), fx(4), fx(5), fx(6), fx(8), fx(9), fx(10)};
+                for (int k = 0; k < 9; k++) pose.lin[k] = r[k];
+                pose.t[0] = fx(12); pose.t[1] = fx(13); pose.t[2] = fx(14);
+                out.back().has_pose = true;
+                break;
+            }
+            case 0x17: {
+                for (int k = 0; k < 9; k++) pose.lin[k] = fx(k);
+                pose.t[0] = fx(9); pose.t[1] = fx(10); pose.t[2] = fx(11);
+                out.back().has_pose = true;
+                break;
+            }
+            case 0x18: {
+                const double r[9] = {fx(0), fx(1), fx(2), fx(4), fx(5), fx(6), fx(8), fx(9), fx(10)};
+                add_trans(fx(12), fx(13), fx(14));
+                mul_lin(r);
+                out.back().has_pose = true;
+                break;
+            }
+            case 0x19: {
+                const double r[9] = {fx(0), fx(1), fx(2), fx(3), fx(4), fx(5), fx(6), fx(7), fx(8)};
+                add_trans(fx(9), fx(10), fx(11));
+                mul_lin(r);
+                out.back().has_pose = true;
+                break;
+            }
+            case 0x1A: {
+                const double r[9] = {fx(0), fx(1), fx(2), fx(3), fx(4), fx(5), fx(6), fx(7), fx(8)};
+                mul_lin(r);
+                out.back().has_pose = true;
+                break;
+            }
+            case 0x1B: {
+                const double s[3] = {fx(0), fx(1), fx(2)};
+                for (int row = 0; row < 3; row++)
+                    for (int col = 0; col < 3; col++) pose.lin[row * 3 + col] *= s[row];
+                out.back().has_pose = true;
+                break;
+            }
+            case 0x1C:
+                add_trans(fx(0), fx(1), fx(2));
+                out.back().has_pose = true;
+                break;
+            default:
+                break;
+            }
+        }
         out.back().key = h;
         out.back().entries += n;
         prev_op = op;
         i += n;
     }
+    if (!out.empty()) store_pose(out.back());
     return out;
 }
 
 std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const std::vector<Chunk>& b) {
     const size_t n = a.size(), m = b.size();
     std::vector<std::pair<size_t, size_t>> out;
-    if (n == 0 || m == 0 || n * m > 16'000'000) return out;
-    std::vector<uint32_t> dp((n + 1) * (m + 1), 0);  // dp[i][j]: entries matched in a[i..], b[j..]
+    if (n == 0 || m == 0) return out;
+    std::unordered_map<uint64_t, uint32_t> cnt_a, cnt_b;
+    cnt_a.reserve(n);
+    cnt_b.reserve(m);
+    for (const Chunk& c : a) cnt_a[c.key]++;
+    for (const Chunk& c : b) cnt_b[c.key]++;
+
+    // Distance between two chunks in translation units (1.19.12), scaling linear delta so 0x800 == 0x10000.
+    const auto chunk_dist = [&](const Chunk& x, const Chunk& y) -> int64_t {
+        int64_t d = std::max({std::abs(x.tx - y.tx), std::abs(x.ty - y.ty), std::abs(x.tz - y.tz)});
+        for (int k = 0; k < 9; k++)
+            d = std::max<int64_t>(d, std::abs(int64_t(x.linear[k]) - y.linear[k]) * 32);
+        return d;
+    };
+
+    // When a key appears more than once (e.g. identical grass tufts), track each chunk's closest pose candidate across
+    // the other scene so frustum culling/spawning does not shift every remaining tuft to its neighbor.
+    constexpr int64_t kMaxRepeatedDist = 0x10000;  // 16 units (kJumpTranslation)
+    constexpr int64_t kNearBestMargin = 0x80;      // 1/32 unit tolerance
+    std::unordered_map<uint64_t, std::vector<size_t>> idx_a, idx_b;
+    for (size_t i = 0; i < n; i++)
+        if (cnt_a[a[i].key] > 1 || cnt_b[a[i].key] > 1) idx_a[a[i].key].push_back(i);
+    for (size_t j = 0; j < m; j++)
+        if (cnt_a[b[j].key] > 1 || cnt_b[b[j].key] > 1) idx_b[b[j].key].push_back(j);
+
+    std::vector<int64_t> best_a(n, INT64_MAX), best_b(m, INT64_MAX);
+    for (const auto& [key, ia_list] : idx_a) {
+        const auto it = idx_b.find(key);
+        if (it == idx_b.end()) continue;
+        for (size_t i : ia_list) {
+            if (!a[i].has_pose) continue;
+            for (size_t j : it->second) {
+                if (!b[j].has_pose) continue;
+                const int64_t d = chunk_dist(a[i], b[j]);
+                if (d < best_a[i]) best_a[i] = d;
+                if (d < best_b[j]) best_b[j] = d;
+            }
+        }
+    }
+
+    const auto match_weight = [&](size_t i, size_t j) -> uint32_t {
+        if (a[i].key != b[j].key) return 0;
+        const uint32_t entries = std::max<uint32_t>(1u, uint32_t(b[j].entries));
+        if (!(cnt_a[a[i].key] > 1 || cnt_b[a[i].key] > 1) || !a[i].has_pose || !b[j].has_pose) return entries << 11;
+        const int64_t d = chunk_dist(a[i], b[j]);
+        if (d > kMaxRepeatedDist) return 0;
+        const int64_t lim_a = best_a[i] + (best_a[i] >> 2) + kNearBestMargin;
+        const int64_t lim_b = best_b[j] + (best_b[j] >> 2) + kNearBestMargin;
+        if (d > lim_a || d > lim_b) return 0;
+        const uint32_t pen = std::min<uint32_t>(uint32_t(d >> 6), 1023u);
+        return (entries << 11) - pen;
+    };
+
+    if (n == m) {
+        bool exact = true;
+        for (size_t k = 0; k < n && exact; k++)
+            exact = a[k].entries == b[k].entries && match_weight(k, k) > 0;
+        if (exact) {
+            out.reserve(n);
+            for (size_t k = 0; k < n; k++) out.push_back({k, k});
+            return out;
+        }
+    }
+
+    if (n * m > 16'000'000) return out;
+    std::vector<uint32_t> dp((n + 1) * (m + 1), 0);  // dp[i][j]: weighted entries matched in a[i..], b[j..]
     const auto at = [&](size_t i, size_t j) -> uint32_t& { return dp[i * (m + 1) + j]; };
     for (size_t i = n; i-- > 0;)
-        for (size_t j = m; j-- > 0;)
-            at(i, j) = a[i].key == b[j].key ? at(i + 1, j + 1) + uint32_t(b[j].entries)
-                                            : std::max(at(i + 1, j), at(i, j + 1));
+        for (size_t j = m; j-- > 0;) {
+            uint32_t best = std::max(at(i + 1, j), at(i, j + 1));
+            if (const uint32_t w = match_weight(i, j); w > 0) best = std::max(best, at(i + 1, j + 1) + w);
+            at(i, j) = best;
+        }
     for (size_t i = 0, j = 0; i < n && j < m;) {
-        if (a[i].key == b[j].key && at(i, j) == at(i + 1, j + 1) + b[j].entries) {
+        const uint32_t w = match_weight(i, j);
+        if (w > 0 && at(i, j) == at(i + 1, j + 1) + w) {
             out.push_back({i, j});
             ++i, ++j;
         } else if (at(i + 1, j) >= at(i, j + 1)) {
@@ -360,13 +519,17 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
             }
         }
     };
-    if (same_opcodes(a, b)) {
-        blend_range(0, 0, b.size());
-        return {blended, snapped, false};
-    }
     const std::vector<Chunk> ca = chunks(a), cb = chunks(b);
-    for (const auto& [i, j] : align(ca, cb))
-        if (ca[i].entries == cb[j].entries) blend_range(ca[i].first, cb[j].first, cb[j].entries);
+    bool cam_blended = false;
+    for (const auto& [i, j] : align(ca, cb)) {
+        if (ca[i].entries != cb[j].entries) continue;
+        blend_range(ca[i].first, cb[j].first, cb[j].entries);
+        if (cam_b != SIZE_MAX && cam_b >= cb[j].first && cam_b < cb[j].first + cb[j].entries) cam_blended = true;
+    }
+    if (!cam_blended && cam_a != SIZE_MAX && cam_b != SIZE_MAX && a[cam_a].op == b[cam_b].op) {
+        const size_t n = size_t(entry_count(b[cam_b].op));
+        if (cam_a + n <= a.size() && cam_b + n <= b.size()) blend_range(cam_a, cam_b, n);
+    }
     return {blended, snapped, false};
 }
 

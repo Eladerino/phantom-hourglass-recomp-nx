@@ -281,6 +281,58 @@ void test_projection_zoom_blended() {
     CHECK(param(out, 0x16, 0, 5) == 0x2020);
 }
 
+void test_repeated_chunks_frustum_shift() {
+    // Identical objects (grass tufts, same attr/key) sliding across the frustum: tuft 0 leaves and tuft 4 enters.
+    // Tufts 1-3 must align to themselves rather than shifting one slot left (0->1, 1->2, ...).
+    const auto a = scene(0, {{10, 0x0000}, {10, 0x2000}, {10, 0x4000}, {10, 0x6000}});
+    const auto b = scene(0, {{10, 0x2100}, {10, 0x4100}, {10, 0x6100}, {10, 0x8100}});
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(!r.cut);
+    CHECK(param(out, 0x1C, 0) == 0x2080);  // tuft 1 -> tuft 1 (not 0 -> 1!)
+    CHECK(param(out, 0x1C, 1) == 0x4080);  // tuft 2 -> tuft 2
+    CHECK(param(out, 0x1C, 2) == 0x6080);  // tuft 3 -> tuft 3
+    CHECK(param(out, 0x1C, 3) == 0x8100);  // newly entered tuft 4 left as in b
+}
+
+void test_repeated_view_model_first_culled() {
+    // Pre-multiplied 4x3 objects (same key): when the first disappears, the remaining one aligns to itself, not the
+    // missing first chunk.
+    const auto view_objects = [](const std::vector<int32_t>& xs) {
+        std::vector<Entry> s;
+        const auto add = [&](uint8_t op, uint32_t p) { s.push_back({op, p}); };
+        for (int32_t x : xs) {
+            add(0x10, 2);
+            const uint32_t m[12] = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, uint32_t(x), 0, 0};
+            for (uint32_t p : m) add(0x17, p);
+            add(0x29, 0x011F0007);
+            add(0x40, 0);
+            add(0x23, 0x00100010), add(0x23, 0x10);
+            add(0x41, 0);
+            add(0x10, 0);
+            add(0x15, 0);
+        }
+        add(0x50, 0);
+        return s;
+    };
+    const auto a = view_objects({0x0000, 0x2000});
+    const auto b = view_objects({0x2100});
+    auto out = b;
+    ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(param(out, 0x17, 0, 9) == 0x2080);
+}
+
+void test_camera_preserved_when_first_object_culled() {
+    // Culling the first object right after 0x13 (MTX_STORE) must not prevent the camera from blending.
+    const auto a = scene(0x0000, {{1, 0x1000}, {2, 0x1000}});
+    const auto b = scene(0x2000, {{2, 0x3000}});
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(!r.cut);
+    CHECK(param(out, 0x17, 0, 9) == 0x1000);  // camera still blended
+    CHECK(param(out, 0x1C, 0) == 0x2000);     // object 2 still blended
+}
+
 }  // namespace
 
 int main() {
@@ -300,6 +352,9 @@ int main() {
     test_projection_aspect_cut();
     test_projection_fov_cut();
     test_projection_zoom_blended();
+    test_repeated_chunks_frustum_shift();
+    test_repeated_view_model_first_culled();
+    test_camera_preserved_when_first_object_culled();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
