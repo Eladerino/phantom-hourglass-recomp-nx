@@ -1,0 +1,56 @@
+# Builds ph-recomp.nro, the Switch build of the game: games/ph with the `switch` preset
+# (devkitA64, PH_SWITCH=ON). Build and package only: nothing anywhere runs an NRO in CI, and
+# publishing a release stays a manual step, so this uploads the .nro as a workflow artifact
+# and never touches a Release.
+name: Build Phantom Hourglass (Switch)
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+env:
+  # The switch preset is conditioned on DEVKITPRO being set, and its toolchain file and the
+  # frontend's elf2nro/nacptool lookup both hang off it.
+  DEVKITPRO: /opt/devkitpro
+jobs:
+  switch:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: games/ph
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build
+          pip install -q cmake==3.31.6
+      - name: devkitPro (switch-dev)
+        run: |
+          # TODO: the one step not verifiable from this tree. The frontend's CMake asks for
+          # the switch-dev group by name ("install switch-dev with dkp-pacman"), and the route
+          # below is devkitPro's documented Linux install (apt.devkitpro.org, tools under
+          # /opt/devkitpro), but the installer steps and the install root need confirming on
+          # the first run of this workflow.
+          wget -q https://apt.devkitpro.org/install-devkitpro-pacman
+          chmod +x ./install-devkitpro-pacman
+          sudo ./install-devkitpro-pacman
+          sudo dkp-pacman -Syu --noconfirm switch-dev
+      - name: Configure
+        run: |
+          # The version the NRO shows: the tag without its v (v0.2.1 -> 0.2.1), passed
+          # explicitly. PH_VERSION is a CACHE variable in the frontend, so it must be set on
+          # this line: a reused cache would silently keep the version it was created with.
+          ver=""; [[ "$GITHUB_REF" == refs/tags/v* ]] && ver="-DPH_VERSION=${GITHUB_REF_NAME#v}"
+          cmake --preset switch $ver
+      - name: Build
+        run: cmake --build --preset switch -j 4
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PhantomHourglass-switch
+          path: games/ph/build/switch/frontend/ph-recomp.nro
