@@ -120,6 +120,9 @@ constexpr int kSlots = 12;  // save state slots
 constexpr int kWideExtra = 43;  // widescreen (a test): 256 + 2 x 43 = 342 pixels across 192, about 16:9
 constexpr int kUltraWideExtra = 96;  // 256 + 2 x 96 = 448 pixels across 192, 21:9
 constexpr int kWide1610Extra = 26;  // 256 + 2 x 26 = 308 pixels across 192, 16:10 (Steam Deck, tablets)
+constexpr int kBothWideExtra = 213;  // stacked dual-screen 16:9: 256 + 2 x 213 = 682 pixels across 384 (16:9)
+constexpr int kBothUltraWideExtra = 320;  // stacked dual-screen 21:9: 256 + 2 x 320 = 896 pixels across 384 (21:9)
+constexpr int kBothWide1610Extra = 179;  // stacked dual-screen 16:10: 256 + 2 x 179 = 614 pixels across 384 (16:10)
 // Spirit Tracks's Menu button on the touch screen (DS pixels, the HUD's bottom band, at the right): a gamepad's
 // Start taps it, since the game opens its menu only by touch (issue #24).
 constexpr int kMenuButtonX = 236, kMenuButtonY = 182;
@@ -364,7 +367,11 @@ ntr::VideoSettings video_for(const Settings& s) {
 #ifdef __ANDROID__
     if (s.compute) v.scale = std::min(v.scale, 4);  // (its tile memory at 6x: some 300 MB of a phone's graphics memory)
 #endif
-    v.wide_extra = !s.gpu || !s.wide ? 0 : s.wide_mode == 2 ? kUltraWideExtra : s.wide_mode == 3 ? kWide1610Extra : kWideExtra;
+    const bool dual = s.layout == Layout::Both;
+    v.wide_extra = !s.gpu || !s.wide
+                       ? 0
+                       : dual ? (s.wide_mode == 2 ? kBothUltraWideExtra : s.wide_mode == 3 ? kBothWide1610Extra : kBothWideExtra)
+                              : (s.wide_mode == 2 ? kUltraWideExtra : s.wide_mode == 3 ? kWide1610Extra : kWideExtra);
     v.hud_edges = v.wide_extra > 0;  // the HUD at the wide picture's edges (touches on it are mapped back: to_ds)
     v.hud_sides = v.hud_edges;       // (as Phantom Hourglass: a HUD piece moved out keeps its place under a dialogue box,
                                      // the bands' clusters go to their side, a bar sliding out stays with the Menu button)
@@ -2239,6 +2246,7 @@ int main(int argc, char** argv) {
     auto menu_done = [&](const ntr::MenuState& ms, ntr::MenuResult r) {
         const bool video = ms.gpu != settings.gpu || ms.compute != settings.compute || ms.scale != settings.scale ||
                            ms.wide != settings.wide || (ms.wide && ms.wide_mode != settings.wide_mode) ||
+                           ((ms.layout == Layout::Both) != (settings.layout == Layout::Both) && (settings.wide || ms.wide)) ||
                            ms.textures != settings.textures || ms.fixes != settings.fixes ||
                            ms.interp != settings.interp;
         const bool lang_changed = ms.language != settings.language;
@@ -2398,8 +2406,9 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (b == SDL_GAMEPAD_BUTTON_LEFT_STICK && !testing) {  // L3: swap the screen shown (issue #28)
+                        const bool was_both = settings.layout == Layout::Both;
                         settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
-                        publish(false);
+                        publish(settings.wide && was_both);
                         break;
                     }
                     // Start: also a tap on the game's Menu button, which is on the touch screen (issue #24).
@@ -2454,12 +2463,16 @@ int main(int argc, char** argv) {
                     }
 #endif
                     shared.pressed |= key_bit(settings.buttons, k);
+                    bool layout_video = false;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
+                        const bool was_both = settings.layout == Layout::Both;
                         settings.layout = settings.layout == Layout::Bottom ? Layout::Top : Layout::Bottom;
+                        layout_video = settings.wide && was_both;
                     } else if (k == SDL_SCANCODE_F2) {  // both screens, stacked
                         settings.layout = settings.layout == Layout::Both ? Layout::Bottom : Layout::Both;
+                        layout_video = settings.wide;
                     } else if (k == SDL_SCANCODE_F3) {  // sharp pixels / smooth
                         settings.smooth = !settings.smooth;
                     } else if (k == SDL_SCANCODE_F4) {  // FPS counter
@@ -2474,7 +2487,7 @@ int main(int argc, char** argv) {
                     } else if (k == SDL_SCANCODE_F9) {  // continue from where the game was quit
                         shared.state_load = kResumeSlot;
                     }
-                    publish(false);
+                    publish(layout_video);
                     break;
                 }
                 default: break;
@@ -2533,7 +2546,13 @@ int main(int argc, char** argv) {
         ntr::set_lid_closed((!menu_open && keys[SDL_SCANCODE_C]) || ntr::pad::lid.load());
         // Choices from the Android app's on-screen pad and menu.
         bool changed = false;
-        if (const int want = ntr::pad::show.exchange(-1); want >= 0 && want <= 2) settings.layout = Layout(want), changed = true;
+        bool video = false;
+        if (const int want = ntr::pad::show.exchange(-1); want >= 0 && want <= 2) {
+            const bool was_both = settings.layout == Layout::Both;
+            settings.layout = Layout(want);
+            changed = true;
+            if (settings.wide && was_both != (settings.layout == Layout::Both)) video = true;
+        }
         if (const int want = ntr::pad::smooth.exchange(-1); want >= 0) settings.smooth = want != 0, changed = true;
         if (const int want = ntr::pad::hd_text.exchange(-1); want >= 0) {
             settings.hd_text = want != 0;
@@ -2553,7 +2572,6 @@ int main(int argc, char** argv) {
             changed = true;
         }
         if (const int want = ntr::pad::stretch.exchange(-1); want >= 0) settings.stretch = want != 0, changed = true;
-        bool video = false;
         if (const int want = ntr::pad::wide_mode.exchange(-1); want >= 0 && want <= 3) {
             const bool on = want != 0;
             const int mode = on ? want : settings.wide_mode;
