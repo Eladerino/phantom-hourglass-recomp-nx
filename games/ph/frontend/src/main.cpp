@@ -2395,8 +2395,12 @@ int main(int argc, char** argv) {
         if (ms.fullscreen != settings.fullscreen) set_fullscreen(ms.fullscreen);
         ntr::pad::fps = settings.fps;
         ntr::pad::fps_corner = settings.fps_corner;
+        // Write-through: persist the committed menu state at once. Settings otherwise reach settings.ini
+        // only at the end of main(), so a process that dies without a clean exit loses every menu change
+        // but a language one; on Android the OS killing the app is the ordinary case. menu_done is the
+        // menu's single commit point and runs on every menu input, so each applied change is durable here.
+        if (!testing) save_settings(settings_path, settings);
         if (lang_changed) {
-            if (!testing) save_settings(settings_path, settings);
             shared.say("Language applies on next launch (not Continue)", 5000);
         }
         if (r == ntr::MenuResult::SaveState) shared.state_save = settings.slot;
