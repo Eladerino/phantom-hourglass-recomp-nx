@@ -3165,8 +3165,14 @@ int main(int argc, char** argv) {
         if (ms.fullscreen != settings.fullscreen) set_fullscreen(ms.fullscreen);
         ntr::pad::fps = settings.fps;
         ntr::pad::fps_corner = settings.fps_corner;
+        // Write-through (opt18): persist the committed menu state at once. Settings used to
+        // reach settings.ini only at the end of main() (the game's own Quit path and the other
+        // in-process exits); a HOME-close terminates the suspended process without running any
+        // of that, so a session's menu changes were lost. menu_done is the menu's single commit
+        // point and runs on every menu input, so saving here makes each applied change durable
+        // the moment it lands in the struct.
+        if (!testing) save_settings(settings_path, settings);
         if (lang_changed) {
-            if (!testing) save_settings(settings_path, settings);
             shared.say("Language applies on next launch (not Continue)", 5000);
         }
         if (r == ntr::MenuResult::SaveState) shared.state_save = settings.slot;
@@ -3578,15 +3584,20 @@ int main(int argc, char** argv) {
                     shared.pressed |= key_bit(settings.buttons, k);
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
+                        if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
                         settings.layout = settings.layout == Layout::Bottom ? Layout::Top : Layout::Bottom;
+                        if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
                     } else if (k == SDL_SCANCODE_F2) {  // both screens, stacked
                         settings.layout = settings.layout == Layout::Both ? Layout::Bottom : Layout::Both;
+                        if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
                     } else if (k == SDL_SCANCODE_F3) {  // sharp pixels / smooth
                         settings.smooth = !settings.smooth;
+                        if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
                     } else if (k == SDL_SCANCODE_F4) {  // FPS counter
                         settings.fps = !settings.fps;
                         ntr::pad::fps = settings.fps;
+                        if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
                     } else if (k == SDL_SCANCODE_F12) {  // screenshot of both screens
                         shared.shot_request = true;
                     } else if (k == SDL_SCANCODE_F5) {  // save state, to the slot chosen in the menu
@@ -3774,6 +3785,7 @@ int main(int argc, char** argv) {
             if (zl && !zl_down) {
                 settings.layout = settings.layout == Layout::Bottom ? Layout::Top : Layout::Bottom;
                 publish(false);
+                if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
 #ifdef __SWITCH__
                 std::fprintf(stderr, "[phasej] ZL: layout=%d\n", (int)settings.layout);
 #endif
@@ -3781,6 +3793,7 @@ int main(int argc, char** argv) {
             if (zr && !zr_down) {
                 settings.layout = settings.layout == Layout::Both ? Layout::Bottom : Layout::Both;
                 publish(false);
+                if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
 #ifdef __SWITCH__
                 std::fprintf(stderr, "[phasej] ZR: layout=%d\n", (int)settings.layout);
 #endif
@@ -3814,7 +3827,10 @@ int main(int argc, char** argv) {
         rstick_dir = rstick_now;
         rstick_was_closed = !menu_open;
         // The analog stick: the gamepad's left stick or the phone's on-screen one, whichever is pushed farther.
-        if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) settings.stick = want != 0;
+        if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) {
+            settings.stick = want != 0;
+            if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
+        }
         shared.stick_on = settings.stick && !menu_open && !cursor_active;
         // (fork: Button actions are off while the touch cursor is on too — the cursor owns the pad then,
         // so the pointer and the hooks must not also read it.)
@@ -3905,7 +3921,10 @@ int main(int argc, char** argv) {
         ntr::pad::resume_done = shared.resume_done.load();
         if (const int slot = ntr::pad::state_save.exchange(0); slot >= 1 && slot <= kSlots) shared.state_save = slot;
         if (const int slot = ntr::pad::state_load.exchange(0); slot >= 1 && slot <= kSlots) shared.state_load = slot;
-        if (changed) publish(video);
+        if (changed) {
+            publish(video);
+            if (!testing) save_settings(settings_path, settings);  // (opt18 write-through: pad choices persist at once)
+        }
 
 #ifdef __SWITCH__
         // Touch safety net: SDL3-nx never delivers SDL_EVENT_FINGER_UP (a hands-on session logged 246 finger
