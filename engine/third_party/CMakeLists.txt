@@ -222,7 +222,9 @@ ffcc_patch(ndscart_src NDSCart.cpp "        delay += ((ROMCnt >> 16) & 0x3F);\n\
   "        delay += ((ROMCnt >> 16) & 0x3F);\n    if (FfccFastCart) { xfercycle = 1; delay = 4; } // ffcc patch\n\n    Parent.NDS.ScheduleEvent(ROMTransferEvent, false, xfercycle * delay, ROMTransfer_ReceiveData, 0);\n")
 ffcc_write_patched(ndscart_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp)
 
-# NDS.cpp: the CPU sync interval. NextTarget caps every scheduler iteration at kMaxIterationCycles (64 system
+# NDS.cpp: the CPU sync interval and mic_fast, composed on one read of the pristine source (a second
+# block reading and writing the same generated file would overwrite the first block's output).
+# The sync interval: NextTarget caps every scheduler iteration at kMaxIterationCycles (64 system
 # cycles), so with nothing else pending the two CPUs hand over every 64 cycles. FfccMaxIterationCycles makes
 # the cap a runtime option (sync_cycles, default 64 = melonDS's value); events still fire exactly on time,
 # since NextTarget takes the earlier of the cap and the next event.
@@ -232,6 +234,10 @@ ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
   "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
 ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
   "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
+# mic_fast: the runtime (runtime.cpp) samples PH's silent microphone natively once a frame and sets
+# this; the ARM7 timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Option mic_fast.
+ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
+  "bool FfccMicIrqOff = false; // ffcc patch (mic_fast)\n\nvoid NDS::SetIRQ(u32 cpu, u32 irq)\n{\n    if (FfccMicIrqOff && cpu == 1 && irq == IRQ_Timer3) return; // ffcc patch (mic_fast)\n")
 ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
 
 # The compute renderer, also on the phone (ph patch): OpenGL ES 3.2 shaders in GPU3D_Compute.cpp, and its shader header
