@@ -332,19 +332,24 @@ struct Settings {
     Layout layout = Layout::Bottom;
     bool fullscreen = false;
     bool smooth = false;  // linear filtering instead of sharp pixels
-    bool fps = false;
+    bool fps = true;
     bool gpu = true;      // the GPU renderer
+#ifdef __SWITCH__
+    bool compute = false; // (Switch: with gpu, the deko3d renderer; the compute renderer cannot run here
+                          // and the runtime would force it to the software renderer instead)
+#else
     bool compute = true;  // with gpu: melonDS's compute-shader renderer (OpenGL 4.3 / GLES 3.1+)
+#endif
 #ifdef __SWITCH__
     // (Switch: deko3d's internal resolution, 1-4, saved as deko_scale: a settings.ini written before deko3d
     // could upscale holds the PC's scale=4, which must not turn into 4x on the console.)
-    int scale = 1;
+    int scale = 2;
 #else
     int scale = 4;        // its internal resolution
 #endif
     int slot = 1;         // the save state slot chosen (1-12)
-    int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    bool stretch = false; // the picture stretched over the whole window (else the DS's shape, with bars)
+    int fps_corner = 0;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
+    bool stretch = true; // the picture stretched over the whole window (else the DS's shape, with bars)
     // The analog stick moves Link (a gamepad's left stick, the phone's on-screen stick). On Switch it is on by
     // default: there is no keyboard to open the menu with, so a fresh install would otherwise have no way to move
     // Link with the left stick at all. The menu row still lets the player pick D-pad mode; a saved settings.ini
@@ -356,8 +361,8 @@ struct Settings {
 #endif
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
-    int textures = 0;     // the 3D's textures with the GPU renderer: 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR
-    int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
+    int textures = 1;     // the 3D's textures with the GPU renderer: 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR
+    int fixes = 3;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
