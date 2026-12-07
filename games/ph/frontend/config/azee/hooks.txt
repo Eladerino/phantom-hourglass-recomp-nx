@@ -1,0 +1,41 @@
+# Recompiler hooks for AZEE (Phantom Hourglass, USA).
+# Format: <module> <address> replace|before|instead|at <c_function>
+#   replace: the recompiled body is replaced by a call to the C function.
+#   before:  the C function is called on entry, then the recompiled body runs.
+#   instead: the C function (returning int) is called on entry; the recompiled body runs if it returns 0.
+#   at:      the C function (returning int) is called before the instruction at <address>; it is skipped if
+#            the function returns nonzero (it did that instruction's work itself).
+# The decomp leaves these NitroSDK functions unnamed; each was matched by its instructions (same code as CFIE's).
+
+# NitroSDK thread context switches: guest threads run on host fibers (runtime/src/nitro.cpp).
+main 0200dd04 replace ntr_nitro_save_context   # OS_SaveContext
+main 0200dd50 replace ntr_nitro_load_context   # OS_LoadContext
+main 0200dc98 replace ntr_nitro_init_context   # OS_InitContext
+
+# Widescreen (a test): the projection's aspect ratio, in NitroSDK's G3i_PerspectiveW_ (r2 = aspect, 0x1555 = 4:3;
+# matched by its use of the hardware divider, every perspective scene goes through it).
+main 02005bfc before ph_perspective_aspect      # G3i_PerspectiveW_
+# Widescreen: the camera's view planes, which decide which actors are drawn (frontend/src/ph_hooks.cpp).
+ov000 02087070 before ph_camera_planes          # camera: side planes of the view from its fov and aspect
+# Temple of the Ocean King floor checkpoints and the developer warp (frontend/src/ph_temple.cpp, ph_warp.cpp).
+ov000 0208033c instead ph_find_exit             # MapBase::FindExit
+
+# IRQ dispatch: enters OS_IrqHandler_ThreadSwitch explicitly (game/src/ph_hooks.cpp).
+itcm 01ffa48c replace ph_os_irq_handler        # OS_IrqHandler
+
+# Optional HD vector text (frontend/src/ph_text.cpp): captures OBJ text canvases and draws crisp TrueType glyphs.
+main 0203dcb8 before  ph_text_obj_init         # UnkStruct_0203dae0::Init
+main 0203ddb8 before  ph_text_obj_deinit       # UnkStruct_0203dae0::Deinit
+main 020331c0 before  ph_text_clear            # UnkStruct_02032f0c::vfunc_10 (CharCanvas clear)
+main 020294c4 before  ph_text_clear_area       # NNS_G2dCharCanvasClearArea
+main 020296e0 instead ph_text_draw_char        # NNS_G2dCharCanvasDrawChar
+main 0203e16c before  ph_text_obj_draw         # UnkStruct_0203dae0::Draw
+main 020249dc before  ph_text_oam_flush        # NNS_G2dApplyOamManagerToProxy
+
+# Button actions (frontend/src/ph_pad_hooks.cpp): Link's moves on the buttons, where the game reads the stylus.
+ov000 020b79b0 at      ph_pad_move              # PlayerControl::func_ov000_020b7924: bl InitTouchMovement
+ov000 020b0d74 at      ph_pad_slash             # PlayerControl::func_ov00_020b0b0c: mov r0, #0 (no sword stroke)
+ov000 020a9480 at      ph_pad_spin              # TouchGesture::Update: strb r1, [r0, #4] (the circle)
+ov000 020aec04 at      ph_pad_roll              # LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
+ov000 020b7938 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
+main  0203a474 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34] (its touch)
