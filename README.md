@@ -38,7 +38,7 @@ a homebrew `.nro` for a console running Atmosphère, launched from a Sphaira for
 takeover, not the homebrew menu). The fork lives at
 [Eladerino/phantom-hourglass-recomp-nx](https://github.com/Eladerino/phantom-hourglass-recomp-nx),
 branch `switch-skeleton`. The Switch section below describes the current state as of the v0.2.0 release (2026-12-07). Everything
-below the Switch section describes the upstream project and its PC/Android builds; there is no Switch download.
+below the Switch section describes the upstream project and its PC/Android builds.
 
 ### Status on Switch
 
@@ -194,8 +194,9 @@ verified on the PC; staging it and its verification flight are the next step.
 
 ### Building the Switch version
 
-You build it yourself, from your own dump. There is no Switch download and no distributable NRO: the generated C
-is the game's code, so it is built on your machine from your own ROM. There is no one-click Switch builder yet.
+The v0.2.0 release provides the Switch build as a downloadable NRO from the Releases page. The NRO contains
+no game data: it still needs your own dump at `sdmc:/switch/ph-recomp/rom/azee.nds` (see Installing on Switch).
+You can also build it yourself, from your own dump, as described below. There is no one-click Switch builder yet.
 The build that actually works is a two-stage cross-compile, driven from the LOQ so far:
 
 1. **Host build first** (Windows PowerShell, from the fork clone). This runs `ntr-recomp` on your
