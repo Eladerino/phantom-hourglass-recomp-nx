@@ -40,6 +40,7 @@ extern bool FfccFrameTimeEvents;
 extern u64 FfccEventTicks[];
 extern u64 FfccEventCalls[];
 extern u64 FfccEventFuncCalls[][MaxEventFunctions];  // (event split: firings per id and handler)
+extern u64 FfccEventFuncTicks[][MaxEventFunctions];  // (opt17 gpu2d split: per-handler ticks, Event_LCD only)
 // (--arm7-pc probe: third_party/CMakeLists.txt patches ARMv4::JumpTo to call this with R[15] before the jump and the
 // target, bit 0 = Thumb. Null = off: one load and compare per ARM7 jump.)
 extern void (*FfccArm7JumpHook)(void* context, u32 r15, u32 to);
@@ -177,6 +178,11 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (!jit_ok_) log("JIT: code memory did not map, ARM7 stays on the interpreter\n");
 #endif
 
+    // (opt17: gpu2d_split implies frame_time — the gpu2d bucket only exists with the event probe armed.)
+    if (options.gpu2d_split && !options.frame_time) {
+        log("gpu2d-split: gpu2d_split=1 implies frame_time; the frame-time probe is on for this run\n");
+        options.frame_time = true;
+    }
     // --frame-time (sys split): melonDS times each fired scheduler event inside RunSystem only while this is set.
     melonDS::FfccFrameTimeEvents = options.frame_time;
     // (sync_after_frame: melonDS's 64 through the boot handshakes, which livelock at 256 — Opt 3 flight D: the ARM7
@@ -996,11 +1002,18 @@ void RuntimeImpl::report_frame_time() {
         evf_min_total_ = ~u64(0);
         evf_burst_lines_ = 0;
     }
+    u64 lcd_ft[melonDS::MaxEventFunctions] = {};  // (opt17: this window's Event_LCD per-handler ticks)
     for (int i = 0; i < melonDS::Event_MAX; i++) {
         const u64 t = melonDS::FfccEventTicks[i];
         const u64 c = melonDS::FfccEventCalls[i];
         melonDS::FfccEventTicks[i] = 0;
         melonDS::FfccEventCalls[i] = 0;
+        if (i == melonDS::Event_LCD) {
+            for (melonDS::u32 f = 0; f < melonDS::MaxEventFunctions; f++) {
+                lcd_ft[f] = melonDS::FfccEventFuncTicks[i][f];
+                melonDS::FfccEventFuncTicks[i][f] = 0;
+            }
+        }
         ev_calls += c;
         if (i == melonDS::Event_SPU) ev_spu += t;
         else if (i == melonDS::Event_LCD) ev_lcd += t;
@@ -1047,6 +1060,44 @@ void RuntimeImpl::report_frame_time() {
         (unsigned long long)ft_arm7_calls_, (unsigned long long)ft_dma_calls_, (unsigned long long)ft_tmr_calls_,
         (unsigned long long)ft_runsys_calls_, (unsigned long long)ft_ev_calls_, reads_pf,
         reads_pf * ft_tick_ns_ * 1e-6);
+    // opt17 gpu2d-split witness: one line per window, only when armed. Renderer buckets are the
+    // deko renderer's region timers over its own VBlank count; handler buckets are this window's
+    // Event_LCD per-handler ticks. resid/closure use the non-overlapping set (scan + sprites +
+    // parent + 3d + vb_total + capsync) against the legacy gpu2d number.
+    if (options.gpu2d_split) {
+#ifdef __SWITCH__
+        if (nds) {
+            if (auto* deko = dynamic_cast<DekoRenderer*>(&nds->GetRenderer())) {
+                const DekoRenderer::G2dSplit g2 = deko->take_gpu2d_split();
+                const double gf = g2.frames ? double(g2.frames) : double(kFrames);
+                const auto gms = [&](u64 t) { return ftclock::to_s(t) * 1000.0 / gf; };
+                const double hb = tick_ms(lcd_ft[0]);
+                const double sl = tick_ms(lcd_ft[1]);
+                const double fin = tick_ms(lcd_ft[2]);
+                const double scan = gms(g2.ticks[DekoRenderer::G2D_SCAN]);
+                const double flat = gms(g2.ticks[DekoRenderer::G2D_FLAT]);
+                const double spans = gms(g2.ticks[DekoRenderer::G2D_SPANS]);
+                const double cfg = gms(g2.ticks[DekoRenderer::G2D_CFG]);
+                const double upl = gms(g2.ticks[DekoRenderer::G2D_UPLOAD]);
+                const double pre = gms(g2.ticks[DekoRenderer::G2D_PRE]);
+                const double spr = gms(g2.ticks[DekoRenderer::G2D_SPRITES]);
+                const double parent = gms(g2.ticks[DekoRenderer::G2D_PARENT]);
+                const double r3d = gms(g2.ticks[DekoRenderer::G2D_3D]);
+                const double vbrec = gms(g2.ticks[DekoRenderer::G2D_VBREC]);
+                const double slotwait = gms(g2.ticks[DekoRenderer::G2D_SLOTWAIT]);
+                const double cap = gms(g2.ticks[DekoRenderer::G2D_CAPSYNC]);
+                const double sum = scan + spr + parent + r3d + vbrec + slotwait + cap;
+                const double resid = gpu2d - sum;
+                const double closure = gpu2d > 0 ? (sum - gpu2d) / gpu2d * 100.0 : 0.0;
+                log("gpu2d-split: lcd %.2f = hblank %.2f (scan %.2f flat %.2f spans %.2f cfg %.2f upl %.2f "
+                    "pre %.2f spr %.2f parent %.2f 3d %.2f) scanline %.2f (vbrec %.2f slotwait %.2f) "
+                    "finish %.2f | resid %.2f capsync %.2f (n=%llu) closure %+.1f%%\n",
+                    gpu2d, hb, scan, flat, spans, cfg, upl, pre, spr, parent, r3d, sl, vbrec, slotwait,
+                    fin, resid, cap, (unsigned long long)g2.cap_calls, closure);
+            }
+        }
+#endif
+    }
     ft_emu_s_ = ft_audio_s_ = ft_present_s_ = 0;
     ft_advance_t_ = ft_gpu3d_t_ = 0;
     ft_max_emu_s_ = 0;
@@ -1704,6 +1755,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) {
         deko->set_present_thread(s.present_thread);
         deko->set_render_split(s.render_split);  // (opt16 instrument gate, same route)
+        deko->set_gpu2d_split(options.gpu2d_split);  // (opt17 instrument gate, same route)
     }
     if (s.present_thread) log("video: presenter thread on: the deko fence wait moves to the presenter thread\n");
 #endif

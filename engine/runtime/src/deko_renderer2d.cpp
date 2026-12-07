@@ -741,6 +741,18 @@ void DekoRenderer2D::upload_static_textures() {
 }
 
 void DekoRenderer2D::update_and_render(int line) {
+    // opt17 gpu2d split: chained region timers (one read per boundary, regions sum to this call):
+    // flatten (entry to the dirty checks) / spans / config / upload / prerender. The Slice 1 diag
+    // header below sits inside the flatten region. No clock read when the split is off.
+    const bool g2d = parent_.gpu2d_split();
+    uint64_t g_t = g2d ? DekoRenderer::g2d_now() : 0;
+    auto g_step = [&](DekoRenderer::G2dBucket b) {
+        if (g2d) {
+            const uint64_t t = DekoRenderer::g2d_now();
+            parent_.g2d_add(b, t - g_t);
+            g_t = t;
+        }
+    };
     // Slice 1 crash instrument: count frames (line 0 = frame start) and
     // zero the layer pool once per boot (see zero_layer_pool()).
     if (line == 0) {
@@ -876,6 +888,7 @@ void DekoRenderer2D::update_and_render(int line) {
     }
 
     if (parent_.need_partial_render()) comp_dirty = true;
+    g_step(DekoRenderer::G2D_FLAT);
 
     // if needed, render sprites
 
@@ -889,6 +902,7 @@ void DekoRenderer2D::update_and_render(int line) {
         render_screen(last_line_, line);
         last_line_ = line;
     }
+    g_step(DekoRenderer::G2D_SPANS);
 
     // update registers
 
@@ -906,6 +920,7 @@ void DekoRenderer2D::update_and_render(int line) {
     if (layer_pre_dirty || layer_config_dirty_) update_layer_config();
 
     update_scanline_config(line);
+    g_step(DekoRenderer::G2D_CFG);
 
     // update VRAM and palettes
 
@@ -953,6 +968,7 @@ void DekoRenderer2D::update_and_render(int line) {
     }
 
     GPU.PaletteDirty &= ~palmask;
+    g_step(DekoRenderer::G2D_UPLOAD);
 
     if (layer_pre_dirty) {
         // pre-render BG layers with the new settings. The barrier makes the
@@ -994,6 +1010,7 @@ void DekoRenderer2D::update_and_render(int line) {
         last_sprite_line_ = line;
     }
 
+    g_step(DekoRenderer::G2D_PRE);
     layer_config_dirty_ = false;
     sprite_dirty_ = false;
 }
@@ -2135,6 +2152,9 @@ void DekoRenderer2D::DrawSprites(uint32_t line) {
     static_assert(melonDS::VRAMDirtyGranularity == 512);
     melonDS::NonStupidBitField<512> objDirty;
 
+    // opt17: the OBJ flatten + upload + OAM block below also feeds r2d_upload.
+    const bool g2d = parent_.gpu2d_split();
+    const uint64_t g_t0 = g2d ? DekoRenderer::g2d_now() : 0;
     if (screenon) {
         if (GPU2D.Num == 0) {
             objDirty = GPU.VRAMDirty_AOBJ.DeriveState(GPU.VRAMMap_AOBJ, GPU);
@@ -2175,6 +2195,7 @@ void DekoRenderer2D::DrawSprites(uint32_t line) {
         sprite_config_dirty_ = false;
         dirty = true;
     }
+    if (g2d) parent_.g2d_add(DekoRenderer::G2D_UPLOAD, DekoRenderer::g2d_now() - g_t0);
 
     // DrawScanline() for the next scanline will be called after this
     // so it will be able to do the actual sprite rendering

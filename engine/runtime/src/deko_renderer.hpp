@@ -31,6 +31,7 @@
 #include <deko3d.h>
 
 #include "GPU.h"  // melonDS::Renderer (melonds_core exposes src/ as include)
+#include "ft_clock.hpp"  // ntr::ftclock (opt17 gpu2d split timers)
 #include "deko_renderer2d.hpp"  // DekoLayerConfig etc. (FinalPassConfig)
 #include "deko_renderer3d.hpp"
 #include "deko_shaders.hpp"
@@ -63,7 +64,7 @@ public:
     void Start3DRendering() override {
         if (Rend3D) {
             RecordTimestampProbe(1);  // opt16: T1, pre-3D
-            Rend3D->RenderFrame();
+            render_3d_frame();        // opt17: Rend3D->RenderFrame(), timed as r3d_record when armed
             RecordTimestampProbe(2);  // opt16: T2, post-3D
         }
     }
@@ -84,6 +85,38 @@ public:
     // render-split line. Set by apply_video on the live renderer, like set_present_thread.
     // When off, no timestamp block is allocated and no probe is recorded: opt14 behaviour.
     void set_render_split(bool on) { render_split_ = on; }
+    // opt17 (gpu2d split instrument): when on, the renderer region timers below accumulate host CPU
+    // ticks (ntr::ftclock) per region, folded by the runtime into the gpu2d-split witness every 60
+    // frames. Set by apply_video from RuntimeOptions::gpu2d_split, like set_render_split. When off,
+    // every timer site is a single predictable branch and no clock is read.
+    void set_gpu2d_split(bool on) { gpu2d_split_ = on; }
+    bool gpu2d_split() const { return gpu2d_split_; }
+    static uint64_t g2d_now() { return ntr::ftclock::now(); }
+    // opt17 region buckets (renderer-level views of the Event_LCD gpu2d bucket; see gpu2d-split-design).
+    enum G2dBucket : int {
+        G2D_SCAN = 0,  // r2d_scan: both engines' update_and_render, from DrawScanline
+        G2D_FLAT,      // r2d_flatten: DeriveState/MakeVRAMFlat* + dirty checks, inside update_and_render
+        G2D_SPANS,     // r2d_spans: do_render_sprites + engine render_screen, inside update_and_render
+        G2D_CFG,       // r2d_config: register snapshot + layer/scanline config, inside update_and_render
+        G2D_UPLOAD,    // r2d_upload: BG/palette uploads in update_and_render + the OBJ block in DrawSprites
+        G2D_PRE,       // r2d_prerender: prerender_layer loop + sprite block, inside update_and_render
+        G2D_SPRITES,   // r2d_sprites: DekoRenderer2D::DrawSprites total, from DekoRenderer::DrawSprites
+        G2D_PARENT,    // r2d_parent: DrawScanline total minus r2d_scan
+        G2D_3D,        // r3d_record: Rend3D->RenderFrame(), from Start3DRendering
+        G2D_VBREC,     // vb_record: VBlank entry to just before the slot fence wait
+        G2D_SLOTWAIT,  // vb_slotwait: the slot fence wait + prime (Clear/AddMemory)
+        G2D_CAPSYNC,   // cap_sync: SyncVRAMCapture entry to exit
+        G2D_COUNT
+    };
+    void g2d_add(G2dBucket b, uint64_t dt) {
+        if (gpu2d_split_) g2d_ticks_[b] += dt;
+    }
+    struct G2dSplit {
+        uint64_t ticks[G2D_COUNT] = {};
+        uint64_t cap_calls = 0;  // SyncVRAMCapture calls in the window
+        uint64_t frames = 0;     // VBlanks in the window (the per-frame divisor)
+    };
+    G2dSplit take_gpu2d_split();  // copy + reset the window accumulators (game thread only)
     // Record GPU timestamp probe k (0..5) into the current slot's timestamp block, at the
     // stream position of the call. No-op unless the instrument is armed and allocated.
     void RecordTimestampProbe(int k);
@@ -143,6 +176,7 @@ private:
                     DkImage* out, DkMemBlock* mem_out);
     void render_screen(int ystart, int yend);  // final composite for a span
     bool make_ts_blocks();   // opt16: allocate the per-slot GPU timestamp blocks (once)
+    void render_3d_frame();  // opt17: Rend3D->RenderFrame() bracketed for r3d_record
     void rs_fold(int s);     // opt16: fold slot s's finished frame timestamps into the window sums
     void bind_final_pass_state();
     DkGpuAddr bump_alloc(uint32_t size, uint32_t align = 16);
@@ -232,7 +266,12 @@ private:
     uint64_t frame_ = 0;
     // opt16 render-split instrument state (all inert unless render_split_):
     bool render_split_ = false;  // see set_render_split
-    DkMemBlock ts_mem_[2] = {};        // per-slot timestamp blocks: 8 x u64, CpuCached|GpuUncached
+    // opt17 gpu2d split instrument state (all inert unless gpu2d_split_):
+    bool gpu2d_split_ = false;  // see set_gpu2d_split
+    uint64_t g2d_ticks_[G2D_COUNT] = {};  // tick sums per region bucket, window (game thread only)
+    uint64_t g2d_cap_calls_ = 0;
+    uint64_t g2d_frames_ = 0;
+    DkMemBlock ts_mem_[2] = {};        // per-slot timestamp blocks: 8 x 16-byte report records, CpuCached|GpuUncached
     const uint64_t* ts_cpu_[2] = {};   // (the capture_rb_mem_ pattern)
     bool rs_ts_failed_ = false;        // allocation failed once: stay off, do not retry per frame
     bool rs_pending_[2] = {};          // the slot holds an armed frame not yet folded

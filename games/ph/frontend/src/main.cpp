@@ -380,6 +380,8 @@ struct Settings {
     bool present_thread = true;   // present on the presenter thread (opt12, default on since opt13; Switch, a flight toggle, not a menu
                                   // row): draw() splits into prepare (game thread) + render (presenter thread),
                                   // one frame in flight, and the deko fence wait moves to the presenter.
+    bool gpu2d_split = false;   // opt17 instrument: split the frame-time gpu2d bucket per LCD handler + deko
+                                // renderer region (a flight toggle, not a menu row; implies frame_time).
     bool render_split = false;  // opt16 instrument: the deko GPU timestamp render split + the presenter's GL phase
                                 // timers (a flight toggle, not a menu row; off = the opt14 behaviour exactly).
     int present_probe = 0;      // opt16 instrument: presenter bounding variants (0 = full, 1 = screens-only,
@@ -450,6 +452,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "rtc_batch") s.rtc_batch = std::clamp(std::atoi(v.c_str()), 1, 64);
         else if (k == "present_thread") s.present_thread = v == "1";
         else if (k == "render_split") s.render_split = v == "1";
+        else if (k == "gpu2d_split") s.gpu2d_split = v == "1";
         else if (k == "present_probe") s.present_probe = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "spu_batch") s.spu_batch = std::clamp(std::atoi(v.c_str()), 1, 32);
         else if (k == "mic_fast") s.mic_fast = v == "1";
@@ -510,6 +513,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "spu_batch=" << s.spu_batch << "\n";
     f << "present_thread=" << (s.present_thread ? 1 : 0) << "\n";
     f << "render_split=" << (s.render_split ? 1 : 0) << "\n";
+    f << "gpu2d_split=" << (s.gpu2d_split ? 1 : 0) << "\n";
     f << "present_probe=" << s.present_probe << "\n";
     f << "mic_fast=" << (s.mic_fast ? 1 : 0) << "\n";
     f << "sync_cycles=" << s.sync_cycles << "\n";
@@ -2946,6 +2950,7 @@ int main(int argc, char** argv) {
     args.options.gx_check = gx_check_arg;
     args.options.gx_dump_at_frame = gx_dump_arg;
     args.options.frame_time = frame_time_arg || settings.frame_time;
+    args.options.gpu2d_split = settings.gpu2d_split;  // (opt17: implies frame_time inside the runtime)
     args.options.gx_probe = gx_probe_arg || settings.gx_probe;  // (with interpolate: the gx-interp counts in stderr.log)
     args.options.trace_files = settings.trace_files;  // (cart file trace: settings.ini only)
     args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;

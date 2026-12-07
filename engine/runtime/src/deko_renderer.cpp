@@ -17,6 +17,7 @@
 
 #include "NDS.h"  // melonDS::NDS (full definition, for nds.GPU in the ctor)
 #include "deko_renderer2d.hpp"
+#include "ft_clock.hpp"  // ntr::ftclock (opt17 gpu2d split timers)
 
 namespace {
 
@@ -492,6 +493,9 @@ void DekoRenderer::cleanup() {
 // ---------------------------------------------------------------------------
 
 void DekoRenderer::DrawScanline(melonDS::u32 line) {
+    // opt17: r2d_parent is this whole call minus r2d_scan (the two engine calls below).
+    const uint64_t g_parent_t0 = gpu2d_split_ ? ntr::ftclock::now() : 0;
+    uint64_t g_scan_dt = 0;
     uint32_t dispcnt_a_diff = dispcnt_a_ ^ GPU.GPU2D_A.DispCnt;
     uint32_t dispcnt_b_diff = dispcnt_b_ ^ GPU.GPU2D_B.DispCnt;
     uint32_t capturecnt_diff = capture_cnt_ ^ GPU.CaptureCnt;
@@ -513,8 +517,16 @@ void DekoRenderer::DrawScanline(melonDS::u32 line) {
     }
 
     need_partial_render_ = need_render;
-    Rend2D_A->DrawScanline(line);
-    Rend2D_B->DrawScanline(line);
+    if (gpu2d_split_) {
+        const uint64_t g_scan_t0 = ntr::ftclock::now();
+        Rend2D_A->DrawScanline(line);
+        Rend2D_B->DrawScanline(line);
+        g_scan_dt = ntr::ftclock::now() - g_scan_t0;
+        g2d_ticks_[G2D_SCAN] += g_scan_dt;
+    } else {
+        Rend2D_A->DrawScanline(line);
+        Rend2D_B->DrawScanline(line);
+    }
 
     if (need_render && (line > 0)) {
         if (render_split_) rs_partials_frame_++;  // opt16: a partial composite span (yend < 192)
@@ -587,11 +599,19 @@ void DekoRenderer::DrawScanline(melonDS::u32 line) {
         uint16_t* adst = &aux_input_[1][line * 256];
         for (int i = 0; i < 256; i++) adst[i] = GPU.DispFIFOBuffer[i];
     }
+    if (gpu2d_split_) g2d_ticks_[G2D_PARENT] += (ntr::ftclock::now() - g_parent_t0) - g_scan_dt;
 }
 
 void DekoRenderer::DrawSprites(melonDS::u32 line) {
-    Rend2D_A->DrawSprites(line);
-    Rend2D_B->DrawSprites(line);
+    if (gpu2d_split_) {
+        const uint64_t g_t0 = ntr::ftclock::now();
+        Rend2D_A->DrawSprites(line);
+        Rend2D_B->DrawSprites(line);
+        g2d_ticks_[G2D_SPRITES] += ntr::ftclock::now() - g_t0;
+    } else {
+        Rend2D_A->DrawSprites(line);
+        Rend2D_B->DrawSprites(line);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -729,6 +749,10 @@ void DekoRenderer::render_screen(int ystart, int yend) {
 
 void DekoRenderer::VBlank() {
     if (!ready_) return;
+    // opt17: vb_record runs from here to just before the slot fence wait at the prime below;
+    // vb_slotwait covers that wait plus the prime (Clear/AddMemory).
+    const uint64_t g_vb_t0 = gpu2d_split_ ? ntr::ftclock::now() : 0;
+    if (gpu2d_split_) g2d_frames_++;
     // Slice 1 crash instrument: VBlank entry marker (frames 1-120).
     // frame_ counts completed frames, so the frame being submitted is
     // frame_+1 (matching the engines' diag_frame_). The log's last line
@@ -909,6 +933,8 @@ void DekoRenderer::VBlank() {
     // staging and scanline UBOs were last used two frames ago; wait for that
     // frame's fence before reusing them. The bumps reset on gpu_epoch_.
     const uint32_t next = s ^ 1;
+    const uint64_t g_vb_t1 = gpu2d_split_ ? ntr::ftclock::now() : 0;
+    if (gpu2d_split_) g2d_ticks_[G2D_VBREC] += g_vb_t1 - g_vb_t0;
     if (fenced_[next]) {
         dkFenceWait(&fence_[next], -1);
         fenced_[next] = false;
@@ -920,6 +946,7 @@ void DekoRenderer::VBlank() {
     if (rs_pending_[next]) rs_fold(next);
     dkCmdBufClear(cmd_[slot_]);
     dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdBufSize - kCmdSlack);
+    if (gpu2d_split_) g2d_ticks_[G2D_SLOTWAIT] += ntr::ftclock::now() - g_vb_t1;
     RecordTimestampProbe(0);  // opt16: T0, head of the primed frame's stream
     if (diag_window) {
         std::fprintf(stderr, "[diag] VBlank frame %llu next slot %u primed\n",
@@ -978,13 +1005,38 @@ void DekoRenderer::RecordTimestampProbe(int k) {
     if (!render_split_ || !ts_mem_[slot_]) return;
     if (k == 1) rs_3d_frame_ = true;
     dkCmdBufReportCounter(cmd_[slot_], DkCounter_Timestamp,
-                          dkMemBlockGetGpuAddr(ts_mem_[slot_]) + sizeof(uint64_t) * uint32_t(k));
+                          dkMemBlockGetGpuAddr(ts_mem_[slot_]) + 16u * uint32_t(k));
+}
+
+// opt17: the Start3DRendering bracket (deko_renderer.hpp) routes through here so r3d_record
+// times Rend3D->RenderFrame() without a clock read when the split is off.
+void DekoRenderer::render_3d_frame() {
+    if (!gpu2d_split_) {
+        Rend3D->RenderFrame();
+        return;
+    }
+    const uint64_t g_t0 = ntr::ftclock::now();
+    Rend3D->RenderFrame();
+    g2d_ticks_[G2D_3D] += ntr::ftclock::now() - g_t0;
+}
+
+DekoRenderer::G2dSplit DekoRenderer::take_gpu2d_split() {
+    G2dSplit out;
+    for (int i = 0; i < G2D_COUNT; i++) {
+        out.ticks[i] = g2d_ticks_[i];
+        g2d_ticks_[i] = 0;
+    }
+    out.cap_calls = g2d_cap_calls_;
+    g2d_cap_calls_ = 0;
+    out.frames = g2d_frames_;
+    g2d_frames_ = 0;
+    return out;
 }
 
 bool DekoRenderer::make_ts_blocks() {
     for (int s = 0; s < 2; s++) {
         if (ts_mem_[s]) continue;
-        ts_mem_[s] = make_memblock(8 * sizeof(uint64_t),
+        ts_mem_[s] = make_memblock(8 * 16,
                                    DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
         if (!ts_mem_[s]) return false;
         ts_cpu_[s] = static_cast<const uint64_t*>(dkMemBlockGetCpuAddr(ts_mem_[s]));
@@ -1000,8 +1052,11 @@ void DekoRenderer::rs_fold(int s) {
         rs_xcl_++;
         return;
     }
-    dkMemBlockFlushCpuCache(ts_mem_[s], 0, 8 * sizeof(uint64_t));
-    const uint64_t* t = ts_cpu_[s];
+    dkMemBlockFlushCpuCache(ts_mem_[s], 0, 8 * 16);
+    const uint64_t* tp = ts_cpu_[s];
+    // (opt17: each report is a 16-byte record, counter value at +0 and the timestamp at +8,
+    // so timestamp k lives at ts_cpu_[s][2*k + 1]; the buckets below keep their form.)
+    const uint64_t t[8] = {tp[1], tp[3], tp[5], tp[7], tp[9], tp[11], tp[13], tp[15]};
     const bool no3d = rs_frame_no3d_[s];
     // Without a 3D bracket, T1/T2 hold a stale frame's values: check the
     // chain that was actually recorded this frame.
@@ -1175,10 +1230,13 @@ void DekoRenderer::SyncVRAMCapture(melonDS::u32 bank, melonDS::u32 start, melonD
                                    bool complete) {
     (void)complete;
     if (!ready_ || bank >= 4) return;
+    // opt17: cap_sync times the whole call (WaitIdle + CPU convert), wherever it is invoked from.
+    const uint64_t g_cap_t0 = gpu2d_split_ ? ntr::ftclock::now() : 0;
     if (!capture_rb_mem_) {
         capture_rb_mem_ = make_memblock(256 * 256 * 4, DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
         if (!capture_rb_mem_) return;
     }
+    if (gpu2d_split_) g2d_cap_calls_++;
     capture_syncs_++;
     if (capture_syncs_ <= 3 || capture_syncs_ == 100 || capture_syncs_ == 1000)
         spike_log("VRAM sync %llu of a capture (bank %u start %u size %u) — waits for the GPU",
@@ -1223,6 +1281,7 @@ void DekoRenderer::SyncVRAMCapture(melonDS::u32 bank, melonDS::u32 start, melonD
             pos &= 3;
         }
     }
+    if (gpu2d_split_) g2d_ticks_[G2D_CAPSYNC] += ntr::ftclock::now() - g_cap_t0;
 }
 
 bool DekoRenderer::GetFramebuffers(void** top, void** bottom) {
