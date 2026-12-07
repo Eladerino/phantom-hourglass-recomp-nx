@@ -2,6 +2,7 @@
 // unit tested on its own (tests/test_gx.cpp).
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -33,6 +34,11 @@ bool same_opcodes(const std::vector<Entry>& a, const std::vector<Entry>& b);
 struct Chunk {
     uint64_t key = 0;
     size_t first = 0, entries = 0;
+    // Spatial summary of matrix commands in this chunk (in 1.19.12 fixed point), used by align() to tell repeated
+    // identical-key models apart (e.g. grass tufts when one enters or leaves the frustum).
+    bool has_pose = false;
+    std::array<int32_t, 9> linear = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000};
+    int64_t tx = 0, ty = 0, tz = 0;
 };
 std::vector<Chunk> chunks(const std::vector<Entry>& e);
 
