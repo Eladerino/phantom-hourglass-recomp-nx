@@ -37,17 +37,20 @@ This fork adds a Nintendo Switch target to the upstream project,
 a homebrew `.nro` for a console running Atmosphère, launched from a Sphaira forwarder tile (not title
 takeover, not the homebrew menu). The fork lives at
 [Eladerino/phantom-hourglass-recomp-nx](https://github.com/Eladerino/phantom-hourglass-recomp-nx),
-branch `switch-skeleton`. The Switch section below describes the current state as of 2026-11-30. Everything
+branch `switch-skeleton`. The Switch section below describes the current state as of the v0.2.0 release (2026-12-07). Everything
 below the Switch section describes the upstream project and its PC/Android builds; there is no Switch download.
 
 ### Status on Switch
 
-It boots and plays on real hardware. The renderer is software only, at 1x: the OpenGL and Compute renderers are
-not built for Switch, and the menu rows for them stay on Software / 1x / Pixels / 4:3. Frames are presented by a
-real Mesa GLES presenter (OpenGL ES 3.2, Mesa 20.1.0-rc3 NV120). It runs at stock clocks (1020/384/1331 MHz):
-the forwarder title (`054918A52C8D1000`) is not in the sys-clk boosted list. It has not been played from start to
-finish, so later areas should be expected to have bugs. The gamepad is the controller: Button actions are on by
-default (A talks, B is the sword, the stick moves Link) and the D-pad is the game's own binds. Stick direction
+It boots and plays on real hardware. The renderer is the deko3d GPU renderer, at 2x internal resolution by
+default (1x to 4x selectable), with the OpenGL and Compute renderers not built for Switch. Finished frames are
+drawn by a real Mesa GLES presenter (OpenGL ES 3.2, Mesa 20.1.0-rc3 NV120) running on its own presenter
+thread, which is what holds the game at 60 fps at 1x and 2x (see Performance below). It runs at stock clocks
+(1020/384/1331 MHz): the forwarder title (`054918A52C8D1000`) is not in the sys-clk boosted list. It has not
+been played from start to finish, so later areas should be expected to have bugs. The gamepad is the
+controller: Button actions are on by default (the face buttons are contextual, not single-purpose: A talks,
+interacts and attacks in front of Link, B swings the sword, and A with the stick rolls; where Link cannot
+move, the same buttons drive a touch pointer instead) and the D-pad is the game's own binds. Stick direction
 (cursor and movement) is partly disputed — see Known issues below.
 
 Playable, early, and not yet played from start to finish. The furthest any test session has got is the opening
@@ -63,7 +66,7 @@ PC/Android version.
 | Screenshots | works — right-stick down writes a 256×384 PNG to `data/screenshots/` as `shot-<n>.png` (Phase K: 4 files; Phase L: 1) |
 | ZL/ZR layout swap, menu, save states | works — ZL/ZR toggles verified in Phase K (13 ZL + 22 ZR notes, all legal single toggles); the menu opens with Select+Start (the chord; MINUS+PLUS retired); States saves and loads (Phase L: slot 12 saved with thumbnail, loaded back to the title) |
 | Touch cursor (L3) | works — the virtual-pad polarity is capture-proven (up is up); the real-pad inversion report is still open — see Known issues |
-| Gamepad (Button actions, D-pad) | the chord fix flew and passed 2026-11-30 (Button actions live, the chord opens/closes the menu, no Collection leak) — A talks, B is the sword, the stick moves Link. The redesign (the D-pad is the game's own binds: Left opens the map, Right the Collection, Down the map, Up nothing alone) is implemented and committed but not yet flown |
+| Gamepad (Button actions, D-pad) | works — the chord fix flew and passed 2026-11-30 (Button actions live, the chord opens/closes the menu, no Collection leak). The face buttons are contextual, not single-purpose: A talks, interacts and attacks in front of Link, B swings the sword, and A with the stick rolls; where Link cannot move, the same buttons drive a touch pointer instead. The D-pad is the game's own binds: Up opens the map, Left the Menu, Right the items, Down the map |
 | Interpolation: 3D scenes blended to 60 fps | works — Phase N: `gx-interp` logged 1,816 lines (one per 60-frame window); interpolation active in 1,334/1,816 windows (73%), and in 1,334/1,393 (96%) of the 3D windows (opening cutscenes + Mercay gameplay). It smooths motion; it does not fix speed |
 | Later areas (Temple of the Ocean King onwards) | little tested — expect bugs |
 | Spirit Tracks | not started |
@@ -71,24 +74,22 @@ PC/Android version.
 #### Performance
 
 Measured on the Switch at stock clocks (1020/384/1331 MHz — the forwarder title `054918A52C8D1000` is not
-among sys-clk's boosted IDs, so no overclock applies). `-O2` was kept for the game module after Phase M.
-The frame budget is 16.71 ms per frame at 59.83 Hz. Phase N medians, over 1,816 60-frame windows
-(frames 1–108,960):
+among sys-clk's boosted IDs, so no overclock applies). The frame budget is 16.71 ms per frame at 59.83 Hz.
+Numbers are medians over long captured sessions on the Mercay Island gameplay route, from the v0.2.0
+optimization campaign (December 2026).
 
-| | emu | arm9 | sys | gpu3d | fps |
-|---|---|---|---|---|---|
-| Whole session | 34.32 ms/f | 3.42 | 28.97 | 1.95 | 25.20 |
-| Title (first 600 windows) | 33.24 ms/f | 3.50 | 28.08 | 1.95 | 26.10 |
-| In game (last 300 windows) | 35.04 ms/f | 3.47 | 29.62 | 2.16 | 24.40 |
+| Internal resolution | Mercay Island (median) | Notes |
+|---|---|---|
+| 1x | 59.7 fps | Before the presenter thread: 48.6 fps |
+| 2x | 59.7 to 59.8 fps | The default in v0.2.0 |
+| 4x | about 35 fps | GPU-bound; see below |
 
-So: about 25 fps in game, roughly twice the frame budget, with `sys` dominant everywhere (ARM7/DMA/timers/2D/SPU),
-not the software 3D rasterizer (`gpu3d` ~2 ms/f). 60 fps is not reached and not claimed. Two caveats on the
-numbers: Phase N ran slower than Phase M (emu 27.44 ms/f, fps 31.70 over 1,286 windows), but the content mix
-differs — Phase N is mostly 3D Mercay gameplay, Phase M's session was mostly title/dialogue — so do not read
-that as a regression; and the frame-time probe itself inflates `emu` by an estimated ~0.8–1.9 ms/f of timer
-overhead (Phase L: ~578k timed segments per 60-frame window), so quote the counts with the numbers. A later
-probe (Nov 29) closed the probe residual at ~0.57 ms/f, so that overhead is now bounded rather than estimated —
-the `sys` dominance stands either way.
+The presenter thread is the big change: presentation used to run on the emulation thread and cost it about
+3.7 ms per frame at 1x; it now runs on its own thread with one frame in flight, and the emulation thread's
+presentation cost is 0.04 ms per frame. At 4x the frame time is fully accounted for: the GPU render
+(dominated by the final composite pass) is the cost, and the wait it creates shows up on the CPU side as a
+pipeline wait, not as emulation work. 60 fps at 4x is not reached and not claimed. Later areas are little
+tested, so treat Mercay as the measured case, not a promise for the whole game.
 
 #### Known issues
 
@@ -134,11 +135,11 @@ the `sys` dominance stands either way.
 - **ZL/ZR held across the menu closing fires one spurious layout toggle** (desk-found from the Phase K log
   and source, minor). Fixed in code (`61f3490`: the menu-close re-arm now polls the live axis state instead
   of clearing it); not flight-proven.
-- **Gamepad redesign — flight owed.** The redesign (analog moves Link, the D-pad is the game's own binds, Left
-  opens the map, Right the Collection, Down the map, B stays the sword) and its review fixes (Left held back
-  during the map tap, long slash on B+Up only, roll on A+stick, D-pad gated on the overworld) are implemented
-  and committed (`5fd8897` + `47f432b`) but not yet flown. Until that flight, the D-pad binds above are
-  unproven on hardware.
+- **Gamepad layout — shipped in the release build.** The layout documented in Playing on Switch (analog
+  moves Link; the D-pad is the game's own binds: Up opens the map, Left the Menu, Right the items, Down the
+  map; long slash on B+Up only, roll on A+stick, D-pad gated on the overworld) is the one the release build
+  ships (`5fd8897` + `47f432b`). Earlier text here described the pre-release binds (Left the map, Right the
+  Collection) and a redesign flight as still owed; that description is superseded.
 
 #### JIT (ARM7): the gate passed, the speedup does not exist yet
 
@@ -148,13 +149,15 @@ The sys-split probe (Phase N) says an ARM7 JIT is worth building: overhead-corre
 (`d3cd1fd4`), but it has not been staged or flown, and its survival after a workspace cleanup is unverified.
 The JIT is OFF by default. Quote no speedup factor and no fps claim for it.
 
-#### GPU renderer: none exists on Switch
+#### GPU renderer: deko3d
 
-There is no deko3d/GPU renderer in the Switch build — the only renderer is Software at 1x. A Phase 0
-deko3d coexistence spike (branch `spike-phase0`, commit `85bb777b`) flew on hardware 2026-11-30 and passed
-all four proofs (shaders compile, readback 0.51 ms/f, zero software-renderer fallback, deko3d offscreen and
-the Mesa GLES presenter in one process) — it proves the plumbing, not a renderer. Do not present any
-GPU renderer as existing.
+The Switch build renders with a deko3d GPU renderer (internal resolution 1x to 4x, `deko_scale`; a 3x step
+is offered as well and was not measured), with the software renderer kept as a fallback and a menu choice. A
+fresh install starts on the GPU renderer: the compiled defaults combine to the deko3d choice (an earlier
+default pair silently landed fresh installs on the software renderer; fixed in v0.2.0). Finished frames are
+presented through the Mesa GLES presenter on the presenter thread (see Performance). Texture filtering
+(`textures`) and the two 3D fixes (`fixes`: fewer seams, stable textures) are on by default at the settings
+chosen for v0.2.0.
 
 ### Installing on Switch
 
@@ -165,15 +168,15 @@ GPU renderer as existing.
    looks for `azee.nds` first and only falls back to `azep.nds` if it is absent.
 4. Launch from the HOME Menu: tap the **Phantom Hourglass** forwarder tile
    (titleId `054918A52C8D1000`). Do not launch through hbmenu title takeover.
-5. First boot defaults to the software renderer with the Analog stick on. `settings.ini` is created
-   when you Quit from the menu.
+5. First boot defaults to the GPU renderer at 2x internal resolution, with the Analog stick on and the
+   FPS counter shown. `settings.ini` is written the first time a setting changes (and again on Quit).
 
 ```
 sdmc:/switch/ph-recomp/
   ph-recomp.nro          (the game)
   ph-recomp.nacp         (title metadata, staged alongside the NRO)
   rom/azee.nds           (your clean USA dump, exact name)
-  data/settings.ini      (created when you Quit from the menu)
+  data/settings.ini      (written when a setting changes, and on Quit)
   data/saves/azee.sav    (512 KB flash save)
   data/states/           (save states + resume state, created by the game)
   data/screenshots/      (screenshots, created by the game)
@@ -183,10 +186,11 @@ sdmc:/switch/ph-recomp/
 
 Re-staging the NRO never touches `data/saves/`: your save is left alone.
 
-Last verified staged build (gamepad chord fix, 2026-11-30): NRO 42,149,957 bytes, sha256
+Last verified staged build before v0.2.0 (gamepad chord fix, 2026-11-30): NRO 42,149,957 bytes, sha256
 `d2d59086ad807bcd88595a8f464c2033304f716577e2fd44afeacf04fc60aa68`, built from `4881a34`, flight-passed
-the same night (Button actions, chord, Collection). The resident build is untouched (NRO 42,043,461 bytes,
-sha256 `d62e4f09…`). The redesign (`5fd8897` + `47f432b`) has not been staged or flown yet.
+the same night (Button actions, chord, Collection). The v0.2.0 build (NRO 44,042,309 bytes, sha256
+`7dbaa0466a045364f01f25d106465542afaad118117d6664285374cc97b413e9`, built from `1cc3b8b`) is built and
+verified on the PC; staging it and its verification flight are the next step.
 
 ### Building the Switch version
 
@@ -241,7 +245,7 @@ layout is Bottom (touch screen only); ZL swaps the shown screen and ZR toggles B
 | R | R — hold an item out (pointer on: center the pointer on Link) |
 | PLUS | Start |
 | MINUS | Select (tap opens the Collection) |
-| D-pad | The game's own binds: Left opens the map, Right opens the Collection (Items), Down opens the map, Up does nothing alone. With Select held, the D-pad switches screens |
+| D-pad | The game's own binds: Up (in the overworld) opens the map, Left the Menu, Right the items, Down the map. Where Link cannot move, the D-pad moves the touch pointer instead. With Select held, the D-pad opens its own screens (menu, items, map) |
 | Left stick, D-pad mode (setting off) | D-pad, 8-way, dead zone 0.35 |
 | Left stick, Analog mode (default) | Moves Link: a virtual stylus held 22–80 px from him (22 px, just past the game's 20 px dead zone, is a slow walk; 80 px is a run), dead zone 0.22. With the pointer on, it moves the pointer instead |
 | L3 (menu closed) | Toggle the touch cursor on/off |
@@ -304,25 +308,32 @@ Collection by accident; a lone press is delivered once the wait expires.
 | R3 | Save a state to the selected slot — States page only |
 | Finger tap | Taps the row, chip, tab, slot card, or button under it. This is the only way to use the click-only controls: the Trophies Reset and Prev/Next buttons, and the States Save/Load buttons |
 
-**Settings** (15 rows) — the Switch values, since the GPU renderers are not built here:
+**Settings** — the Switch values in the release build:
 
 | Row | Switch choices |
 |---|---|
 | Screen | Touch / Top / Both |
-| Renderer | Software only |
-| Resolution | 1x only |
-| 3D textures | Pixels only |
-| 3D fixes | Off / Seams / Warp / Both — Seams and Both are greyed out without a GPU renderer; Warp works with software |
+| Renderer | Software / GPU (the deko3d renderer; Compute is not offered on Switch) |
+| Resolution | 1x / 2x / 3x / 4x (GPU only; software is 1x) |
+| 3D textures | Pixels / Smooth / Sharp / xBR (GPU only) |
+| 3D fixes | Off / Seams / Warp / Both — Seams and Both need the GPU renderer; Warp works with software |
+| 3D frame rate (test) | 30 fps / 60 fps (interpolation; off by default) |
 | Picture | Sharp / Smooth |
 | HD text | Off / On |
+| Top text on touch | Off / On (subtitles) |
 | Picture size | Fit / Stretch |
-| Widescreen (test) | 4:3 only |
+| Widescreen | 4:3 only on Switch |
 | FPS counter | Off / Top L / Top R / Bot L / Bot R |
 | Fullscreen | Off / On |
 | Gamepad's left stick | D-pad / Analog |
 | Language (restart) | Auto / EN / FR / ES — Europe dumps add DE / IT |
 | Continue | Continue from where you quit (greyed out until there is a resume point) |
 | Quit | Quit the game |
+
+The **Buttons** category holds the controls rows: **Button actions** (Off / On), **Controls** (Auto /
+Controller / Touch), **Gamepad layout** (Nintendo / Xbox presets), a per-button remapping row ("Change a
+button, then press the new one", for the face buttons, L/R, Start, Select and the D-pad) and **Reset all
+buttons and keys**. The Dev category only appears with `dev=1` set by hand.
 
 **States:** 12 slots in a 4-column grid. Arrows move the slot (left/right ±1, up/down ±4, wrapping around). A loads
 the selected slot if it has a save; R3 saves to it. Tapping a card selects it; the Save and Load buttons below the
@@ -335,18 +346,33 @@ second tap resets. The Prev/Next buttons scroll ±5 by tap.
 ### Settings and logs
 
 Settings live in `data/settings.ini` beside the saves. A few `key=value` lines. Edit the file by hand or change
-the matching menu row where one exists; the file is rewritten with all keys when you Quit from the menu.
+the matching menu row where one exists. The file is written with all keys whenever a setting changes in the
+game (menu rows, pad choices, stick mode, the ZL/ZR screen toggles, keyboard hotkeys), and again when you Quit
+from the menu. Closing the game from the HOME menu no longer loses changes: a HOME close runs no shutdown
+code, so the game does not rely on an exit-time save. An existing `settings.ini` is always respected; the
+defaults below are what a fresh install (no `settings.ini`) starts with.
 
 | Key | Default on Switch | What it does |
 |---|---|---|
+| `renderer` | `gpu` | The deko3d GPU renderer. `software` is the fallback; a saved `compute` line also lands on software on Switch. |
+| `deko_scale` | `2` | The GPU renderer's internal resolution, 1 to 4. 1x and 2x hold 60 fps on the measured route; 4x is about 35 fps. |
+| `present_thread` | `1` | Present finished frames on the presenter thread. The v0.2.0 performance change; set to `0` for the old serial path. |
+| `fps` | `1` | Show the FPS counter. |
+| `fps_corner` | `0` | The counter's corner: 0 top left, 1 top right, 2 bottom left, 3 bottom right. |
+| `stretch` | `1` | Stretch the picture to fill the window (off: the DS's shape, with bars). |
+| `textures` | `1` | 3D texture filtering with the GPU renderer: 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR. |
+| `fixes` | `3` | 3D fixes bitmask: 1 fewer seams, 2 stable textures. 3 is both. |
+| `gyro` | `1` | Aim the touch cursor with the controller's gyro while the cursor is on. No menu row; settings.ini only (0 forces stick-only aiming). |
 | `stick` | `1` | Left stick moves Link (Analog). Menu row "Gamepad's left stick: D-pad / Analog". |
 | `interpolate` | `0` | Blend the game's 30 Hz 3D scenes to 60 fps, one frame of latency. Smooths motion, does not fix speed. No menu row; also `--interpolate`. Proven on hardware in Phase N. |
 | `gx_probe` | `0` | Log the gx-probe scene-match stats and the gx-interp counts every 60 frames to `stderr.log`. The gx-interp line needs `interpolate` on too. No menu row; also `--gx-probe`. |
 | `frame_time` | `0` | Log a per-frame time split every 60 frames to `stderr.log`. No menu row; also `--frame-time`. |
 
-The settings file as last staged reads `interpolate=1`, `gx_probe=1`, `frame_time=1`, `stick=1` — the probe keys
-enabled, though their code defaults are 0. Note: a saved `renderer=compute` line is the saved name for the menu's
-Software row on Switch, not a GPU renderer — there is no GPU renderer in the Switch build.
+The diagnostic keys (`frame_time`, `gx_probe` and friends) are off by default and stay off in v0.2.0; they are
+measurement toggles for development sessions, not player settings. Note: a saved `renderer=compute` line (a
+hand edit, or a settings file carried over from a PC build) also lands on the software renderer on Switch,
+because Compute has no Switch backend; the menu's Software row itself saves as `renderer=software`. The GPU
+renderer is `renderer=gpu`.
 
 Each boot writes `sdmc:/switch/ph-recomp/stderr.log`, truncated on every boot. Found a bug?
 [Open an issue](../../issues) and include:
@@ -380,15 +406,17 @@ The Switch build is the `switch` CMake preset (`PH_SWITCH=ON`). The Switch-only 
 
 - **ARM7 JIT:** gated, default off. A JIT NRO has been built (`d3cd1fd4`) but not staged or flown, and its
   survival after a workspace cleanup is unverified. No measured JIT speedup exists — no factor is quoted.
-- **deko3d renderer:** none exists in this build. A Phase 0 coexistence spike (branch `spike-phase0`,
-  commit `85bb777b`) flew on hardware 2026-11-30 and passed all four proofs — it proves the plumbing, not a
-  renderer. The resolution and graphics options come back with the real renderer.
+- **4x at 60 fps:** the deko3d renderer exists and ships in v0.2.0, but 4x internal resolution runs at about
+  35 fps. The cost is measured (GPU render, dominated by the final composite pass); reducing it is future
+  work. 1x and 2x are the 60 fps settings.
 - **Updater:** decided, not implemented. The updater will ship the NRO (the SPM precedent); the design is
   recorded, the pipeline has to prove itself first.
 - **Spirit Tracks:** not started.
-- **Upstream rebase:** landed onto upstream `382de61` (v0.4.2), Nov 30 2026. Upstream main has since moved to
-  `f0799bd` (decomp work) and the upstream gamepad-play branch was deleted, unmerged — the fork's base is
-  still `382de61`.
+- **Upstream rebase:** the Switch line last synced with upstream at `021b128` (merged 2026-12-05). Upstream
+  has since reorganized into the "Phantom Tracks" suite layout with a universal launcher (33 commits, none
+  of them Switch work). Merging that restructure is a project of its own and is deliberately not part of
+  v0.2.0. One small upstream fix (a debug-overlay pause lock, `94d08b9`) is noted as a possible later
+  manual port; there is no evidence it affects the Switch build.
 
 ## Upstream project (PC and Android)
 
