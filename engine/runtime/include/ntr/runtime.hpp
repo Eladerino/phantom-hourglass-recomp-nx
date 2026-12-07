@@ -146,6 +146,8 @@ struct RuntimeOptions {
     // The CPU sync interval: the melonDS NextTarget cap in system cycles (64 = melonDS's value).
     int sync_cycles = 64;
     uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = from the start)
+    // Touchscreen/mic SPI transfers complete at once instead of over a scheduled event (melonDS ffcc patch).
+    bool spi_instant = false;
     // The GL renderers need a current OpenGL context (3.2 core, or 4.3 for Compute) with its functions loaded through
     // melonDS's glad (gladLoadGLLoader) on the thread that calls run(). Without one they fall back to Software.
     VideoSettings video;
