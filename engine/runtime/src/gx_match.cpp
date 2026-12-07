@@ -45,7 +45,7 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
     const auto store_pose = [&](Chunk& c) {
         if (!c.has_pose) return;
         for (int k = 0; k < 9; k++)
-            c.linear[k] = int32_t(std::clamp(std::llround(pose.lin[k] * 4096.0), int64_t(-2147483647LL - 1), int64_t(2147483647LL)));
+            c.linear[k] = int32_t(std::clamp<int64_t>(std::llround(pose.lin[k] * 4096.0), int64_t(-2147483647LL - 1), int64_t(2147483647LL)));
         c.tx = std::llround(pose.t[0] * 4096.0);
         c.ty = std::llround(pose.t[1] * 4096.0);
         c.tz = std::llround(pose.t[2] * 4096.0);
