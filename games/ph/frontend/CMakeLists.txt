@@ -166,7 +166,7 @@ if(PH_SWITCH)
   endif()
   add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ph-recomp.nacp
-    COMMAND ${PH_NACPTOOL} --create "Phantom Hourglass" "Eladerino" "0.1.0"
+    COMMAND ${PH_NACPTOOL} --create "Phantom Hourglass" "Eladerino" "0.2.0"
             ${CMAKE_CURRENT_BINARY_DIR}/ph-recomp.nacp
     COMMENT "Creating ph-recomp.nacp"
     VERBATIM)

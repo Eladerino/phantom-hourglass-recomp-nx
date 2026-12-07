@@ -53,7 +53,7 @@
         # Program, runtime and unit tests without a ROM. Pure build: `nix build .#program`.
         program = pkgs.stdenv.mkDerivation {
           pname = "phantom-hourglass-program";
-          version = "0.1.0";
+          version = "0.2.0";
           src = self;
           nativeBuildInputs = buildTools pkgs ++ sdlDeps pkgs;
           buildInputs = runtimeLibs pkgs;
@@ -97,7 +97,7 @@
           romName = builtins.baseNameOf rom;
         in pkgs.stdenv.mkDerivation {
           pname = "phantom-hourglass";
-          version = "0.1.0";
+          version = "0.2.0";
           src = self;
 
           nativeBuildInputs = buildTools pkgs ++ sdlDeps pkgs ++ [ pkgs.makeWrapper ];
