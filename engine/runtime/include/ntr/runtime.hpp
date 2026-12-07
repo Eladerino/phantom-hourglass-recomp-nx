@@ -143,6 +143,9 @@ struct RuntimeOptions {
     uint64_t dump_at_frame = 0;  // print the CPU state and recent function entries at this frame (debugging)
     // Write the 4 MB main RAM to <path> after these frames (reverse engineering: diff two dumps to find a variable).
     std::vector<std::pair<uint64_t, std::string>> ram_dumps;
+    // The CPU sync interval: the melonDS NextTarget cap in system cycles (64 = melonDS's value).
+    int sync_cycles = 64;
+    uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = from the start)
     // The GL renderers need a current OpenGL context (3.2 core, or 4.3 for Compute) with its functions loaded through
     // melonDS's glad (gladLoadGLLoader) on the thread that calls run(). Without one they fall back to Software.
     VideoSettings video;
