@@ -5,6 +5,8 @@ Zelda: Spirit Tracks**, to Windows and Android (Linux: a test build), on one sha
 statically recompiled to C and compiled ahead of time instead of emulated; the rest of the DS comes from
 [melonDS](https://github.com/melonDS-emu/melonDS).
 
+Phantom Tracks - Discord - https://discord.gg/DAjg98HDd
+
 > **No game data is included.** Each game is built from your own dump, on your own PC or phone. The downloads contain
 > only the program. If you build a game yourself, please don't share what you make: that game folder and APK contain
 > the game.
