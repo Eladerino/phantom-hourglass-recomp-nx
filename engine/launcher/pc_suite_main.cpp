@@ -690,7 +690,11 @@ int main(int argc, char* argv[]) {
         const fs::path mod = gdir / "game" / module_filename(g);
         const fs::path exe = find_runtime_exe(g);
         if (!rom.empty() && fs::exists(mod) && !exe.empty()) {
-            const int rc = spawn_and_wait(exe, {u8(rom), "--no-launcher", "--data-dir", u8(gdir), "--module", u8(mod), "--continue"});
+            // The player's settings, as Play/Continue passes them.
+            const auto merged = ntr::suite_cfg::merged_for_game(data_root / "shared.ini", gdir / "settings.ini");
+            std::vector<std::string> args = {u8(rom), "--no-launcher", "--data-dir", u8(gdir), "--module", u8(mod)};
+            build_launch_args(args, merged, g, false, true, "");
+            const int rc = spawn_and_wait(exe, args);
             SDL_Quit();
             return rc;
         }
