@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
 
-    <uses-permission android:name="com.ntrrecomp.permission.MIGRATE_DATA" />
     <queries>
         <package android:name="com.phrecomp.ph" />
         <package android:name="com.phrecomp.ph.test" />
@@ -23,6 +23,11 @@
         android:appCategory="game"
         android:isGame="true"
         android:hardwareAccelerated="true">
+
+        <!-- The suite only reads the standalone apps' migration providers; it doesn't export its own. -->
+        <provider
+            android:name="com.ntrrecomp.engine.LegacyExportProvider"
+            tools:node="remove" />
 
         <!-- Universal launcher: Phantom Hourglass & Spirit Tracks -->
         <activity
