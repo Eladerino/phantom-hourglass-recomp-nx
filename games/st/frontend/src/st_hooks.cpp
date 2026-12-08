@@ -121,10 +121,12 @@ std::atomic<bool> g_flute_auto_duet{false};
 std::atomic<int> g_duet_pipe{-1};
 std::atomic<bool> g_duet_blow{false};
 std::atomic<bool> g_duet_turn{false};
-// Frames left before the duet's state lapses: st_duet_update refreshes it each frame it runs, st::duet_frame counts it
+// Frames left before the duet's state lapses: st_duet_update refreshes it whenever it runs, st::duet_frame counts it
 // down. The duet's update runs only while a duet is on, so when the duet ends (and the flute's screen stays up, free
 // play) nothing else would clear "Link's turn", and st_flute_touch_active would keep the stylus on the flute: the back
 // arrow (or B) could no longer put it away.
+// (a second's grace: the duet's update need not run every frame, and Link must keep playing between its calls)
+constexpr int kDuetGrace = 60;
 std::atomic<int> g_duet_live{0};
 // Frames since the Spirit Flute's update last ran (st_flute_update). The flute's overlay stays loaded after the flute
 // is put away (a song played, its message up, back on the field), so the overlay alone does not say the flute is out.
@@ -163,7 +165,7 @@ extern "C" void st_flute_update(NtrCpu* c) {
 // ov063 0x0215EA54 (`before`): Lokomo duet per-frame update during Link's turn. Reads the current song tick and
 // phrase notes so Link plays every note on beat when Auto Duet is enabled.
 extern "C" void st_duet_update(NtrCpu* c) {
-    g_duet_live.store(2, std::memory_order_relaxed);
+    g_duet_live.store(kDuetGrace, std::memory_order_relaxed);
     if (!g_flute_auto_duet.load(std::memory_order_relaxed)) {
         g_duet_pipe.store(-1, std::memory_order_relaxed);
         g_duet_blow.store(false, std::memory_order_relaxed);
@@ -177,16 +179,15 @@ extern "C" void st_duet_update(NtrCpu* c) {
         g_duet_turn.store(false, std::memory_order_relaxed);
         return;
     }
+    g_duet_turn.store(true, std::memory_order_relaxed);
     const uint32_t phrase = ntr_rd32(c, self + 68u);
     const uint32_t bar_len = ntr_rd16(c, self + 140u);
     const uint32_t flute_sound = ntr_rd32(c, 0x027E0CF0u);
-    if (!phrase || !bar_len || !flute_sound) {  // (no phrase to play: not Link's turn to hold the flute up)
+    if (!phrase || !bar_len || !flute_sound) {
         g_duet_pipe.store(-1, std::memory_order_relaxed);
         g_duet_blow.store(false, std::memory_order_relaxed);
-        g_duet_turn.store(false, std::memory_order_relaxed);
         return;
     }
-    g_duet_turn.store(true, std::memory_order_relaxed);
 
     const uint32_t r0 = c->r[0], r1 = c->r[1], r2 = c->r[2], r3 = c->r[3], r12 = c->r[12], r14 = c->r[14];
     const uint32_t fn = c->n, fz = c->z, fc = c->c, fv = c->v;
@@ -312,7 +313,7 @@ void duet_frame() {
     const int n = g_duet_live.load(std::memory_order_relaxed);
     if (n <= 0) return;
     g_duet_live.store(n - 1, std::memory_order_relaxed);
-    if (n == 1) clear_duet_override();  // (the duet's update did not run last frame: the duet is over)
+    if (n == 1) clear_duet_override();  // (the duet's update has not run for a second: the duet is over)
 }
 
 void clear_duet_override() {

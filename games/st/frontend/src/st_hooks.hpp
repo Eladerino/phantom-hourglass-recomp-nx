@@ -58,7 +58,7 @@ bool pad_debug();
 void set_flute_override(int pipe, bool blow);
 void set_flute_auto_duet(bool on);
 void clear_duet_override();
-// Once a frame: the duet's override lapses one frame after the duet's update stops running (the duet ended).
+// Once a frame: the duet's override lapses a second after the duet's update stops running (the duet ended).
 void duet_frame();
 // Once a frame: true while the Spirit Flute is out (its update ran in the last few frames).
 bool flute_frame();
