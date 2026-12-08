@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -17,7 +19,9 @@
 #include <windows.h>
 #include <winhttp.h>
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -362,24 +366,185 @@ bool winhttp_get(const std::string& url, const std::string& ua, const std::strin
 
     std::vector<char> buf(65536);
     uint64_t received = 0;
+    bool read_ok = true;  // (a dropped connection ends the loop with an error, not as the end of the body)
     for (;;) {
         DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(hReq, &avail)) break;
+        if (!WinHttpQueryDataAvailable(hReq, &avail)) {
+            read_ok = false;
+            break;
+        }
         if (avail == 0) break;
         const DWORD chunk = std::min<DWORD>(avail, DWORD(buf.size()));
         DWORD read_bytes = 0;
-        if (!WinHttpReadData(hReq, buf.data(), chunk, &read_bytes) || read_bytes == 0) break;
+        if (!WinHttpReadData(hReq, buf.data(), chunk, &read_bytes) || read_bytes == 0) {
+            read_ok = false;
+            break;
+        }
         if (body_out) body_out->append(buf.data(), read_bytes);
         if (file_out) fout.write(buf.data(), std::streamsize(read_bytes));
         received += read_bytes;
         if (on_progress && total_len > 0) on_progress(std::min(1.0f, float(received) / float(total_len)));
     }
-    if (on_progress) on_progress(1.0f);
+    if (file_out) {
+        fout.close();
+        if (!fout) read_ok = false;
+    }
 
     WinHttpCloseHandle(hReq);
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
+    if (!read_ok || (total_len > 0 && received != total_len)) {
+        err = "Download interrupted";
+        return false;
+    }
+    if (on_progress) on_progress(1.0f);
     return true;
+}
+#else
+// Runs curl with `args` (no shell: nothing in a path or URL is interpreted), its output into `body_out` if given.
+bool run_curl(const std::vector<std::string>& args, std::string* body_out) {
+    int fds[2] = {-1, -1};
+    if (body_out && pipe(fds) != 0) return false;
+    const pid_t pid = fork();
+    if (pid < 0) {
+        if (body_out) close(fds[0]), close(fds[1]);
+        return false;
+    }
+    if (pid == 0) {
+        if (body_out) {
+            dup2(fds[1], STDOUT_FILENO);
+            close(fds[0]), close(fds[1]);
+        } else {
+            const int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) dup2(devnull, STDOUT_FILENO);
+        }
+        const int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) dup2(devnull, STDERR_FILENO);
+        std::vector<char*> argv;
+        argv.push_back(const_cast<char*>("curl"));
+        for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+        argv.push_back(nullptr);
+        execvp("curl", argv.data());
+        _exit(127);
+    }
+    if (body_out) {
+        close(fds[1]);
+        char buf[4096];
+        for (;;) {
+            const ssize_t n = read(fds[0], buf, sizeof(buf));
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            body_out->append(buf, size_t(n));
+        }
+        close(fds[0]);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+#endif
+
+bool http_get_text(const std::string& url, const std::string& ua, const std::string& accept, std::string& body,
+                   std::string& err) {
+#ifdef _WIN32
+    return winhttp_get(url, ua, accept, &body, nullptr, {}, err);
+#else
+    std::vector<std::string> args = {"-fsSL", "-A", ua};
+    if (!accept.empty()) args.push_back("-H"), args.push_back("Accept: " + accept);
+    args.push_back(url);
+    if (!run_curl(args, &body) || body.empty()) {
+        err = "Network request failed";
+        return false;
+    }
+    return true;
+#endif
+}
+
+// ---- SHA-256 (FIPS 180-4), to check a download against the release's SHA256SUMS.txt -------------------------------
+
+class Sha256 {
+public:
+    void update(const uint8_t* p, size_t n) {
+        len_ += n;
+        while (n > 0) {
+            const size_t take = std::min(n, size_t(64) - used_);
+            std::memcpy(block_ + used_, p, take);
+            used_ += take, p += take, n -= take;
+            if (used_ == 64) compress(), used_ = 0;
+        }
+    }
+    std::string hex() {
+        const uint64_t bits = len_ * 8;
+        const uint8_t one = 0x80, zero = 0;
+        update(&one, 1);
+        while (used_ != 56) update(&zero, 1);
+        uint8_t lb[8];
+        for (int i = 0; i < 8; i++) lb[i] = uint8_t(bits >> (56 - 8 * i));
+        update(lb, 8);
+        static const char* kHex = "0123456789abcdef";
+        std::string out;
+        for (uint32_t v : h_)
+            for (int s = 28; s >= 0; s -= 4) out.push_back(kHex[(v >> s) & 0xF]);
+        return out;
+    }
+
+private:
+    static uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+    void compress() {
+        static constexpr uint32_t k[64] = {
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+        uint32_t w[64];
+        for (int i = 0; i < 16; i++)
+            w[i] = uint32_t(block_[4 * i]) << 24 | uint32_t(block_[4 * i + 1]) << 16 | uint32_t(block_[4 * i + 2]) << 8 |
+                   uint32_t(block_[4 * i + 3]);
+        for (int i = 16; i < 64; i++) {
+            const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h_[0], b = h_[1], c = h_[2], d = h_[3], e = h_[4], f = h_[5], g = h_[6], h = h_[7];
+        for (int i = 0; i < 64; i++) {
+            const uint32_t t1 = h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
+            const uint32_t t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+            h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+        }
+        h_[0] += a, h_[1] += b, h_[2] += c, h_[3] += d, h_[4] += e, h_[5] += f, h_[6] += g, h_[7] += h;
+    }
+    uint32_t h_[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    uint8_t block_[64] = {};
+    size_t used_ = 0;
+    uint64_t len_ = 0;
+};
+
+bool is_github_url(const std::string& url) {
+    return url.rfind("https://github.com/", 0) == 0 || url.rfind("https://api.github.com/", 0) == 0;
+}
+
+#ifdef _WIN32
+std::string to_utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(size_t(n > 0 ? n : 0), '\0');
+    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+// A path as a PowerShell single-quoted string: ' doubled, so any folder name is taken literally.
+std::wstring ps_quote(const fs::path& p) {
+    std::wstring out = L"'";
+    for (wchar_t c : p.wstring()) {
+        out.push_back(c);
+        if (c == L'\'' || c == L'‘' || c == L'’' || c == L'‚' || c == L'‛') out.push_back(c);
+    }
+    out.push_back(L'\'');
+    return out;
 }
 #endif
 
@@ -464,11 +629,10 @@ std::optional<ReleaseInfo> find_release(const std::string& json, const std::stri
         if (compare_versions(ver, cur) <= 0) continue;
 
         RawAsset chosen;
+        std::string sums_url;
         for (const auto& a : assets) {
-            if (wants_asset(a.name, platform)) {
-                chosen = a;
-                break;
-            }
+            if (a.name == "SHA256SUMS.txt") sums_url = a.url;
+            else if (chosen.url.empty() && wants_asset(a.name, platform)) chosen = a;
         }
         if (chosen.url.empty()) continue;
 
@@ -480,6 +644,7 @@ std::optional<ReleaseInfo> find_release(const std::string& json, const std::stri
             ri.asset_name = chosen.name;
             ri.asset_url = chosen.url;
             ri.asset_size = chosen.size;
+            ri.sums_url = sums_url;
             ri.prerelease = prerelease;
             best = std::move(ri);
         }
@@ -491,34 +656,79 @@ std::optional<ReleaseInfo> check_now(const std::string& current_version, std::st
     error_out.clear();
     const std::string ua = "PhantomTracks/" + clean_version(current_version);
     std::string body;
-#ifdef _WIN32
-    if (!winhttp_get(kReleasesUrl, ua, "application/vnd.github+json", &body, nullptr, {}, error_out)) {
+    if (!http_get_text(kReleasesUrl, ua, "application/vnd.github+json", body, error_out)) {
+        if (error_out.empty()) error_out = "Update check failed";
         return std::nullopt;
     }
+#ifdef _WIN32
     return find_release(body, current_version, Platform::Windows);
 #else
-    const std::string cmd = "curl -fsSL -H 'Accept: application/vnd.github+json' -A '" + ua + "' '" +
-                            std::string(kReleasesUrl) + "' 2>/dev/null";
-    FILE* pipe = popen(cmd.c_str(), "r");
-    if (!pipe) {
-        error_out = "Could not run curl";
-        return std::nullopt;
-    }
-    char buf[4096];
-    while (size_t n = std::fread(buf, 1, sizeof(buf), pipe)) body.append(buf, n);
-    const int rc = pclose(pipe);
-    if (rc != 0 || body.empty()) {
-        error_out = "Update check failed";
-        return std::nullopt;
-    }
     return find_release(body, current_version, Platform::Linux);
 #endif
+}
+
+std::string sha256_hex(const std::string& data) {
+    Sha256 h;
+    h.update(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+    return h.hex();
+}
+
+std::string sha256_file_hex(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return {};
+    Sha256 h;
+    std::vector<char> buf(65536);
+    while (f) {
+        f.read(buf.data(), std::streamsize(buf.size()));
+        const std::streamsize n = f.gcount();
+        if (n > 0) h.update(reinterpret_cast<const uint8_t*>(buf.data()), size_t(n));
+    }
+    if (f.bad()) return {};
+    return h.hex();
+}
+
+std::string expected_sha256(const std::string& sums, const std::string& asset_name) {
+    std::istringstream in(sums);
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.size() < 66) continue;  // 64 hex digits, a separator, a name
+        std::string hash = line.substr(0, 64);
+        size_t k = 64;
+        while (k < line.size() && (line[k] == ' ' || line[k] == '*')) k++;
+        std::string name = line.substr(k);
+        if (const size_t slash = name.find_last_of("/\\"); slash != std::string::npos) name.erase(0, slash + 1);
+        if (name != asset_name) continue;
+        std::transform(hash.begin(), hash.end(), hash.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (std::all_of(hash.begin(), hash.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) return hash;
+    }
+    return {};
 }
 
 bool download_release(const ReleaseInfo& rel, const fs::path& dest_dir,
                       const std::function<void(float)>& on_progress, std::string& error_out) {
     error_out.clear();
     std::error_code ec;
+    if (!is_github_url(rel.asset_url) || !is_github_url(rel.sums_url)) {
+        // (every suite release carries SHA256SUMS.txt; an update that cannot be checked is not installed)
+        error_out = rel.sums_url.empty() ? "Update has no checksum file" : "Unexpected download address";
+        return false;
+    }
+    if (rel.asset_name.find_first_of("/\\") != std::string::npos || rel.asset_name.find("..") != std::string::npos) {
+        error_out = "Unexpected update file name";
+        return false;
+    }
+
+    std::string sums;
+    if (!http_get_text(rel.sums_url, "PhantomTracks/1.0", "", sums, error_out)) {
+        if (error_out.empty()) error_out = "Could not download the checksum file";
+        return false;
+    }
+    const std::string want_sha = expected_sha256(sums, rel.asset_name);
+    if (want_sha.empty()) {
+        error_out = "The checksum file does not list " + rel.asset_name;
+        return false;
+    }
+
     fs::create_directories(dest_dir, ec);
     const fs::path final_path = dest_dir / rel.asset_name;
     const fs::path part_path = dest_dir / (rel.asset_name + ".part");
@@ -529,23 +739,33 @@ bool download_release(const ReleaseInfo& rel, const fs::path& dest_dir,
         fs::remove(part_path, ec);
         return false;
     }
-    fs::rename(part_path, final_path, ec);
-    if (ec) {
-        fs::copy_file(part_path, final_path, fs::copy_options::overwrite_existing, ec);
-        fs::remove(part_path, ec);
-    }
-    return !ec;
 #else
-    const std::string cmd = "curl -fsSL -o '" + part_path.string() + "' '" + rel.asset_url + "' >/dev/null 2>&1";
-    if (std::system(cmd.c_str()) != 0) {
+    if (!run_curl({"-fsSL", "-o", part_path.string(), rel.asset_url}, nullptr)) {
         error_out = "Download failed";
         fs::remove(part_path, ec);
         return false;
     }
-    if (on_progress) on_progress(1.0f);
-    fs::rename(part_path, final_path, ec);
-    return !ec;
 #endif
+    const uint64_t got = fs::file_size(part_path, ec);
+    if (ec || (rel.asset_size > 0 && got != rel.asset_size)) {
+        error_out = "Download incomplete";
+        fs::remove(part_path, ec);
+        return false;
+    }
+    if (sha256_file_hex(part_path) != want_sha) {
+        error_out = "Download failed its checksum";
+        fs::remove(part_path, ec);
+        return false;
+    }
+    if (on_progress) on_progress(1.0f);
+    fs::remove(final_path, ec);
+    fs::rename(part_path, final_path, ec);
+    if (ec) {
+        fs::copy_file(part_path, final_path, fs::copy_options::overwrite_existing, ec);
+        std::error_code ec2;
+        fs::remove(part_path, ec2);
+    }
+    return !ec;
 }
 
 bool apply_and_relaunch(const ReleaseInfo& rel, const fs::path& downloaded_file, std::string& error_out) {
@@ -577,17 +797,36 @@ bool apply_and_relaunch(const ReleaseInfo& rel, const fs::path& downloaded_file,
     const fs::path stage_dir = downloaded_file.parent_path() / "stage";
     const fs::path script_path = downloaded_file.parent_path() / "apply_update.ps1";
     {
-        std::ofstream sf(script_path, std::ios::trunc);
-        sf << "$pidToWait = " << pid << "\n";
-        sf << "while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }\n";
-        sf << "if (Test-Path '" << stage_dir.string() << "') { Remove-Item -Recurse -Force '" << stage_dir.string() << "' }\n";
-        sf << "Expand-Archive -Path '" << downloaded_file.string() << "' -DestinationPath '" << stage_dir.string() << "' -Force\n";
-        sf << "$src = Join-Path '" << stage_dir.string() << "' 'PhantomTracks'\n";
-        sf << "if (-not (Test-Path $src)) { $src = '" << stage_dir.string() << "' }\n";
-        sf << "Copy-Item -Path (Join-Path $src '*') -Destination '" << install_dir.string() << "' -Recurse -Force\n";
-        sf << "Remove-Item -Recurse -Force '" << stage_dir.string() << "'\n";
-        sf << "Remove-Item -Force '" << downloaded_file.string() << "'\n";
-        sf << "Start-Process -FilePath '" << exe_path.string() << "'\n";
+        // Every path is a literal PowerShell string (ps_quote), the script UTF-8 with a BOM (Windows PowerShell reads a
+        // file without one in the ANSI code page). Any failure stops the script before files are copied (Stop), and the
+        // launcher is started again either way.
+        const std::wstring stage = ps_quote(stage_dir), zip = ps_quote(downloaded_file);
+        std::wstring s;
+        s += L"$ErrorActionPreference = 'Stop'\r\n";
+        s += L"$pidToWait = " + std::to_wstring(pid) + L"\r\n";
+        s += L"while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }\r\n";
+        s += L"try {\r\n";
+        s += L"  if (Test-Path -LiteralPath " + stage + L") { Remove-Item -LiteralPath " + stage + L" -Recurse -Force }\r\n";
+        s += L"  Expand-Archive -LiteralPath " + zip + L" -DestinationPath " + stage + L" -Force\r\n";
+        s += L"  $src = Join-Path " + stage + L" 'PhantomTracks'\r\n";
+        s += L"  if (-not (Test-Path -LiteralPath $src)) { $src = " + stage + L" }\r\n";
+        s += L"  Get-ChildItem -LiteralPath $src | Copy-Item -Destination " + ps_quote(install_dir) +
+             L" -Recurse -Force\r\n";
+        s += L"  Remove-Item -LiteralPath " + zip + L" -Force\r\n";
+        s += L"} catch {\r\n";
+        s += L"  $_ | Out-File -LiteralPath " + ps_quote(downloaded_file.parent_path() / "apply_update.log") +
+             L" -Encoding utf8\r\n";
+        s += L"} finally {\r\n";
+        s += L"  if (Test-Path -LiteralPath " + stage + L") { Remove-Item -LiteralPath " + stage +
+             L" -Recurse -Force -ErrorAction SilentlyContinue }\r\n";
+        s += L"}\r\n";
+        s += L"Start-Process -FilePath " + ps_quote(exe_path) + L"\r\n";
+        std::ofstream sf(script_path, std::ios::binary | std::ios::trunc);
+        sf << "\xEF\xBB\xBF" << to_utf8(s);
+        if (!sf) {
+            error_out = "Could not write updater script";
+            return false;
+        }
     }
 
     std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +

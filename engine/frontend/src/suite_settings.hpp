@@ -37,8 +37,18 @@ inline std::map<std::string, std::string> merged_for_game(const std::filesystem:
     return m;
 }
 
-// Writes `key = val` for either scope 0 (All games -> updates shared.ini and propagates to any game whose
-// settings.ini did not override `old_shared_val`), or scope > 0 (specific game -> writes only game_ini).
+// The same setting spelled two ways: the OpenGL renderer is "gpu" in Phantom Hourglass's settings.ini and "opengl"
+// in Spirit Tracks's and the launcher's.
+inline bool same_setting(const std::string& key, const std::string& a, const std::string& b) {
+    if (a == b) return true;
+    if (key == "renderer") return (a == "gpu" || a == "opengl") && (b == "gpu" || b == "opengl");
+    return false;
+}
+
+// Writes `key = val` for either scope 0 (All games -> updates shared.ini and propagates to every game that does not
+// override it: no value, or the old shared value), or scope > 0 (specific game -> writes only game_ini). A game writes
+// every key to its settings.ini, so before shared.ini has the key (no All-games value yet) a game's value is not an
+// override and is replaced.
 inline void write_scoped_key(const std::filesystem::path& shared_ini,
                              const std::vector<std::filesystem::path>& game_inis, int scope,
                              const std::string& key, const std::string& val) {
@@ -52,7 +62,7 @@ inline void write_scoped_key(const std::filesystem::path& shared_ini,
         for (const auto& gp : game_inis) {
             auto gc = load_ini(gp);
             auto git = gc.find(key);
-            if (git == gc.end() || (had_old && git->second == old_val)) {
+            if (git == gc.end() || !had_old || same_setting(key, git->second, old_val)) {
                 gc[key] = val;
                 save_ini(gp, gc);
             }

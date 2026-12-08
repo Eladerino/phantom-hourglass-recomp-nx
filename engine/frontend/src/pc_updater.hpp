@@ -20,8 +20,15 @@ struct ReleaseInfo {
     std::string asset_name;   // e.g. "PhantomTracks-windows.zip"
     std::string asset_url;    // browser_download_url
     uint64_t asset_size = 0;
+    std::string sums_url;     // the release's SHA256SUMS.txt (the download is checked against it)
     bool prerelease = false;
 };
+
+// SHA-256 as lowercase hex, of a string / of a file ("" if it cannot be read).
+std::string sha256_hex(const std::string& data);
+std::string sha256_file_hex(const std::filesystem::path& p);
+// The hash SHA256SUMS.txt (`sha256sum` format) lists for `asset_name` (lowercase hex), or "" if none.
+std::string expected_sha256(const std::string& sums, const std::string& asset_name);
 
 // Pure helper (unit-testable without network): parses GitHub /releases JSON array and returns the newest
 // matching release newer than `current_version`, or std::nullopt if up to date / none found.

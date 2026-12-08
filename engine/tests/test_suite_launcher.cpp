@@ -39,6 +39,19 @@ static void test_updater() {
     auto r_lin = find_release(json, "v0.1.0-pre1", Platform::Linux);
     assert(r_lin.has_value());
     assert(r_lin->asset_name == "PhantomTracks-x86_64.AppImage");
+
+    // SHA-256 (FIPS 180-4 test vectors) and SHA256SUMS.txt lookup
+    assert(sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    assert(sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert(sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+           "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    assert(sha256_hex(std::string(1000, 'a')) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+    const std::string sums =
+        "1111111111111111111111111111111111111111111111111111111111111111  PhantomTracks.apk\r\n"
+        "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD *dist/PhantomTracks-windows.zip\n";
+    assert(expected_sha256(sums, "PhantomTracks-windows.zip") ==
+           "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert(expected_sha256(sums, "PhantomTracks-x86_64.AppImage").empty());
 }
 
 static void test_suite_settings() {
@@ -70,6 +83,25 @@ static void test_suite_settings() {
     // Restore defaults on ST resets ST back to shared.ini ("software")
     restore_scoped_keys(shared, games, 2, {{"renderer", "compute"}});
     assert(merged_for_game(shared, st)["renderer"] == "software");
+
+    // Games write every key: before shared.ini has a key, a game's own value is not an override
+    {
+        std::map<std::string, std::string> g = {{"scale", "2"}};
+        save_ini(ph, g);
+        save_ini(st, g);
+        write_scoped_key(shared, games, 0, "scale", "6");
+        assert(merged_for_game(shared, ph)["scale"] == "6");
+        assert(merged_for_game(shared, st)["scale"] == "6");
+    }
+    // PH saves the OpenGL renderer as "gpu", the launcher as "opengl": the same value, not an override
+    write_scoped_key(shared, games, 0, "renderer", "opengl");
+    {
+        auto g = load_ini(ph);
+        g["renderer"] = "gpu";
+        save_ini(ph, g);
+    }
+    write_scoped_key(shared, games, 0, "renderer", "compute");
+    assert(merged_for_game(shared, ph)["renderer"] == "compute");
 
     fs::remove_all(tmp, ec);
 }

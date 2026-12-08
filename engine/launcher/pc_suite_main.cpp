@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -706,13 +707,18 @@ int main(int argc, char* argv[]) {
     for (const auto& g : games) game_inis.push_back(data_root / "games" / g.id / "settings.ini");
 
     // Updater shared state
-    std::mutex upd_mtx;
-    ntr::updater::Status upd_status;
+    // (held by the background check / download threads too, which are detached: they may still be running when the
+    // launcher exits, so they share it by pointer and copy everything else they use, never main's locals)
+    struct UpdateShared {
+        std::mutex mtx;
+        ntr::updater::Status status;
+    };
+    const auto upd = std::make_shared<UpdateShared>();
     auto start_update_check = [&](bool force) {
         {
-            std::lock_guard<std::mutex> lk(upd_mtx);
-            if (upd_status.state == ntr::updater::State::Checking ||
-                upd_status.state == ntr::updater::State::Downloading)
+            std::lock_guard<std::mutex> lk(upd->mtx);
+            if (upd->status.state == ntr::updater::State::Checking ||
+                upd->status.state == ntr::updater::State::Downloading)
                 return;
             if (!force) {
                 const auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
@@ -725,10 +731,10 @@ int main(int argc, char* argv[]) {
                     if (now - last < kUpdateThrottleSec) return;
                 }
             }
-            upd_status.state = ntr::updater::State::Checking;
-            upd_status.message = "Checking for updates...";
+            upd->status.state = ntr::updater::State::Checking;
+            upd->status.message = "Checking for updates...";
         }
-        std::thread([&]() {
+        std::thread([upd, shared_ini_path]() {
             std::string err;
             const auto rel = ntr::updater::check_now(NTR_BUILD_LABEL, err);
             const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
@@ -738,18 +744,18 @@ int main(int argc, char* argv[]) {
             sh["update_last_check"] = std::to_string(now);
             ntr::suite_cfg::save_ini(shared_ini_path, sh);
 
-            std::lock_guard<std::mutex> lk(upd_mtx);
+            std::lock_guard<std::mutex> lk(upd->mtx);
             if (!err.empty()) {
-                upd_status.state = ntr::updater::State::Error;
-                upd_status.message = err;
+                upd->status.state = ntr::updater::State::Error;
+                upd->status.message = err;
             } else if (rel) {
-                upd_status.state = ntr::updater::State::Available;
-                upd_status.release = rel;
-                upd_status.message = "Update v" + rel->version + " available";
+                upd->status.state = ntr::updater::State::Available;
+                upd->status.release = rel;
+                upd->status.message = "Update v" + rel->version + " available";
             } else {
-                upd_status.state = ntr::updater::State::UpToDate;
-                upd_status.release.reset();
-                upd_status.message = "Up to date (" + std::string(NTR_BUILD_LABEL) + ")";
+                upd->status.state = ntr::updater::State::UpToDate;
+                upd->status.release.reset();
+                upd->status.message = "Up to date (" + std::string(NTR_BUILD_LABEL) + ")";
             }
         }).detach();
     };
@@ -773,14 +779,14 @@ int main(int argc, char* argv[]) {
         toast_msg.clear();
 
         {
-            std::lock_guard<std::mutex> lk(upd_mtx);
-            view.launcher_update_status = upd_status.message;
-            view.update_available = (upd_status.state == ntr::updater::State::Available ||
-                                     upd_status.state == ntr::updater::State::Downloading);
-            view.update_downloading = (upd_status.state == ntr::updater::State::Downloading);
-            view.update_ready = (upd_status.state == ntr::updater::State::ReadyToInstall);
-            view.update_progress = upd_status.progress;
-            if (upd_status.release) view.update_banner = "Update v" + upd_status.release->version;
+            std::lock_guard<std::mutex> lk(upd->mtx);
+            view.launcher_update_status = upd->status.message;
+            view.update_available = (upd->status.state == ntr::updater::State::Available ||
+                                     upd->status.state == ntr::updater::State::Downloading);
+            view.update_downloading = (upd->status.state == ntr::updater::State::Downloading);
+            view.update_ready = (upd->status.state == ntr::updater::State::ReadyToInstall);
+            view.update_progress = upd->status.progress;
+            if (upd->status.release) view.update_banner = "Update v" + upd->status.release->version;
         }
 
         for (size_t i = 0; i < games.size(); i++) {
@@ -892,33 +898,32 @@ int main(int argc, char* argv[]) {
         if (act == ntr::launcher::Action::DownloadUpdate) {
             std::optional<ntr::updater::ReleaseInfo> rel;
             {
-                std::lock_guard<std::mutex> lk(upd_mtx);
-                if (upd_status.state == ntr::updater::State::Available && upd_status.release) {
-                    rel = upd_status.release;
-                    upd_status.state = ntr::updater::State::Downloading;
-                    upd_status.progress = 0.0f;
-                    upd_status.message = "Downloading update...";
+                std::lock_guard<std::mutex> lk(upd->mtx);
+                if (upd->status.state == ntr::updater::State::Available && upd->status.release) {
+                    rel = upd->status.release;
+                    upd->status.state = ntr::updater::State::Downloading;
+                    upd->status.progress = 0.0f;
+                    upd->status.message = "Downloading update...";
                 }
             }
             if (rel) {
-                std::thread([&, rel = *rel]() {
+                std::thread([upd, upd_dir = data_root / "updates", rel = *rel]() {
                     std::string err;
-                    const fs::path upd_dir = data_root / "updates";
                     const bool ok = ntr::updater::download_release(
                         rel, upd_dir,
                         [&](float p) {
-                            std::lock_guard<std::mutex> lk(upd_mtx);
-                            upd_status.progress = p;
+                            std::lock_guard<std::mutex> lk(upd->mtx);
+                            upd->status.progress = p;
                         },
                         err);
-                    std::lock_guard<std::mutex> lk(upd_mtx);
+                    std::lock_guard<std::mutex> lk(upd->mtx);
                     if (ok) {
-                        upd_status.state = ntr::updater::State::ReadyToInstall;
-                        upd_status.downloaded_file = upd_dir / rel.asset_name;
-                        upd_status.message = "Update ready to install";
+                        upd->status.state = ntr::updater::State::ReadyToInstall;
+                        upd->status.downloaded_file = upd_dir / rel.asset_name;
+                        upd->status.message = "Update ready to install";
                     } else {
-                        upd_status.state = ntr::updater::State::Error;
-                        upd_status.message = err.empty() ? "Download failed" : err;
+                        upd->status.state = ntr::updater::State::Error;
+                        upd->status.message = err.empty() ? "Download failed" : err;
                     }
                 }).detach();
             }
@@ -928,9 +933,9 @@ int main(int argc, char* argv[]) {
             std::optional<ntr::updater::ReleaseInfo> rel;
             fs::path file;
             {
-                std::lock_guard<std::mutex> lk(upd_mtx);
-                rel = upd_status.release;
-                file = upd_status.downloaded_file;
+                std::lock_guard<std::mutex> lk(upd->mtx);
+                rel = upd->status.release;
+                file = upd->status.downloaded_file;
             }
             if (rel) {
                 std::string err;
