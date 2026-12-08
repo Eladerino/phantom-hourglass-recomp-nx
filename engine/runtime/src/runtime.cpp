@@ -25,6 +25,7 @@ namespace melonDS {
 extern int FfccComputeOutputWidth;
 extern int FfccDrawnScreenSwap;
 extern s32 FfccMaxIterationCycles;  // (NDS.cpp: the NextTarget cap, option sync_cycles)
+extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, option spi_instant)
 extern bool FfccMicIrqOff;  // (NDS.cpp SetIRQ: ARM7 timer-3 IRQ dropped while set, option mic_fast)
 }
 
@@ -84,6 +85,8 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (options.sync_cycles != 64)
         log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
             options.sync_after_frame ? " from sync_after_frame on" : "");
+    melonDS::FfccSpiInstant = options.spi_instant;
+    if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
     melonDS::FfccMicIrqOff = false;
     if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
     melonDS::NDSArgs args;
