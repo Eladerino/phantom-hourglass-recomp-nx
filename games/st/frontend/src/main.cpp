@@ -1030,9 +1030,15 @@ private:
             gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1),
                         flute_single ? ntr::kFluteCropV0 : 0.0f, 1.0f);
             const bool hud_bot = extra > 0 && frame.wide_layer == 1;
-            if (!flute_single)
+            if (!flute_single) {
                 gl_->draw_hd_text(1, v.bottom, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
                                   hud_bot ? frame_hud_count : 0);
+            } else {  // (the flute's view shows the screen's lower part: its text placed on the whole screen, clipped)
+                const float px = v.bottom.h / float(192 - ntr::kFluteCropY);  // (one DS line, in pixels)
+                const ntr::Rect whole{v.bottom.x, v.bottom.y - float(ntr::kFluteCropY) * px, v.bottom.w, 192.0f * px};
+                gl_->draw_hd_text(1, whole, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
+                                  hud_bot ? frame_hud_count : 0, &v.bottom);
+            }
             if (!v.top_shown && view.subtitles) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
             }
