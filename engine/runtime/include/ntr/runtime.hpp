@@ -146,6 +146,10 @@ struct RuntimeOptions {
     // The CPU sync interval: the melonDS NextTarget cap in system cycles (64 = melonDS's value).
     int sync_cycles = 64;
     uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = from the start)
+    // Scheduler event batching (melonDS ffcc patches): how many RTC ticks and SPU samples run per
+    // scheduler event. 1 is melonDS's behaviour; larger values cut how often the ARM7's run is sliced.
+    int rtc_batch = 1;
+    int spu_batch = 1;
     // Touchscreen/mic SPI transfers complete at once instead of over a scheduled event (melonDS ffcc patch).
     bool spi_instant = false;
     // PH only: the game's silent mic auto-sampler runs natively once a frame, its ARM7 timer IRQ masked
