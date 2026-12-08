@@ -641,7 +641,10 @@ public:
             std::fprintf(stderr, "pad: pointer %s (frame %llu)\n", pointing ? "on" : "off", (unsigned long long)f);
         // The screen (st_actions.hpp, screen_of): on the train B touches nothing (the corner is "Route" there); on
         // the Spirit Flute Left / Right (or the stick) slide the flute, and L, R or X blows (X: else the spin attack).
-        const st::actions::Screen screen = screen_now();
+        // (the flute's overlay stays loaded after the flute is put away: its screen only while the flute's update runs)
+        const bool flute_out = st::flute_frame();
+        st::actions::Screen screen = screen_now();
+        if (screen == st::actions::Screen::Flute && !flute_out) screen = st::actions::Screen::Other;
         if (screen != last_screen_ && st::pad_debug())
             std::fprintf(stderr, "pad: screen %d (frame %llu)\n", int(screen), (unsigned long long)f);
         last_screen_ = screen;
