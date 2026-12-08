@@ -148,13 +148,28 @@ extern "C" int st_flute_touch_active(NtrCpu* c) {
 
 // ov012 0x020B7EB4 (`before`): Spirit Flute update. Forces the exact pipe index (self + 16), touch-hold state
 // (self + 10 = 1), and the game's built-in auto-blow flag (self + 13 = 1, giving 120 mic volume for this frame).
-extern "C" void st_flute_update(NtrCpu* c) {
-    g_flute_age.store(0, std::memory_order_relaxed);
+namespace {
+// The pipe the flute is made to play this frame (a song from the drawer, a pipe button, Auto Duet), or -1.
+int forced_pipe() {
     const bool manual_blow = g_flute_blow.load(std::memory_order_relaxed);
     const int pipe = manual_blow ? g_flute_pipe.load(std::memory_order_relaxed)
                                  : g_duet_pipe.load(std::memory_order_relaxed);
     const bool blow = manual_blow || g_duet_blow.load(std::memory_order_relaxed);
-    if (blow && pipe >= 0 && pipe < 6) {
+    return blow && pipe >= 0 && pipe < 6 ? pipe : -1;
+}
+}  // namespace
+
+// ov012 0x020B7768 (`before`): the flute screen's update, r2 = the pipe under Link's mouth (from the pipes' slide). It
+// shows that pipe, hands it to the flute's sound (0x020B8114) and records it for the songs: the pipe forced here, so
+// the game hears the song's notes, not the pipe the slide rests on (else every song came out as the Song of
+// Awakening, the two middle pipes).
+extern "C" void st_flute_screen(NtrCpu* c) {
+    if (const int pipe = forced_pipe(); pipe >= 0) c->r[2] = uint32_t(pipe);
+}
+
+extern "C" void st_flute_update(NtrCpu* c) {
+    g_flute_age.store(0, std::memory_order_relaxed);
+    if (const int pipe = forced_pipe(); pipe >= 0) {
         const uint32_t self = c->r[0];
         ntr_wr8(c, self + 10u, 1u);
         ntr_wr32(c, self + 16u, uint32_t(pipe));
@@ -281,6 +296,7 @@ void* find_hook(const char* name) {
         {"st_text_oam_flush", reinterpret_cast<void*>(&st_text_oam_flush)},
         {"st_flute_touch_active", reinterpret_cast<void*>(&st_flute_touch_active)},
         {"st_flute_update", reinterpret_cast<void*>(&st_flute_update)},
+        {"st_flute_screen", reinterpret_cast<void*>(&st_flute_screen)},
         {"st_duet_update", reinterpret_cast<void*>(&st_duet_update)},
         {"st_duet_judge", reinterpret_cast<void*>(&st_duet_judge)},
     };
