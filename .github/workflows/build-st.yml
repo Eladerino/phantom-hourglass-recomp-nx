@@ -9,11 +9,6 @@ on:
       - 'st-v*'
       - 'st-fastcc-*'
   workflow_dispatch:
-    inputs:
-      app_suffix:
-        description: 'Android test app beside the release one: package suffix, e.g. .test (empty: the release app)'
-        required: false
-        default: ''
 defaults:
   run:
     working-directory: games/st
@@ -99,7 +94,6 @@ jobs:
         id: version
         env:
           ST_KEYSTORE_B64: ${{ secrets.ST_KEYSTORE_B64 }}
-          APP_SUFFIX: ${{ github.event.inputs.app_suffix }}
         run: |
           # versionCode: minutes since 2026-01-01, so every build is newer than the last (Android installs updates only
           # when it grows). versionName: the tag without its st-v (st-v0.5.8 -> 0.5.8), else 0.0.0-<commit>.
@@ -109,12 +103,6 @@ jobs:
           args="-PstVersionCode=$code -PstVersionName=$name -PstUpdateRepo=$GITHUB_REPOSITORY -PstCommit=${GITHUB_SHA::7}"
           # st-fastcc-* tags: a test app beside the release one (own package and data, no update check)
           [[ "$GITHUB_REF" == refs/tags/st-fastcc-* ]] && args="-PstVersionCode=$code -PstVersionName=$name -PstCommit=${GITHUB_SHA::7} -PstAppSuffix=.fastcc"
-          # A manual run's test app (Run workflow, app_suffix): its own package and data, no update check.
-          suffix="$APP_SUFFIX"
-          if [[ -n "$suffix" ]]; then
-            [[ "$suffix" =~ ^\.[a-z][a-z0-9]*$ ]] || { echo "::error::app_suffix must look like .test"; exit 1; }
-            args="-PstVersionCode=$code -PstVersionName=$name -PstCommit=${GITHUB_SHA::7} -PstAppSuffix=$suffix"
-          fi
           # The release key (repo secrets): every APK signed the same, so updates install over each other.
           if [ -n "$ST_KEYSTORE_B64" ]; then
             echo "$ST_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
