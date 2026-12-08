@@ -291,7 +291,6 @@ struct Settings {
     int scale = 4;        // its internal resolution
     int slot = 1;         // the save state slot chosen (1-12)
     int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    bool stretch = false; // the picture stretched over the whole window (else the DS's shape, with bars)
     bool stick = false;   // the analog stick moves Link (a gamepad's left stick, the phone's on-screen stick)
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
@@ -321,11 +320,10 @@ Settings load_settings(const fs::path& p) {
         else if (k == "fullscreen") s.fullscreen = v == "1";
         else if (k == "smooth") s.smooth = v == "1";
         else if (k == "fps") s.fps = v == "1";
-        else if (k == "renderer") s.gpu = v == "gpu" || v == "compute", s.compute = v == "compute";
+        else if (k == "renderer") s.gpu = v == "gpu" || v == "opengl" || v == "compute", s.compute = v == "compute";
         else if (k == "scale") s.scale = std::atoi(v.c_str());
         else if (k == "slot") s.slot = std::clamp(std::atoi(v.c_str()), 1, kSlots);
         else if (k == "fps_corner") s.fps_corner = std::clamp(std::atoi(v.c_str()), 0, 3);
-        else if (k == "stretch") s.stretch = v == "1";
         else if (k == "stick") s.stick = v == "1";
         else if (k == "wide") s.wide = v == "1";
         else if (k == "wide_mode") s.wide_mode = std::clamp(std::atoi(v.c_str()), 1, 3);
@@ -370,7 +368,6 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "scale=" << s.scale << "\n";
     f << "slot=" << s.slot << "\n";
     f << "fps_corner=" << s.fps_corner << "\n";
-    f << "stretch=" << (s.stretch ? 1 : 0) << "\n";
     f << "stick=" << (s.stick ? 1 : 0) << "\n";
     f << "wide=" << (s.wide ? 1 : 0) << "\n";
     f << "wide_mode=" << s.wide_mode << "\n";
@@ -1019,7 +1016,7 @@ private:
         const bool two_displays = ntr::second::begin(second_w, second_h);
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
-                                                           ntr::second::layer(), view.stretch, extra,
+                                                           ntr::second::layer(), false, extra,
                                                            dual_3d_ ? 2 : frame.wide_layer);
             v = d.views;
             const int sl = d.second_layer;
@@ -1031,7 +1028,7 @@ private:
             ntr::second::end();
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
-            v = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
+            v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         gl_->begin(w, h);
         if (v.top_shown) {
@@ -1206,7 +1203,6 @@ private:
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),
                              view.slot, times_};
             ms.fps_corner = view.fps_corner;
-            ms.stretch = view.stretch;
             ms.resume_time = resume_time_;
             ms.stick = view.stick;
             ms.wide = view.wide;
@@ -2364,7 +2360,6 @@ int main(int argc, char** argv) {
         ntr::MenuState ms{settings.layout, settings.gpu, settings.scale, settings.smooth, settings.fps,
                          settings.fullscreen, shared.gpu_failed.load(), settings.slot, slot_times(shared.state_dir)};
         ms.fps_corner = settings.fps_corner;
-        ms.stretch = settings.stretch;
         ms.resume_time = resume_time(shared.state_dir);
         ms.stick = settings.stick;
         ms.wide = settings.wide;
@@ -2384,7 +2379,7 @@ int main(int argc, char** argv) {
         ms.rom_patched = rom_patched;
         ms.dev = dev;
         if (dev) {
-            if (menu.category == 4) test_states = list_test_states(data_dir);  // (files added while it runs show up)
+            if (menu.category == 5) test_states = list_test_states(data_dir);  // (files added while it runs show up)
             for (const TestState& t : test_states) ms.test_states.push_back(t.label);
             ms.test_state = test_state_pick;
             ms.debug_overlay = shared.debug_overlay.load();
@@ -2411,7 +2406,7 @@ int main(int argc, char** argv) {
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
         settings.smooth = ms.smooth, settings.fps = ms.fps, settings.slot = ms.slot;
-        settings.fps_corner = ms.fps_corner, settings.stretch = ms.stretch;
+        settings.fps_corner = ms.fps_corner;
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
@@ -2782,7 +2777,51 @@ int main(int argc, char** argv) {
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
             changed = true;
         }
-        if (const int want = ntr::pad::stretch.exchange(-1); want >= 0) settings.stretch = want != 0, changed = true;
+        if (ntr::pad::key_map_new.exchange(false)) {
+            std::lock_guard<std::mutex> lock(ntr::pad::key_map_mutex);
+            ntr::parse_key_map(ntr::pad::key_map_text, settings.buttons);
+            changed = true;
+        }
+        if (dev) {
+            ntr::pad::dev_enabled.store(true);
+            if (const int want = ntr::pad::debug_overlay_req.exchange(-1); want >= 0) shared.debug_overlay = (want != 0);
+            if (const int want = ntr::pad::debug_speed_req.exchange(-1); want >= 0 && want <= 3) shared.debug_speed = want;
+            if (const int want = ntr::pad::debug_hold_req.exchange(-1); want >= 0) shared.debug_hold = (want != 0);
+            if (ntr::pad::debug_step_req.exchange(0) > 0 && shared.debug_hold.load()) shared.debug_step = true;
+            if (ntr::pad::debug_save_req.exchange(false)) shared.state_save = kDebugSlot;
+            if (ntr::pad::debug_load_req.exchange(false)) shared.state_load = kDebugSlot;
+            if (ntr::pad::warp_cancel_req.exchange(false)) ph::warp::disarm();
+            if (const int wc = ntr::pad::warp_arm_course_req.exchange(-1); wc >= 0) {
+                const int we = std::max(0, ntr::pad::warp_arm_exit_req.exchange(-1));
+                ph::warp::arm(wc, we >> 8, we & 0xFF);
+            }
+            {
+                std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+                if (!ntr::pad::load_test_state_req.empty()) {
+                    const std::string req = std::move(ntr::pad::load_test_state_req);
+                    ntr::pad::load_test_state_req.clear();
+                    test_states = list_test_states(data_dir);
+                    for (const auto& t : test_states) {
+                        if (t.label == req || t.file.filename().string() == req) {
+                            std::lock_guard<std::mutex> sl(shared.test_state_mutex);
+                            shared.test_state_load = t.file;
+                            break;
+                        }
+                    }
+                }
+                if (ntr::pad::test_states_list.empty()) {
+                    for (const auto& t : test_states) ntr::pad::test_states_list.push_back(t.label);
+                }
+                if (ntr::pad::warp_courses_list.empty()) {
+                    for (int c = 0; c < ph::warp::kCourseCount; c++)
+                        ntr::pad::warp_courses_list.push_back(ph::warp::course_label(c));
+                }
+                ntr::pad::warp_armed_text = ph::warp::armed() ? "Armed" : "";
+            }
+            ntr::pad::debug_overlay_state.store(shared.debug_overlay.load());
+            ntr::pad::debug_speed_state.store(shared.debug_speed.load());
+            ntr::pad::debug_hold_state.store(shared.debug_hold.load());
+        }
         if (const int want = ntr::pad::wide_mode.exchange(-1); want >= 0 && want <= 3) {
             const bool on = want != 0;
             const int mode = on ? want : settings.wide_mode;
@@ -2827,14 +2866,14 @@ int main(int argc, char** argv) {
             int sw = 0, sh = 0;
             ntr::second::size(sw, sh);
             const ntr::DualViews d = ntr::compute_views_dual(float(win_pw), float(win_ph), float(sw), float(sh),
-                                                           ntr::second::layer(), settings.stretch, wide_extra, wide_layer);
+                                                           ntr::second::layer(), false, wide_extra, wide_layer);
             views = d.views;
             float sx = 0, sy = 0;  // a finger on the second display, when it shows the touch screen (the AYN Thor)
             if (d.second_layer == 1 && !menu_open && ntr::second::finger(sx, sy) && d.second.w > 0 && d.second.contains(sx, sy))
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            views = ntr::compute_views(float(win_pw), float(win_ph), shown, settings.stretch, wide_extra, wide_layer);
+            views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
         }
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
             on_touch = true, touch_rect = views.bottom;
