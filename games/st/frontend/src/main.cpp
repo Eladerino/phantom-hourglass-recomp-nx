@@ -670,6 +670,7 @@ public:
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
         st::set_flute_auto_duet(ntr::pad::flute_auto_duet.load());
+        st::duet_frame();
         const int req_song = ntr::pad::flute_song.exchange(-1);
         if (flute_active) {
             if (req_song >= 0) flute_.start_song(req_song);
