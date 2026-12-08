@@ -126,6 +126,9 @@ std::atomic<bool> g_duet_turn{false};
 // play) nothing else would clear "Link's turn", and st_flute_touch_active would keep the stylus on the flute: the back
 // arrow (or B) could no longer put it away.
 std::atomic<int> g_duet_live{0};
+// Frames since the Spirit Flute's update last ran (st_flute_update). The flute's overlay stays loaded after the flute
+// is put away (a song played, its message up, back on the field), so the overlay alone does not say the flute is out.
+std::atomic<int> g_flute_age{1 << 20};
 }  // namespace
 
 // ov012 0x020B7AD4 (`instead`): returns 1 when the stylus is holding the flute, which raises the flute to Link's
@@ -144,6 +147,7 @@ extern "C" int st_flute_touch_active(NtrCpu* c) {
 // ov012 0x020B7EB4 (`before`): Spirit Flute update. Forces the exact pipe index (self + 16), touch-hold state
 // (self + 10 = 1), and the game's built-in auto-blow flag (self + 13 = 1, giving 120 mic volume for this frame).
 extern "C" void st_flute_update(NtrCpu* c) {
+    g_flute_age.store(0, std::memory_order_relaxed);
     const bool manual_blow = g_flute_blow.load(std::memory_order_relaxed);
     const int pipe = manual_blow ? g_flute_pipe.load(std::memory_order_relaxed)
                                  : g_duet_pipe.load(std::memory_order_relaxed);
@@ -296,6 +300,12 @@ void set_flute_override(int pipe, bool blow) {
 void set_flute_auto_duet(bool on) {
     g_flute_auto_duet.store(on, std::memory_order_relaxed);
     if (!on) clear_duet_override();
+}
+
+bool flute_frame() {
+    const int age = g_flute_age.load(std::memory_order_relaxed);
+    if (age < (1 << 20)) g_flute_age.store(age + 1, std::memory_order_relaxed);
+    return age < 10;  // (a few frames' grace: the flute's update may skip a frame)
 }
 
 void duet_frame() {
