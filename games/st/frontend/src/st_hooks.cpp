@@ -121,6 +121,16 @@ std::atomic<bool> g_flute_auto_duet{false};
 std::atomic<int> g_duet_pipe{-1};
 std::atomic<bool> g_duet_blow{false};
 std::atomic<bool> g_duet_turn{false};
+// Frames left before the duet's state lapses: st_duet_update refreshes it whenever it runs, st::duet_frame counts it
+// down. The duet's update runs only while a duet is on, so when the duet ends (and the flute's screen stays up, free
+// play) nothing else would clear "Link's turn", and st_flute_touch_active would keep the stylus on the flute: the back
+// arrow (or B) could no longer put it away.
+// (a second's grace: the duet's update need not run every frame, and Link must keep playing between its calls)
+constexpr int kDuetGrace = 60;
+std::atomic<int> g_duet_live{0};
+// Frames since the Spirit Flute's update last ran (st_flute_update). The flute's overlay stays loaded after the flute
+// is put away (a song played, its message up, back on the field), so the overlay alone does not say the flute is out.
+std::atomic<int> g_flute_age{1 << 20};
 }  // namespace
 
 // ov012 0x020B7AD4 (`instead`): returns 1 when the stylus is holding the flute, which raises the flute to Link's
@@ -138,12 +148,28 @@ extern "C" int st_flute_touch_active(NtrCpu* c) {
 
 // ov012 0x020B7EB4 (`before`): Spirit Flute update. Forces the exact pipe index (self + 16), touch-hold state
 // (self + 10 = 1), and the game's built-in auto-blow flag (self + 13 = 1, giving 120 mic volume for this frame).
-extern "C" void st_flute_update(NtrCpu* c) {
+namespace {
+// The pipe the flute is made to play this frame (a song from the drawer, a pipe button, Auto Duet), or -1.
+int forced_pipe() {
     const bool manual_blow = g_flute_blow.load(std::memory_order_relaxed);
     const int pipe = manual_blow ? g_flute_pipe.load(std::memory_order_relaxed)
                                  : g_duet_pipe.load(std::memory_order_relaxed);
     const bool blow = manual_blow || g_duet_blow.load(std::memory_order_relaxed);
-    if (blow && pipe >= 0 && pipe < 6) {
+    return blow && pipe >= 0 && pipe < 6 ? pipe : -1;
+}
+}  // namespace
+
+// ov012 0x020B7768 (`before`): the flute screen's update, r2 = the pipe under Link's mouth (from the pipes' slide). It
+// shows that pipe, hands it to the flute's sound (0x020B8114) and records it for the songs: the pipe forced here, so
+// the game hears the song's notes, not the pipe the slide rests on (else every song came out as the Song of
+// Awakening, the two middle pipes).
+extern "C" void st_flute_screen(NtrCpu* c) {
+    if (const int pipe = forced_pipe(); pipe >= 0) c->r[2] = uint32_t(pipe);
+}
+
+extern "C" void st_flute_update(NtrCpu* c) {
+    g_flute_age.store(0, std::memory_order_relaxed);
+    if (const int pipe = forced_pipe(); pipe >= 0) {
         const uint32_t self = c->r[0];
         ntr_wr8(c, self + 10u, 1u);
         ntr_wr32(c, self + 16u, uint32_t(pipe));
@@ -154,6 +180,7 @@ extern "C" void st_flute_update(NtrCpu* c) {
 // ov063 0x0215EA54 (`before`): Lokomo duet per-frame update during Link's turn. Reads the current song tick and
 // phrase notes so Link plays every note on beat when Auto Duet is enabled.
 extern "C" void st_duet_update(NtrCpu* c) {
+    g_duet_live.store(kDuetGrace, std::memory_order_relaxed);
     if (!g_flute_auto_duet.load(std::memory_order_relaxed)) {
         g_duet_pipe.store(-1, std::memory_order_relaxed);
         g_duet_blow.store(false, std::memory_order_relaxed);
@@ -269,6 +296,7 @@ void* find_hook(const char* name) {
         {"st_text_oam_flush", reinterpret_cast<void*>(&st_text_oam_flush)},
         {"st_flute_touch_active", reinterpret_cast<void*>(&st_flute_touch_active)},
         {"st_flute_update", reinterpret_cast<void*>(&st_flute_update)},
+        {"st_flute_screen", reinterpret_cast<void*>(&st_flute_screen)},
         {"st_duet_update", reinterpret_cast<void*>(&st_duet_update)},
         {"st_duet_judge", reinterpret_cast<void*>(&st_duet_judge)},
     };
@@ -289,6 +317,19 @@ void set_flute_override(int pipe, bool blow) {
 void set_flute_auto_duet(bool on) {
     g_flute_auto_duet.store(on, std::memory_order_relaxed);
     if (!on) clear_duet_override();
+}
+
+bool flute_frame() {
+    const int age = g_flute_age.load(std::memory_order_relaxed);
+    if (age < (1 << 20)) g_flute_age.store(age + 1, std::memory_order_relaxed);
+    return age < 10;  // (a few frames' grace: the flute's update may skip a frame)
+}
+
+void duet_frame() {
+    const int n = g_duet_live.load(std::memory_order_relaxed);
+    if (n <= 0) return;
+    g_duet_live.store(n - 1, std::memory_order_relaxed);
+    if (n == 1) clear_duet_override();  // (the duet's update has not run for a second: the duet is over)
 }
 
 void clear_duet_override() {

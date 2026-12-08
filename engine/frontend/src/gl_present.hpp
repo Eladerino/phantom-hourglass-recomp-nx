@@ -44,7 +44,9 @@ public:
     // picture), for screen(..., held) on later frames. Call before begin().
     void hold_wide(const ntr::Frame& frame);
     // Optional HD vector text overlay for layer (0 top, 1 bottom), aligned to `where` (and any widescreen HUD moves).
-    void draw_hd_text(int layer, const Rect& where, int wide_extra, const HudMove* hud = nullptr, int hud_count = 0);
+    // `clip`: drawn only there (a screen shown in part, e.g. ST's flute view); else the whole of `where`.
+    void draw_hd_text(int layer, const Rect& where, int wide_extra, const HudMove* hud = nullptr, int hud_count = 0,
+                      const Rect* clip = nullptr);
     // The top screen hidden: its HD dialogue drawn as subtitles over the bottom screen.
     void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui);
     void fill(const Rect& where, uint32_t argb);

@@ -641,7 +641,10 @@ public:
             std::fprintf(stderr, "pad: pointer %s (frame %llu)\n", pointing ? "on" : "off", (unsigned long long)f);
         // The screen (st_actions.hpp, screen_of): on the train B touches nothing (the corner is "Route" there); on
         // the Spirit Flute Left / Right (or the stick) slide the flute, and L, R or X blows (X: else the spin attack).
-        const st::actions::Screen screen = screen_now();
+        // (the flute's overlay stays loaded after the flute is put away: its screen only while the flute's update runs)
+        const bool flute_out = st::flute_frame();
+        st::actions::Screen screen = screen_now();
+        if (screen == st::actions::Screen::Flute && !flute_out) screen = st::actions::Screen::Other;
         if (screen != last_screen_ && st::pad_debug())
             std::fprintf(stderr, "pad: screen %d (frame %llu)\n", int(screen), (unsigned long long)f);
         last_screen_ = screen;
@@ -663,6 +666,7 @@ public:
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
         st::set_flute_auto_duet(ntr::pad::flute_auto_duet.load());
+        st::duet_frame();
         const int req_song = ntr::pad::flute_song.exchange(-1);
         if (flute_active) {
             if (req_song >= 0) flute_.start_song(req_song);
@@ -1019,9 +1023,15 @@ private:
             gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1),
                         flute_single ? ntr::kFluteCropV0 : 0.0f, 1.0f);
             const bool hud_bot = extra > 0 && frame.wide_layer == 1;
-            if (!flute_single)
+            if (!flute_single) {
                 gl_->draw_hd_text(1, v.bottom, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
                                   hud_bot ? frame_hud_count : 0);
+            } else {  // (the flute's view shows the screen's lower part: its text placed on the whole screen, clipped)
+                const float px = v.bottom.h / float(192 - ntr::kFluteCropY);  // (one DS line, in pixels)
+                const ntr::Rect whole{v.bottom.x, v.bottom.y - float(ntr::kFluteCropY) * px, v.bottom.w, 192.0f * px};
+                gl_->draw_hd_text(1, whole, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
+                                  hud_bot ? frame_hud_count : 0, &v.bottom);
+            }
             if (!v.top_shown && view.subtitles) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
             }

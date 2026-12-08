@@ -108,13 +108,14 @@ struct FluteSong {
     int len;
     int notes[6];
 };
-// Pipe indices 0..5 (left-to-right): 0 Blue, 1 White, 2 Yellow, 3 Orange, 4 Green, 5 Purple.
+// Pipe indices 0..5, left to right = lowest to highest: 0 green, 1 white, 2 teal, 3 orange, 4 yellow, 5 purple. The
+// notes as the game's Collection shows each song (a note's height on its staff is its pipe).
 constexpr FluteSong kFluteSongs[Flute::kSongCount] = {
-    {2, {5, 3, 0, 0, 0, 0}},  // 0: Song of Awakening (Purple, Orange)
-    {3, {4, 1, 4, 0, 0, 0}},  // 1: Song of Healing (Green, White, Green)
-    {3, {3, 1, 3, 0, 0, 0}},  // 2: Song of Birds (Orange, White, Orange)
-    {4, {5, 2, 0, 3, 0, 0}},  // 3: Song of Light (Purple, Yellow, Blue, Orange)
-    {5, {0, 2, 0, 3, 1, 0}},  // 4: Song of Discovery (Blue, Yellow, Blue, Orange, White)
+    {2, {2, 3, 0, 0, 0, 0}},  // 0: Song of Awakening (teal, orange)
+    {3, {0, 1, 0, 0, 0, 0}},  // 1: Song of Healing (green, white, green)
+    {3, {5, 4, 5, 0, 0, 0}},  // 2: Song of Birds (purple, yellow, purple)
+    {5, {5, 4, 3, 2, 1, 0}},  // 3: Song of Light (purple, yellow, orange, teal, white)
+    {4, {3, 4, 3, 2, 0, 0}},  // 4: Song of Discovery (orange, yellow, orange, teal)
 };
 }  // namespace
 
