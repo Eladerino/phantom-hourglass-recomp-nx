@@ -150,6 +150,10 @@ struct RuntimeOptions {
     // scheduler event. 1 is melonDS's behaviour; larger values cut how often the ARM7's run is sliced.
     int rtc_batch = 1;
     int spu_batch = 1;
+    // PH only: the game's silent mic auto-sampler runs natively once a frame, its ARM7 timer IRQ masked
+    // (melonDS ffcc patch). Off by default; the runtime re-validates the sampler's layout every frame
+    // and runs the real handler on any mismatch or on mic input.
+    bool mic_fast = false;
     // The GL renderers need a current OpenGL context (3.2 core, or 4.3 for Compute) with its functions loaded through
     // melonDS's glad (gladLoadGLLoader) on the thread that calls run(). Without one they fall back to Software.
     VideoSettings video;
