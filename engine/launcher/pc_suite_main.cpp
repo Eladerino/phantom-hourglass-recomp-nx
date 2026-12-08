@@ -1132,6 +1132,14 @@ int main(int argc, char* argv[]) {
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Launch failed", msg.c_str(), nullptr);
                 continue;
             }
+            if (rom.empty()) continue;
+            // "Build & Play": a ROM is kept but the game is not built yet (or its module is gone): build it first, as
+            // Rebuild does, instead of starting the game without its module (it stops at once: "cannot load the game
+            // module").
+            if (!fs::is_regular_file(mod, ec)) {
+                if (!build_game_with_progress(win, view, active_desc, active_dir, rom, mod, exe_id)) continue;
+                toast_msg = std::string(active_desc.title) + " is ready to play";
+            }
             std::string load_state_path;
             if (act == ntr::launcher::Action::LaunchTestState && view.selected_test_state >= 0 &&
                 size_t(view.selected_test_state) < view.test_states.size()) {
