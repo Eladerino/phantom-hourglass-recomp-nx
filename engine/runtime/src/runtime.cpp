@@ -24,6 +24,7 @@
 namespace melonDS {
 extern int FfccComputeOutputWidth;
 extern int FfccDrawnScreenSwap;
+extern s32 FfccMaxIterationCycles;  // (NDS.cpp: the NextTarget cap, option sync_cycles)
 }
 
 namespace ntr {
@@ -76,6 +77,12 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     }
 
     set_fast_cart(options.fast_cart);
+    // (sync_after_frame: melonDS's 64 through the boot handshakes — in PH they livelock at 256, the ARM7
+    // spinning in the BIOS with the ARM9 waiting on it — then the setting from that frame on, in end_frame)
+    melonDS::FfccMaxIterationCycles = options.sync_after_frame ? 64 : std::clamp(options.sync_cycles, 16, 4096);
+    if (options.sync_cycles != 64)
+        log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
+            options.sync_after_frame ? " from sync_after_frame on" : "");
     melonDS::NDSArgs args;
     args.JIT = std::nullopt;
     args.OutputSampleRate = 48000.0;
@@ -339,6 +346,11 @@ void RuntimeImpl::end_frame() {
         if (got > 0) host.on_audio(audio_buf_.data(), size_t(got));
     }
 
+    if (options.sync_after_frame && frames_ == options.sync_after_frame) {
+        melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
+        log("sync: frame %llu: CPU sync interval now %d system cycles\n", (unsigned long long)frames_,
+            melonDS::FfccMaxIterationCycles);
+    }
     if (options.perf) report_perf();
     if (options.fps_probe) probe_frame();
     if (gx_) gx_->report(frames_);
