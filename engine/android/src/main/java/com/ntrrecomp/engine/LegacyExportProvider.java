@@ -2,9 +2,14 @@ package com.ntrrecomp.engine;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Binder;
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -21,9 +26,15 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Signature-permission-protected read-only ContentProvider exposed by standalone PH/ST apps so the
- * Phantom Tracks suite can copy saves, save states, settings, and optionally the ROM directly without
- * touching shared storage. Never deletes or modifies source files.
+ * Read-only ContentProvider exposed by standalone PH/ST apps so the Phantom Tracks suite can copy saves,
+ * save states, settings, and optionally the ROM directly without touching shared storage. Never deletes
+ * or modifies source files.
+ *
+ * <p>Access is checked here, against the caller's signing certificate, not with a custom signature
+ * permission: Android lets only one signing key define a permission name, so a permission declared by
+ * apps with different release keys (the suite and standalone ST) stops them installing side by side, and
+ * a signature permission can't be granted across keys anyway. A caller may read when it is signed with
+ * the same key as this app, or with a key listed in {@code R.array.ntr_migrate_reader_certs}.
  */
 public final class LegacyExportProvider extends ContentProvider {
     static final String SUFFIX = ".migrate";
@@ -41,6 +52,7 @@ public final class LegacyExportProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        enforceTrustedCaller();
         if (!"r".equals(mode)) throw new SecurityException("Read-only provider");
         if (getContext() == null) throw new FileNotFoundException("No context");
         final String path = uri.getPath();
@@ -67,6 +79,60 @@ public final class LegacyExportProvider extends ContentProvider {
         }
 
         throw new FileNotFoundException(path);
+    }
+
+    private void enforceTrustedCaller() {
+        final int uid = Binder.getCallingUid();
+        if (uid == Process.myUid()) return;
+        final PackageManager pm = getContext().getPackageManager();
+        final String[] certs = getContext().getResources().getStringArray(R.array.ntr_migrate_reader_certs);
+        // Ask the package manager as this app, not with the caller's identity.
+        final long token = Binder.clearCallingIdentity();
+        try {
+            if (pm.checkSignatures(Process.myUid(), uid) == PackageManager.SIGNATURE_MATCH) return;
+            for (String hex : certs) {
+                if (hasCert(pm, uid, hexToBytes(hex))) return;
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+        throw new SecurityException("Caller is not trusted to read this app's data");
+    }
+
+    private static boolean hasCert(PackageManager pm, int uid, byte[] sha256) {
+        if (sha256 == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return pm.hasSigningCertificate(uid, sha256, PackageManager.CERT_INPUT_SHA256);
+        }
+        final String[] pkgs = pm.getPackagesForUid(uid);
+        if (pkgs == null) return false;
+        for (String pkg : pkgs) {
+            try {
+                @SuppressWarnings("deprecation")
+                final PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                // Single-signer apps only, so a listed key can't vouch for an app that also has other signers.
+                if (pi.signatures == null || pi.signatures.length != 1) continue;
+                final byte[] got = MessageDigest.getInstance("SHA-256").digest(pi.signatures[0].toByteArray());
+                if (MessageDigest.isEqual(sha256, got)) return true;
+            } catch (Exception ignored) {
+                // Package gone or no SHA-256: not trusted.
+            }
+        }
+        return false;
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        if (hex == null) return null;
+        final String h = hex.replace(":", "").trim();
+        if (h.length() != 64) return null;
+        final byte[] out = new byte[32];
+        for (int i = 0; i < 32; i++) {
+            final int hi = Character.digit(h.charAt(2 * i), 16);
+            final int lo = Character.digit(h.charAt(2 * i + 1), 16);
+            if (hi < 0 || lo < 0) return null;
+            out[i] = (byte) ((hi << 4) | lo);
+        }
+        return out;
     }
 
     private File resolveAllowed(String rel) {

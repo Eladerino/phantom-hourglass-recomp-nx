@@ -28,8 +28,9 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * One-time non-destructive migration of saves, save states, and settings from standalone PH/ST apps
- * into the Phantom Tracks universal suite. Supports both the signature-permission ContentProvider
- * fast path (when signing keys match) and a user-initiated SAF .zip bundle fallback (never includes ROMs).
+ * into the Phantom Tracks universal suite. Supports both the standalone app's ContentProvider fast path
+ * (LegacyExportProvider, which checks the suite's signing certificate) and a user-initiated SAF .zip
+ * bundle fallback (never includes ROMs).
  */
 final class SuiteImporter {
     private SuiteImporter() {}
