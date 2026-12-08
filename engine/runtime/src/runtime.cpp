@@ -24,6 +24,11 @@
 namespace melonDS {
 extern int FfccComputeOutputWidth;
 extern int FfccDrawnScreenSwap;
+extern s32 FfccMaxIterationCycles;  // (NDS.cpp: the NextTarget cap, option sync_cycles)
+extern int FfccRtcBatch;  // (RTC.cpp: RTC ticks per event, option rtc_batch)
+extern int FfccSpuBatch;  // (SPU.cpp: output samples per event, option spu_batch)
+extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, option spi_instant)
+extern bool FfccMicIrqOff;  // (NDS.cpp SetIRQ: ARM7 timer-3 IRQ dropped while set, option mic_fast)
 }
 
 namespace ntr {
@@ -76,6 +81,20 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     }
 
     set_fast_cart(options.fast_cart);
+    // (sync_after_frame: melonDS's 64 through the boot handshakes — in PH they livelock at 256, the ARM7
+    // spinning in the BIOS with the ARM9 waiting on it — then the setting from that frame on, in end_frame)
+    melonDS::FfccMaxIterationCycles = options.sync_after_frame ? 64 : std::clamp(options.sync_cycles, 16, 4096);
+    if (options.sync_cycles != 64)
+        log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
+            options.sync_after_frame ? " from sync_after_frame on" : "");
+    melonDS::FfccRtcBatch = std::clamp(options.rtc_batch, 1, 64);
+    melonDS::FfccSpuBatch = std::clamp(options.spu_batch, 1, 32);
+    if (options.rtc_batch > 1 || options.spu_batch > 1)
+        log("events: RTC ticks x%d, SPU samples x%d per event\n", melonDS::FfccRtcBatch, melonDS::FfccSpuBatch);
+    melonDS::FfccSpiInstant = options.spi_instant;
+    if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
+    melonDS::FfccMicIrqOff = false;
+    if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
     melonDS::NDSArgs args;
     args.JIT = std::nullopt;
     args.OutputSampleRate = 48000.0;
@@ -327,6 +346,76 @@ void RuntimeImpl::advance() {
     cpu.next_event = int64_t(n.ARM9Target);
 }
 
+
+// mic_fast: PH's ARM7 runs the SDK mic auto-sampler all game: timer 3 at 8 kHz, each IRQ one SPI read of the
+// touchscreen controller's mic channel into a 1 KB looping buffer in main RAM, ~134 IRQs a frame. With no mic input
+// the samples are all 0x80. The ARM9 only reads that buffer back from the "last sampling address" the handler keeps in
+// shared RAM (no full-buffer callback, no restart, no watchdog). So while the game samples and the player gives no
+// mic input, the timer-3 IRQ is masked (FfccMicIrqOff) and this does the handler's stores once a frame, exactly as
+// the handler would (8-bit mode: every second sample stores the byte pair and the pair's address). Any mismatch with
+// the layout below (another build or mode), or mic input, and the real handler runs. The struct and the handler are
+// in the ARM7 binary in the ROM, so the addresses are fixed for this game.
+namespace micfast {
+constexpr u32 kState = 0x0380AD9Cu;     // the ARM7 sampler's state
+constexpr u32 kLastAddr = 0x027FFF90u;  // last sampling address (ARM9 reads it), u16 pair at +4
+constexpr u32 kBuffer = 0x020EE800u, kSize = 0x400u;
+constexpr u64 kFrameCycles = 560190;    // 33.51 MHz cycles per DS frame (263 lines x 2130)
+}  // namespace micfast
+
+void RuntimeImpl::mic_fast_frame() {
+    melonDS::NDS& n = *nds;
+    using namespace micfast;
+    const char* why = nullptr;
+    const melonDS::Timer& t3 = n.Timers[7];
+    const u32 state = n.ARM7Read32(kState + 0x20);
+    const u16 flags = n.ARM7Read16(kState + 0x24), mode = n.ARM7Read16(kState + 0x26);
+    const u32 buf = n.ARM7Read32(kState + 0x28), size = n.ARM7Read32(kState + 0x30);
+    if (state != 2) why = "not sampling";
+    else if (!(flags & 0x10)) why = "not loop mode";
+    else if (mode & 0x3) why = "not 8-bit unsigned";
+    else if (buf != kBuffer || size != kSize) why = "buffer differs";
+    else if ((t3.Cnt & 0xC0) != 0xC0) why = "timer 3 off or no IRQ";
+    else if (ntr::mic_blow() || ntr::mic_sample_active()) why = "mic input";
+    const int want = why ? 0 : 1;
+    if (want != mic_fast_state_ || (why && why != mic_fast_why_)) {
+        if (mic_fast_frames_ < 36000 || (frames_ % 60) == 0)  // (rate limit: a flapping cause logs once a second)
+            log("mic-fast: frame %llu %s%s%s\n", (unsigned long long)frames_, want ? "on" : "off", why ? ": " : "",
+                why ? why : "");
+        mic_fast_state_ = want;
+        mic_fast_why_ = why;
+    }
+    melonDS::FfccMicIrqOff = want != 0;
+    if (!want) { mic_fast_acc_ = 0; return; }
+
+    static const u32 kPrescale[4] = {1, 64, 256, 1024};
+    const u64 period = u64(0x10000u - t3.Reload) * kPrescale[t3.Cnt & 3];
+    mic_fast_acc_ += kFrameCycles;
+    u64 count = mic_fast_acc_ / period;
+    mic_fast_acc_ %= period;
+    u32 idx = n.ARM7Read32(kState + 0x2C);
+    u16 prev = n.ARM7Read16(kState + 0x38);  // the pending even sample (the handler's r6)
+    for (u64 i = 0; i < count; i++) {
+        const u16 s = 0x80;
+        if (idx & 1) {  // odd: store the pair at idx-1, publish its address and value
+            const u16 pair = u16((prev & 0xFF) | (s << 8));
+            n.ARM7Write16(buf + idx - 1, pair);
+            n.ARM7Write32(kLastAddr, buf + idx - 1);
+            n.ARM7Write16(kLastAddr + 4, pair);
+        } else {
+            prev = s;
+        }
+        idx++;
+        if (idx >= size) idx = 0;  // (loop mode; the ARM7's "full" message has no ARM9 listener in PH)
+    }
+    n.ARM7Write16(kState + 0x38, prev);
+    n.ARM7Write16(kState + 0x3A, 0x80);
+    n.ARM7Write32(kState + 0x2C, idx);
+    mic_fast_samples_ += count;
+    if (++mic_fast_frames_ % 600 == 0)
+        log("mic-fast: %llu native samples in %llu frames\n", (unsigned long long)mic_fast_samples_,
+            (unsigned long long)mic_fast_frames_);
+}
+
 void RuntimeImpl::end_frame() {
     melonDS::NDS& n = *nds;
     frames_++;
@@ -339,6 +428,12 @@ void RuntimeImpl::end_frame() {
         if (got > 0) host.on_audio(audio_buf_.data(), size_t(got));
     }
 
+    if (options.sync_after_frame && frames_ == options.sync_after_frame) {
+        melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
+        log("sync: frame %llu: CPU sync interval now %d system cycles\n", (unsigned long long)frames_,
+            melonDS::FfccMaxIterationCycles);
+    }
+    if (options.mic_fast) mic_fast_frame();
     if (options.perf) report_perf();
     if (options.fps_probe) probe_frame();
     if (gx_) gx_->report(frames_);

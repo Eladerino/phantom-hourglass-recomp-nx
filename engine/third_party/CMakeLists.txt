@@ -224,6 +224,55 @@ ffcc_patch(ndscart_src NDSCart.cpp "        delay += ((ROMCnt >> 16) & 0x3F);\n\
   "        delay += ((ROMCnt >> 16) & 0x3F);\n    if (FfccFastCart) { xfercycle = 1; delay = 4; } // ffcc patch\n\n    Parent.NDS.ScheduleEvent(ROMTransferEvent, false, xfercycle * delay, ROMTransfer_ReceiveData, 0);\n")
 ffcc_write_patched(ndscart_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp)
 
+# NDS.cpp: the CPU sync interval and mic_fast, composed on one read of the pristine source (a second
+# block reading and writing the same generated file would overwrite the first block's output).
+# The sync interval: NextTarget caps every scheduler iteration at kMaxIterationCycles (64 system
+# cycles), so with nothing else pending the two CPUs hand over every 64 cycles. FfccMaxIterationCycles makes
+# the cap a runtime option (sync_cycles, default 64 = melonDS's value); events still fire exactly on time,
+# since NextTarget takes the earlier of the cap and the next event.
+file(READ ${MS}/NDS.cpp nds_src)
+string(REPLACE "\r\n" "\n" nds_src "${nds_src}")
+ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
+  "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
+ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
+  "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
+# mic_fast: the runtime (runtime.cpp) samples PH's silent microphone natively once a frame and sets
+# this; the ARM7 timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Option mic_fast.
+ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
+  "bool FfccMicIrqOff = false; // ffcc patch (mic_fast)\n\nvoid NDS::SetIRQ(u32 cpu, u32 irq)\n{\n    if (FfccMicIrqOff && cpu == 1 && irq == IRQ_Timer3) return; // ffcc patch (mic_fast)\n")
+ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
+# RTC.cpp / SPU.cpp: event batching (options rtc_batch, spu_batch). ~548 RTC + ~547 SPU events a frame each cut
+# the ARM7 into another slice. Batching N ticks/samples per event runs the same code in the same order, at most
+# N-1 ticks late; RTC ticks only batch while no RTC interrupt mode is on (StatusReg2 INT1/INT2 off).
+# 1 = melonDS's behaviour.
+file(READ ${MS}/RTC.cpp rtc_src)
+string(REPLACE "\r\n" "\n" rtc_src "${rtc_src}")
+ffcc_patch(rtc_src RTC.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\nint FfccRtcBatch = 1; // ffcc patch (rtc_batch)\n")
+ffcc_patch(rtc_src RTC.cpp "    s32 sysclock = 33513982 + TimerError;\n    s32 delay = sysclock >> 15;\n    TimerError = sysclock & 0x7FFF;\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, 0);\n"
+  "    // ffcc patch (rtc_batch): N ticks per event while no RTC interrupt mode is on\n    const u32 ffcc_n = (FfccRtcBatch > 1 && !(State.StatusReg2 & 0x4F)) ? u32(FfccRtcBatch) : 1;\n    s32 delay = 0;\n    for (u32 ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++)\n    {\n        s32 sysclock = 33513982 + TimerError;\n        delay += sysclock >> 15;\n        TimerError = sysclock & 0x7FFF;\n    }\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, ffcc_n);\n")
+ffcc_patch(rtc_src RTC.cpp "void RTC::ClockTimer(u32 param)\n{\n    ClockCount++;\n"
+  "void RTC::ClockTimer(u32 param)\n{\n    for (u32 ffcc_i = 1; ffcc_i < param; ffcc_i++) // ffcc patch (rtc_batch): the batch's earlier ticks\n    {\n        ClockCount++;\n        if (!(ClockCount & 0x7FFF)) CountSecond();\n        else if ((ClockCount & 0x7FFF) == 4) State.IRQFlag &= ~0x01;\n        ProcessIRQ(1);\n    }\n    ClockCount++;\n")
+ffcc_write_patched(rtc_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp)
+file(READ ${MS}/SPU.cpp spu_src)
+string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
+ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
+  "int FfccSpuBatch = 1; // ffcc patch (spu_batch)\nstatic bool FfccSpuInner = false;\n\nvoid SPU::Mix(u32 spucycles)\n{\n    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event\n    {\n        FfccSpuInner = true;\n        const int ffcc_n = FfccSpuBatch;\n        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);\n        FfccSpuInner = false;\n        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);\n        return;\n    }\n")
+ffcc_patch(spu_src SPU.cpp "    NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n"
+  "    if (!FfccSpuInner) NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n")
+ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)
+# SPI.cpp: instant transfers to the touchscreen controller (device 2: touch and the mic). PH runs the SDK's
+# 8 kHz mic auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7
+# busy-polls). The device answers inside Write, so finishing the transfer there changes no data the ARM7
+# reads. Option spi_instant.
+file(READ ${MS}/SPI.cpp spi_src)
+string(REPLACE "\r\n" "\n" spi_src "${spi_src}")
+ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n"
+  "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n")
+ffcc_patch(spi_src SPI.cpp "    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n"
+  "    if (FfccSpiInstant && dev == SPIDevice_TSC) // ffcc patch (spi_instant): done at once\n    {\n        TransferDone(0);\n        return;\n    }\n\n    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n")
+ffcc_write_patched(spi_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp)
+
 # The compute renderer, also on the phone (ph patch): OpenGL ES 3.2 shaders in GPU3D_Compute.cpp, and its shader header
 # made GLSL ES by gles_compute_fixes.cmake (written beside it, so its #include "GPU3D_Compute_shaders.h" finds that).
 # tools/check_gles_compute.py checks them.
@@ -297,8 +346,8 @@ add_library(melonds_core STATIC
   ${MS}/DSi_DSP.cpp ${MS}/DSi_I2C.cpp ${MS}/DSi_I2S.cpp ${MS}/DSi_NAND.cpp ${MS}/DSi_NDMA.cpp ${MS}/DSi_NWifi.cpp
   ${MS}/DSi_SD.cpp ${MS}/DSi_SPI_TSC.cpp ${MS}/FATIO.cpp ${MS}/FATStorage.cpp ${MS}/GBACart.cpp
   ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${MS}/GPU_Soft.cpp ${MS}/GPU2D.cpp ${MS}/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
-  ${MS}/GPU3D_Soft.cpp ${MS}/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${MS}/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
-  ${MS}/FreeBIOS.cpp ${MS}/RTC.cpp ${MS}/Savestate.cpp ${MS}/SPI.cpp ${MS}/SPI_Firmware.cpp ${MS}/SPU.cpp
+  ${MS}/GPU3D_Soft.cpp ${MS}/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
+  ${MS}/FreeBIOS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp ${MS}/Savestate.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp ${MS}/SPI_Firmware.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp
   ${MS}/Utils.cpp ${MS}/Wifi.cpp ${MS}/WifiAP.cpp
   ${MS}/DSP_HLE/UcodeBase.cpp ${MS}/DSP_HLE/AACUcode.cpp ${MS}/DSP_HLE/G711Ucode.cpp ${MS}/DSP_HLE/GraphicsUcode.cpp
   ${MS}/NDSCart/CartCommon.cpp ${MS}/NDSCart/CartRetail.cpp ${MS}/NDSCart/CartRetailNAND.cpp
