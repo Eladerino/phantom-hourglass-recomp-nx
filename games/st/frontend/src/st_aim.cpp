@@ -43,7 +43,7 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
         case kBombs: c.radius_px = 24, c.range_px = 72, c.throws = true; break;
         case kBoomerang: c.range_px = 128; break;
         case kWhip: c.range_px = 64; break;
-        case kSandRod: c.range_px = 64; break;
+        case kSandRod: c.range_px = 64, c.move_while_down = false; break;  // (walking while painting: to check in game)
         default: break;
     }
     return c;

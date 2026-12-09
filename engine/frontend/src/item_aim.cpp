@@ -25,9 +25,9 @@ bool ItemAim::supports(AimProfile p) {
     switch (p) {
         case AimProfile::Radial:
         case AimProfile::Path:
-        case AimProfile::Reticle: return true;
-        case AimProfile::None:
-        case AimProfile::Brush: return false;
+        case AimProfile::Reticle:
+        case AimProfile::Brush: return true;
+        case AimProfile::None: return false;
     }
     return false;
 }
@@ -312,6 +312,45 @@ void ItemAim::reticle(const AimCtx& c, const In& in, const AimTuning& t, AimOut&
         h.ring = true, h.ring_x = c.anchor_x, h.ring_y = c.anchor_y, h.ring_r = c.range_px;
     }
 }
-void ItemAim::brush(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
+// Brush (the Sand Wand): the reticle as Reticle's; RT held paints - the pen down at the reticle, the right stick (or
+// the mouse) drawing on, screen fixed - and let go it lifts where it got to. Link walks meanwhile only if the item lets
+// him (`move_while_down`). LT: Self-Lift, a tap just under Link's feet. B: the pen up where it is.
+void ItemAim::brush(const AimCtx& c, const In& in, const AimTuning& t, AimOut& out) {
+    bool want = false;
+    if (drawing_) {
+        if (in.cancel) pen_.cancel(), drawing_ = false;
+        else if (!in.use) drawing_ = false;
+        else move_reticle(c, in, t, true), want = true;
+    } else {
+        if (pen_.idle()) {
+            if (held_moved_) {  // (the reticle stays where the painting ended)
+                ret_dx_ = want_x_ - c.anchor_x, ret_dy_ = want_y_ - c.anchor_y;
+                held_moved_ = false;
+            }
+            move_reticle(c, in, t, false);
+        }
+        if (in.use_pressed) {
+            drawing_ = true, held_moved_ = false;
+            want = true;
+            trail_n_ = 0;
+        } else if (in.quick_pressed) {
+            pen_.tap(int(std::lround(clamp_x(c.anchor_x))), int(std::lround(clamp_y(c.anchor_y + 6.0f))));
+        }
+    }
+    out.touch = pen_.step(want, want_x_, want_y_);
+    if (out.touch.on && drawing_) trail_add(float(out.touch.x), float(out.touch.y));
+    else if (pen_.idle() && !drawing_) trail_n_ = 0;
+
+    AimHud& h = out.hud;
+    h.shown = true;
+    h.down = out.touch.on;
+    h.x = h.down ? float(out.touch.x) : want_x_, h.y = h.down ? float(out.touch.y) : want_y_;
+    if (h.down && std::hypot(pen_.pen_x() - want_x_, pen_.pen_y() - want_y_) > 1.5f)
+        h.lag = true, h.lag_x = want_x_, h.lag_y = want_y_;
+    if (!h.down) h.ring = true, h.ring_x = c.anchor_x, h.ring_y = c.anchor_y, h.ring_r = c.range_px;
+    h.trail = trail_n_;
+    std::copy(trail_x_, trail_x_ + trail_n_, h.trail_x);
+    std::copy(trail_y_, trail_y_ + trail_n_, h.trail_y);
+}
 
 }  // namespace ntr

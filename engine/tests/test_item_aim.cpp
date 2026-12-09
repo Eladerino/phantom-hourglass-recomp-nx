@@ -474,6 +474,61 @@ void test_reticle_mouse_click() {
     CHECK(on == ntr::StrokeEmitter::kTap);
 }
 
+AimCtx brush_ctx() {
+    AimCtx c = reticle_ctx();
+    c.profile = AimProfile::Brush;
+    return c;
+}
+
+void test_brush_paints_and_lifts() {
+    CHECK(ItemAim::supports(AimProfile::Brush));
+    Rig r;
+    r.ctx = brush_ctx();
+    r.tune.reticle_speed = 4.0f;
+    AimRaw raw;
+    raw.rt = 1.0f;
+    std::vector<AimOut> f = r.run(raw, 2);
+    CHECK(f[0].touch == (TouchPoint{true, 144, 100}) && f[0].suppress_move);  // (Link stands while it paints)
+    raw.rx = -1.0f;  // painted left, under Link and past him
+    for (const AimOut& o : r.run(raw, 15)) f.push_back(o);
+    CHECK(f.back().hud.trail >= 5);
+    raw.rx = 0.0f, raw.rt = 0.0f;
+    for (const AimOut& o : r.run(raw, 10)) f.push_back(o);
+    const int l = last_on(f);
+    check_unbroken(f, 0, l, 6.0f);
+    CHECK(f[l].touch.x <= 144 - 50 && f[l].touch.y == 100);
+    CHECK(!f.back().touch.on && f.back().hud.trail == 0);
+    // with move_while_down the stick still walks him
+    Rig w;
+    w.ctx = brush_ctx();
+    w.ctx.move_while_down = true;
+    AimRaw rw;
+    rw.rt = 1.0f;
+    CHECK(w.run(rw).touch.on && !w.run(rw).suppress_move);
+}
+
+void test_brush_self_lift_and_b() {
+    Rig r;
+    r.ctx = brush_ctx();
+    AimRaw raw;
+    raw.lt = 1.0f;  // Self-Lift: just under his feet
+    auto f = r.run(raw, 8);
+    int on = 0;
+    for (const AimOut& o : f)
+        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 120, 106})), on++;
+    CHECK(on == ntr::StrokeEmitter::kTap);
+    raw.lt = 0.0f;
+    r.run(raw, 3);
+    raw.rt = 1.0f, raw.ry = 1.0f;
+    r.run(raw, 10);
+    raw.b_pressed = true;  // B: up where it is (RT still held: no new stroke)
+    f = r.run(raw, 1);
+    raw.b_pressed = false;
+    for (const AimOut& o : r.run(raw, 10)) f.push_back(o);
+    CHECK(last_on(f) <= ntr::StrokeEmitter::kEndHold);
+    CHECK(!f.back().touch.on);
+}
+
 }  // namespace
 
 int main() {
@@ -496,6 +551,8 @@ int main() {
     test_reticle_hammer_holds_still();
     test_reticle_lt_and_b();
     test_reticle_mouse_click();
+    test_brush_paints_and_lifts();
+    test_brush_self_lift_and_b();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
