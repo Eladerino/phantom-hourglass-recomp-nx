@@ -774,7 +774,7 @@ int main(int argc, char* argv[]) {
             if (is_on(merged_cfg["interpolate"])) args.push_back("--interpolate");
             if (unpaced_run) args.push_back("--unpaced");
             if (is_on(merged_cfg["perf_log"])) args.push_back("--perf-log");
-            if (is_on(merged_cfg["dev"]) && std::strcmp(active_desc.id, "ph") == 0) args.push_back("--dev");
+            if (is_on(merged_cfg["dev"]) && active_desc.has_dev_tools) args.push_back("--dev");
 
             win.hide();
             spawn_and_wait(exe, args);

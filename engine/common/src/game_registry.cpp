@@ -43,6 +43,7 @@ const GameDescriptor kSuiteGames[] = {
         "PhantomHourglass",
         ph::known_roms(),
         &ph::recompiler_config,
+        true,
     },
     {
         "st",
@@ -59,6 +60,7 @@ const GameDescriptor kSuiteGames[] = {
         "SpiritTracks",
         st::known_roms(),
         &st::recompiler_config,
+        true,
     },
 };
 #endif
