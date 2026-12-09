@@ -13,6 +13,7 @@
 
 #include "achievement_view.hpp"
 #include "button_map.hpp"
+#include "dev_menu.hpp"
 #include "layout.hpp"
 
 namespace ntr {
@@ -52,36 +53,27 @@ struct MenuState {
     bool pad_play = true;      // Button actions: the game's actions on the buttons (<game>_actions.hpp)
     bool rom_patched = false;  // a game built from a D-pad patched ROM: its own code does that (Button actions off)
     AchievementsSnapshot achievements{};  // the Trophies page (empty: the game has none yet, "Coming soon")
-    // Developer only (--dev or dev=1 in settings.ini; never shown to players): the test state library, the states in
-    // the data folder's teststates/ (labels), and the one chosen; "Jump to" loads it (MenuResult::LoadTestState).
-    bool dev = false;
-    std::vector<std::string> test_states;
-    int test_state = 0;
-    // Developer only (same flag): the debug rows. The overlay (live info: renderer, FPS, frame times, ROM, build, and
-    // an outline on the wide screen), the game's speed (0 1x, 1 2x, 2 4x, 3 unlimited) and a pause for frame advance.
-    bool debug_overlay = false;
-    int debug_speed = 0;
-    bool debug_hold = false;
-    // Developer only (same flag; PH): the warp. The course list (labels, by course id), the destination chosen (course,
-    // map, entrance) and whether it is armed (the next exit Link takes leads there: MenuResult::WarpArm / WarpCancel).
-    std::vector<std::string> warp_courses;
-    int warp_course = 0, warp_map = 0, warp_entrance = 0;
-    bool warp_armed = false;
+    // Developer only (--dev or dev=1 in settings.ini; never shown to players): the Dev category's shared rows (the test
+    // state library, the debug rows, the warp; dev_menu.hpp). A choice there gives MenuResult::Dev, with dev.action.
+    ntr::dev::State dev;
 };
 
-enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, LoadTestState, DebugSave, DebugLoad, OpenLog, WarpArm, WarpCancel };
+enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev };
 
 class Menu {
 public:
     bool open = false;
     int page = 0;  // 0 Settings, 1 Save states, 2 Trophies (achievements)
     int selected = 0;
-    int category = 0;    // Settings: 0 Display, 1 Graphics, 2 Game, 3 Buttons, 4 Dev (only that category's rows are shown)
+    int category = 0;    // Settings: Display, Graphics, Game, Buttons, (Keyboard,) Dev (only that category's rows are shown)
     int capture = -1;    // Buttons: the DS button waiting for its new gamepad button or key (-1: none)
     int bind_focus = 0;  // Buttons: the DS button the keyboard / gamepad has chosen (0-11)
     int ach_filter = 0;  // 0 All, 1 Unlocked, 2 Locked
     int ach_scroll = 0;
     bool ach_reset_confirm = false;
+
+    // The Settings page's Dev category (its index differs by game: Phantom Hourglass also has Keyboard).
+    static int dev_category();
 
     MenuResult key(SDL_Scancode key, MenuState& s);
     // While `capture` waits: the gamepad button (or -1) or key (or 0) pressed. Esc cancels; a reserved pad button
@@ -89,14 +81,15 @@ public:
     MenuResult bind_input(int pad, int scancode, MenuState& s);
     // A click at window pixel (x, y); a click beside the panel closes it.
     MenuResult click(float x, float y, float win_w, float win_h, float ui, MenuState& s);
-    // Mouse wheel scroll (positive y = scroll up).
+    // Mouse wheel scroll (positive y = scroll up): the Trophies list, or the Settings rows (the row chosen moves, and
+    // the rows scroll with it when they do not all fit the window).
     void wheel(float delta_y, const MenuState& s);
     // `thumbnail(slot, where)` draws a slot's picture (slot 0-11).
     template <class Thumb>
     void draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, float fps, Thumb thumbnail) const {
         draw_panel(gl, s, win_w, win_h, ui, fps);
         if (page == 1) {
-            const Geometry g = geometry(s, win_w, win_h, ui, category);
+            const Geometry g = geometry(s, win_w, win_h, ui, category, selected);
             for (int i = 0; i < kStateSlots; i++)
                 if (!s.slot_time[size_t(i)].empty()) thumbnail(i, g.thumbs[size_t(i)]);
         }
@@ -116,6 +109,8 @@ private:
         std::array<ntr::Rect, 3> tabs;
         std::vector<Row> rows;                  // Settings (only the chosen category's rows have chips)
         float help_y = 0;                       // Settings, Game category: where the gamepad's buttons are listed
+        float rows_top = 0, rows_bottom = 0;          // Settings: the room the rows (under the categories) have,
+        bool more_above = false, more_below = false;  // and whether rows are scrolled out of it
         std::array<ntr::Rect, kStateSlots> cards{};  // Save states: each slot's card, its picture, the save/load buttons
         std::array<ntr::Rect, kStateSlots> thumbs{};
         std::array<ntr::Rect, 2> buttons{};
@@ -124,9 +119,12 @@ private:
         std::array<ntr::Rect, 3> ach_buttons{};      // 0 Prev, 1 Next, 2 Reset
         ntr::Rect ach_list{};
     };
-    static Geometry geometry(const MenuState& s, float win_w, float win_h, float ui, int category, int capture = -1,
-                             int focus = -1);
+    // `selected`: the row chosen. When a category's rows do not fit the window, they scroll so it is shown (rows
+    // scrolled out of the panel get no chips: they are neither drawn nor clicked).
+    static Geometry geometry(const MenuState& s, float win_w, float win_h, float ui, int category, int selected,
+                             int capture = -1, int focus = -1);
     static ntr::Rect panel(float win_w, float win_h, float ui);
+    int bind_focus_shown() const;  // the pad editor's chosen DS button, while its row is the one chosen (else -1)
     static MenuResult choose(int row, int choice, MenuState& s);
     void draw_panel(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, float fps) const;
 };

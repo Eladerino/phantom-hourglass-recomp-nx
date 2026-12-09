@@ -7,6 +7,10 @@
 #include "achievement_view.hpp"
 #include "ntr/rom.hpp"
 
+namespace ntr::dev {
+class Adapter;
+}
+
 namespace ntr::game {
 
 // The recompiler config folder for this dump, under config/ (one per release: "azee", "azep"; "bkie", "bkip",
@@ -21,5 +25,9 @@ void* find_hook(const char* name);
 bool achievements(AchievementsSnapshot& out);
 // Clears the achievements unlocked so far (nothing without achievements).
 void reset_achievements();
+
+// The game's side of the developer menu (dev_menu.hpp: where the player is, warps, the debug overlay's lines), for
+// --dev; never null (a game with fewer tools returns an adapter that offers less, e.g. no warps).
+ntr::dev::Adapter* dev_tools();
 
 }  // namespace ntr::game
