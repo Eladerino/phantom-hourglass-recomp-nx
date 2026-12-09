@@ -11,6 +11,7 @@ namespace ntr::dev {
 bool row_shown(int row, const State& s) {
     if (!s.on || row < 0 || row >= kRowCount) return false;
     if (row == kWarp || row == kWarpPlace) return !s.warps.empty();  // (a game without warps yet: no warp rows)
+    if (row == kFlagDiff) return s.flag_diff;
     return true;
 }
 
@@ -31,6 +32,14 @@ RowView row(int row, const State& s) {
         case kSpeed: return {"Game speed", {"1x", "2x", "4x", "Max"}, std::clamp(s.speed, 0, 3), {true, true, true, true}};
         case kActions:
             return {"", {"Debug save", "Debug load", "Bug report", "Open log"}, -1, {true, true, true, true}};
+        // The flag diff: a copy of the game's flag words, then which bits changed since (written to the log; the count
+        // here). For finding the bit an item, an event or a track sets: snapshot, do it in the game, compare.
+        case kFlagDiff: {
+            const std::string label = s.flag_changes < 0 ? std::string("Flag diff (snapshot, play, compare; see the log)")
+                                                         : "Flag diff: " + std::to_string(s.flag_changes) +
+                                                               " bits changed (see the log)";
+            return {label, {"Snapshot", "Compare"}, -1, {true, true}};
+        }
         // Warp: the destination (previous, its name, next), then arm / cancel; the room (map) and entrance in it.
         // Armed, the next exit the player takes leads there instead.
         case kWarp: {
@@ -68,6 +77,7 @@ Action choose(int row, int choice, State& s) {
             a = choice == 0 ? Action::DebugSave : choice == 1 ? Action::DebugLoad : choice == 2 ? Action::ReportBug
                                                                                                  : Action::OpenLog;
             break;
+        case kFlagDiff: a = choice == 0 ? Action::FlagSnapshot : Action::FlagCompare; break;
         case kWarp: {
             const int n = int(s.warps.size());
             if (n == 0) a = Action::None;

@@ -2198,6 +2198,7 @@ int main(int argc, char** argv) {
     shared.state_dir = data_dir / "states";
     // Developer: the test state library on the menu (--dev, or dev=1 by hand), and a state to start from.
     const bool dev = dev_arg || settings.dev;
+    ntr::game::dev_tools()->set_on(dev);
     ntr::dev::Adapter& dev_tools = *ntr::game::dev_tools();
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
                                                        : std::vector<ntr::dev::TestState>{};
@@ -2379,6 +2380,8 @@ int main(int argc, char** argv) {
             ms.dev.warps = ntr::dev::warp_labels(dev_tools.warps());
             ms.dev.warp = dev_pick.warp, ms.dev.warp_room = dev_pick.warp_room, ms.dev.warp_entrance = dev_pick.warp_entrance;
             ms.dev.warp_armed = dev_tools.warp_armed();
+            ms.dev.flag_diff = dev_tools.has_flag_diff();
+            ms.dev.flag_changes = dev_pick.flag_changes;
         }
         if (menu.page == 2) ms.achievements = shared.achievements.snapshot();
         if (dev) {  // (for the game thread, which draws the menu)
@@ -2437,6 +2440,19 @@ int main(int argc, char** argv) {
         }
         // Developer (dev_menu.hpp): the choices kept, then what a row asked for.
         const ntr::dev::Action act = r == ntr::MenuResult::Dev && dev ? ms.dev.action : ntr::dev::Action::None;
+        // The flag diff (the inspector): a copy of the game's flag words, then the bits changed since, to the log.
+        if (act == ntr::dev::Action::FlagSnapshot) {
+            ntr::game::dev_tools()->flag_snapshot();
+            dev_pick.flag_changes = -1;
+            shared.say("Flags copied. Play, then Compare");
+        }
+        if (act == ntr::dev::Action::FlagCompare) {
+            const std::vector<std::string> changes = ntr::game::dev_tools()->flag_compare();
+            dev_pick.flag_changes = int(changes.size());
+            std::fprintf(stderr, "dev: flag diff: %zu bits changed\n", changes.size());
+            for (const std::string& c : changes) std::fprintf(stderr, "dev:   %s\n", c.c_str());
+            shared.say(std::to_string(changes.size()) + " flag bits changed (in the log)");
+        }
         if (dev) {
             dev_pick.test_state = ms.dev.test_state;
             dev_pick.warp = ms.dev.warp, dev_pick.warp_room = ms.dev.warp_room, dev_pick.warp_entrance = ms.dev.warp_entrance;

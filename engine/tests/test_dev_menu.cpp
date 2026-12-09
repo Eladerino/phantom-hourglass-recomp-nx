@@ -149,6 +149,23 @@ void overlay() {
     CHECK(overlay_layout({}, 800, 600, 1).lines.empty());
 }
 
+// The flag diff row: only for a game that has it; Snapshot and Compare; the count once compared.
+void flag_diff_row() {
+    State s;
+    s.on = true;
+    CHECK(!row_shown(kFlagDiff, s));
+    s.flag_diff = true;
+    CHECK(row_shown(kFlagDiff, s));
+    RowView v = row(kFlagDiff, s);
+    CHECK(v.choices.size() == 2 && v.enabled[0] && v.enabled[1]);
+    CHECK(choose(kFlagDiff, 0, s) == Action::FlagSnapshot && s.action == Action::FlagSnapshot);
+    CHECK(choose(kFlagDiff, 1, s) == Action::FlagCompare);
+    s.flag_changes = 3;
+    CHECK(row(kFlagDiff, s).label.find("3 bits changed") != std::string::npos);
+    s.on = false;
+    CHECK(!row_shown(kFlagDiff, s));
+}
+
 }  // namespace
 
 int main() {
@@ -156,6 +173,7 @@ int main() {
     test_states();
     debug_rows();
     warp_rows();
+    flag_diff_row();
     library();
     overlay();
     if (failures) std::fprintf(stderr, "%d check(s) failed\n", failures);
