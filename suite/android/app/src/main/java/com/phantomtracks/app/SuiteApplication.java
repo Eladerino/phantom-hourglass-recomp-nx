@@ -53,7 +53,7 @@ public final class SuiteApplication extends NtrApplication {
     protected GameConfig createGameConfig() {
         return new GameConfig.Builder()
                 .gameId("ph")
-                .accentColor(0xFFF5A524)
+                .accentColor(0xFF22B8CF)
                 .mainLibName("ph_main")
                 .builderLibName("ntrbuild")
                 .builderAssetDir("ntrbuild")
@@ -64,6 +64,7 @@ public final class SuiteApplication extends NtrApplication {
                 .updateRepo(BuildConfig.UPDATE_REPO)
                 .title("The Legend of Zelda\nPhantom Hourglass")
                 .shortTitle("Phantom Hourglass")
+                .subtitle("Sail the World of the Ocean King with native widescreen, HD text, and full controller support.")
                 .reportGameName("Phantom Hourglass (Phantom Tracks)")
                 .issuesUrl("https://github.com/dguillot-gh/phantom-tracks/issues/new")
                 .updaterApkName("PhantomTracks.apk")
@@ -113,7 +114,7 @@ public final class SuiteApplication extends NtrApplication {
         final GameConfig ph = createGameConfig();
         final GameConfig st = new GameConfig.Builder()
                 .gameId("st")
-                .accentColor(0xFF38BDF8)
+                .accentColor(0xFFF59E0B)
                 .mainLibName("st_main")
                 .builderLibName("ntrbuild")
                 .builderAssetDir("ntrbuild")
@@ -124,6 +125,7 @@ public final class SuiteApplication extends NtrApplication {
                 .updateRepo(BuildConfig.UPDATE_REPO)
                 .title("The Legend of Zelda\nSpirit Tracks")
                 .shortTitle("Spirit Tracks")
+                .subtitle("Ride the Spirit Tracks across New Hyrule with dual-screen 3D, upscaled rendering, and custom controls.")
                 .reportGameName("Spirit Tracks (Phantom Tracks)")
                 .issuesUrl("https://github.com/dguillot-gh/phantom-tracks/issues/new")
                 .updaterApkName("PhantomTracks.apk")

@@ -26,7 +26,8 @@
 // otherwise. --load-state FILE: loads that state as the game starts (a path, or a name in teststates/), for scripted
 // tests; it needs no --dev. --warp COURSE [MAP [ENTRANCE]]: arms the developer warp (course id or internal name from
 // zeldaret/ph docs/courses.md, e.g. 28 or dngn_flame): the first exit Link takes leads there (ph_warp.hpp); no --dev
-// needed. The Dev category's "Warp to" rows do the same (with --dev).
+// needed. The Dev category's "Warp to" rows do the same (with --dev). The Dev category's rows and the debug overlay are
+// the engine's, shared with Spirit Tracks (dev_menu.hpp); this game's side is ph_dev.cpp.
 // --join-screens (a test, off by default; join_screens=1 in settings.ini): two-screen 3D shown joined (ffcc_join_screens).
 // --pad-mode: the Controls setting for this run (a scripted test starts from the defaults, Auto, which uses Button
 // actions' pointer only while a controller is connected; controller: the script's D-pad and A drive the pointer).
@@ -62,6 +63,8 @@
 
 #include "cpu_info.hpp"
 #include "achievements.hpp"
+#include "dev_menu.hpp"
+#include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
 #include "log_file.hpp"
@@ -81,7 +84,7 @@
 #endif
 #include "ph_hooks.hpp"
 #include "ph_temple.hpp"
-#include "ph_warp.hpp"
+#include "ph_warp.hpp"  // (the Android menu's warp rows)
 #include "ph_text.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
@@ -277,33 +280,6 @@ uint8_t resolve_language(int lang, bool europe) {
     return uint8_t(kLangEn);
 }
 
-// ---- the developer test state library: teststates/*.state in the data folder -------------------------------------
-// Each state's label: the first line of a .txt of the same name beside it, else the file name. Sorted by file name.
-struct TestState {
-    fs::path file;
-    std::string label;
-};
-
-std::vector<TestState> list_test_states(const fs::path& data_dir) {
-    std::vector<TestState> out;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(data_dir / "teststates", ec)) {
-        if (!e.is_regular_file(ec) || e.path().extension() != ".state") continue;
-        TestState t{e.path(), e.path().stem().string()};
-        fs::path txt = e.path();
-        txt.replace_extension(".txt");
-        if (std::ifstream f(txt); f) {
-            std::string line;
-            if (std::getline(f, line) && !line.empty()) {
-                if (line.back() == '\r') line.pop_back();
-                if (!line.empty()) t.label = line;
-            }
-        }
-        out.push_back(std::move(t));
-    }
-    std::sort(out.begin(), out.end(), [](const TestState& a, const TestState& b) { return a.file < b.file; });
-    return out;
-}
 // melonDS (engine/third_party/CMakeLists.txt): two-screen 3D shown joined (a projection offset clamp; Spirit Tracks')
 extern "C" int ffcc_join_screens;
 
@@ -318,7 +294,6 @@ struct Settings {
     int scale = 4;        // its internal resolution
     int slot = 1;         // the save state slot chosen (1-12)
     int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    bool stretch = false; // the picture stretched over the whole window (else the DS's shape, with bars)
     bool stick = false;   // the analog stick moves Link (a gamepad's left stick, the phone's on-screen stick)
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
@@ -348,11 +323,10 @@ Settings load_settings(const fs::path& p) {
         else if (k == "fullscreen") s.fullscreen = v == "1";
         else if (k == "smooth") s.smooth = v == "1";
         else if (k == "fps") s.fps = v == "1";
-        else if (k == "renderer") s.gpu = v == "gpu" || v == "compute", s.compute = v == "compute";
+        else if (k == "renderer") s.gpu = v == "gpu" || v == "opengl" || v == "compute", s.compute = v == "compute";
         else if (k == "scale") s.scale = std::atoi(v.c_str());
         else if (k == "slot") s.slot = std::clamp(std::atoi(v.c_str()), 1, kSlots);
         else if (k == "fps_corner") s.fps_corner = std::clamp(std::atoi(v.c_str()), 0, 3);
-        else if (k == "stretch") s.stretch = v == "1";
         else if (k == "stick") s.stick = v == "1";
         else if (k == "wide") s.wide = v == "1";
         else if (k == "wide_mode") s.wide_mode = std::clamp(std::atoi(v.c_str()), 1, 3);
@@ -397,7 +371,6 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "scale=" << s.scale << "\n";
     f << "slot=" << s.slot << "\n";
     f << "fps_corner=" << s.fps_corner << "\n";
-    f << "stretch=" << (s.stretch ? 1 : 0) << "\n";
     f << "stick=" << (s.stick ? 1 : 0) << "\n";
     f << "wide=" << (s.wide ? 1 : 0) << "\n";
     f << "wide_mode=" << s.wide_mode << "\n";
@@ -584,8 +557,8 @@ struct Shared {
     // A test state to load (developer: the menu's Jump to, or --load-state), by the main thread; empty: none.
     std::mutex test_state_mutex;
     fs::path test_state_load;
-    // The menu's developer rows (dev, the test states, debug, warp) as the main thread last built them: the game
-    // thread draws the menu from its own state, which has none of them.
+    // The menu's developer rows (the test states, debug, warp: dev_menu.hpp) as the main thread last built them: the
+    // game thread draws the menu from its own state, which has none of them.
 #ifndef __ANDROID__
     std::mutex dev_menu_mutex;
     ntr::MenuState dev_menu{};
@@ -799,7 +772,8 @@ public:
         last_blow_ = any_blow;
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
-        ph::warp::frame([this](uint32_t a) { return rt_->peek32(a); });  // (where Link is: the debug overlay)
+        // (developer: where Link is, for the debug overlay and the warp; dev_menu.hpp)
+        ntr::game::dev_tools()->frame([this](uint32_t a) { return rt_->peek32(a); });
         if (const uint32_t picker = ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, live ? held | pressed : 0u))
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)
         rt_->set_buttons(held, pressed);
@@ -1081,7 +1055,7 @@ private:
         const bool two_displays = ntr::second::begin(second_w, second_h);
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
-                                                           ntr::second::layer(), view.stretch, extra,
+                                                           ntr::second::layer(), false, extra,
                                                            dual_3d_ ? 2 : frame.wide_layer);
             v = d.views;
             const int sl = d.second_layer;
@@ -1093,7 +1067,7 @@ private:
             ntr::second::end();
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
-            v = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
+            v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         gl_->begin(w, h);
         if (v.top_shown) {
@@ -1214,15 +1188,9 @@ private:
                           ntr::pad::game_fps10.load() % 10, debug_total_ms_, debug_game_ms_, speeds[std::clamp(s_.debug_speed.load(), 0, 3)],
                           s_.debug_hold.load() ? "  PAUSED" : "");
             lines.push_back(line);
-            lines.push_back(ph::warp::where_text());  // (the game's course and map)
-            if (std::string armed = ph::warp::armed_text(); !armed.empty()) lines.push_back(std::move(armed));
+            ntr::game::dev_tools()->overlay_lines(lines);  // (the game's course and map, a warp armed)
             lines.push_back(s_.debug_about);
-            const float size = 10 * ui;
-            size_t longest = 1;
-            for (const std::string& l : lines) longest = std::max(longest, l.size());
-            gl_->fill({4 * ui, 4 * ui, size * float(longest) + 8 * ui, (size + 4 * ui) * float(lines.size()) + 6 * ui}, 0xB0000000);
-            for (size_t i = 0; i < lines.size(); i++)
-                gl_->text(8 * ui, 8 * ui + float(i) * (size + 4 * ui), size, lines[i], 0xFFFFFF80);
+            ntr::dev::draw_overlay(*gl_, lines, float(w), float(h), ui);  // (wrapped to fit the window)
             const auto outline = [&](const ntr::Rect& r, uint32_t argb) {
                 const float t = 2 * ui;
                 gl_->fill({r.x, r.y, r.w, t}, argb);
@@ -1269,7 +1237,6 @@ private:
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),
                              view.slot, times_};
             ms.fps_corner = view.fps_corner;
-            ms.stretch = view.stretch;
             ms.resume_time = resume_time_;
             ms.stick = view.stick;
             ms.wide = view.wide;
@@ -1289,11 +1256,7 @@ private:
             ms.rom_patched = s_.rom_patched;
             {
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
-                const ntr::MenuState& d = s_.dev_menu;
-                ms.dev = d.dev, ms.test_states = d.test_states, ms.test_state = d.test_state;
-                ms.debug_overlay = d.debug_overlay, ms.debug_speed = d.debug_speed, ms.debug_hold = d.debug_hold;
-                ms.warp_courses = d.warp_courses, ms.warp_course = d.warp_course, ms.warp_map = d.warp_map;
-                ms.warp_entrance = d.warp_entrance, ms.warp_armed = d.warp_armed;
+                ms.dev = s_.dev_menu.dev;
             }
             if (page == 2) ms.achievements = s_.achievements.snapshot();
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
@@ -1937,6 +1900,8 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
             {"Performance log (developer)", {"Off", "On"}, s.perf_log ? 1 : 0, {true, true}},
             {"Dev menu (developer)", {"Off", "On"}, s.dev ? 1 : 0, {true, true}},
         };
+        v.has_controls = true;
+        v.buttons = s.buttons;
         switch (win.run(v)) {
             case ntr::launcher::Action::Quit: return 0;
             case ntr::launcher::Action::Play: return 1;
@@ -1992,6 +1957,10 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
                 save_settings(settings_path, s);
                 break;
             }
+            case ntr::launcher::Action::ControlsChanged:
+                s.buttons = v.buttons;
+                save_settings(settings_path, s);
+                break;
             default: break;
         }
     }
@@ -2270,8 +2239,11 @@ int main(int argc, char** argv) {
     shared.state_dir = data_dir / "states";
     // Developer: the test state library on the menu (--dev, or dev=1 by hand), and a state to start from.
     const bool dev = dev_arg || settings.dev;
-    std::vector<TestState> test_states = dev ? list_test_states(data_dir) : std::vector<TestState>{};
-    [[maybe_unused]] int test_state_pick = 0;
+    ntr::game::dev_tools()->set_on(dev);
+    ntr::dev::Adapter& dev_tools = *ntr::game::dev_tools();
+    std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
+                                                       : std::vector<ntr::dev::TestState>{};
+    [[maybe_unused]] ntr::dev::State dev_pick;  // (the Dev category's choices: test state, warp destination)
     shared.debug_about = std::string(known->game_code) + " " + known->description + "  build " +
 #ifdef PH_BUILD_LABEL
                          PH_BUILD_LABEL;
@@ -2279,19 +2251,17 @@ int main(int argc, char** argv) {
                          "dev";
 #endif  // (the PC menu; Android: --load-state only for now)
     if (!load_state_arg.empty()) {
-        std::error_code ec;
-        fs::path f = load_state_arg;
-        if (!fs::exists(f, ec)) f = data_dir / "teststates" / load_state_arg;
-        if (!fs::exists(f, ec) && f.extension() != ".state") f += ".state";
-        if (!fs::exists(f, ec)) return error_box("--load-state: no such state: " + load_state_arg.string()), 2;
+        const fs::path f = ntr::dev::find_test_state(load_state_arg, data_dir);
+        if (f.empty()) return error_box("--load-state: no such state: " + load_state_arg.string()), 2;
         shared.test_state_load = f;  // (taken by the game thread once it runs)
     }
-    [[maybe_unused]] int warp_pick = 0, warp_map_pick = 0, warp_entrance_pick = 0;  // (the Dev category's Warp to rows)
     if (!warp_arg.empty()) {
-        const int course = ph::warp::parse_course(warp_arg);
-        if (course < 0) return error_box("--warp: no such course: " + warp_arg + " (0-70 or a name such as isle_main)"), 2;
-        ph::warp::arm(course, warp_map_arg, warp_entrance_arg);
-        warp_pick = course, warp_map_pick = warp_map_arg, warp_entrance_pick = warp_entrance_arg;
+        const int to = dev_tools.find_warp(warp_arg);
+        std::string why;
+        if (to < 0) return error_box("--warp: no such course: " + warp_arg + " (0-70 or a name such as isle_main)"), 2;
+        if (!dev_tools.warp(to, warp_map_arg, warp_entrance_arg, ntr::dev::WarpMode::Armed, why))
+            return error_box("--warp: " + why), 2;
+        dev_pick.warp = to, dev_pick.warp_room = warp_map_arg, dev_pick.warp_entrance = warp_entrance_arg;
     }
     shared.join_screens = settings.join_screens;
     shared.achievements.load(data_dir / "saves" / "achievements.txt", read_only_save || testing);
@@ -2423,7 +2393,6 @@ int main(int argc, char** argv) {
         ntr::MenuState ms{settings.layout, settings.gpu, settings.scale, settings.smooth, settings.fps,
                          settings.fullscreen, shared.gpu_failed.load(), settings.slot, slot_times(shared.state_dir)};
         ms.fps_corner = settings.fps_corner;
-        ms.stretch = settings.stretch;
         ms.resume_time = resume_time(shared.state_dir);
         ms.stick = settings.stick;
         ms.wide = settings.wide;
@@ -2441,17 +2410,19 @@ int main(int argc, char** argv) {
         ms.pad_play = settings.pad_play;
         ms.pad_mode = settings.pad_mode;
         ms.rom_patched = rom_patched;
-        ms.dev = dev;
+        ms.dev.on = dev;
         if (dev) {
-            if (menu.category == 4) test_states = list_test_states(data_dir);  // (files added while it runs show up)
-            for (const TestState& t : test_states) ms.test_states.push_back(t.label);
-            ms.test_state = test_state_pick;
-            ms.debug_overlay = shared.debug_overlay.load();
-            ms.debug_speed = shared.debug_speed.load();
-            ms.debug_hold = shared.debug_hold.load();
-            for (int c = 0; c < ph::warp::kCourseCount; c++) ms.warp_courses.push_back(ph::warp::course_label(c));
-            ms.warp_course = warp_pick, ms.warp_map = warp_map_pick, ms.warp_entrance = warp_entrance_pick;
-            ms.warp_armed = ph::warp::armed();
+            // (files added while it runs show up)
+            if (menu.category == ntr::Menu::dev_category()) test_states = ntr::dev::list_test_states(data_dir);
+            for (const ntr::dev::TestState& t : test_states) ms.dev.test_states.push_back(t.label);
+            ms.dev.test_state = dev_pick.test_state;
+            ms.dev.overlay = shared.debug_overlay.load();
+            ms.dev.speed = shared.debug_speed.load();
+            ms.dev.warps = ntr::dev::warp_labels(dev_tools.warps());
+            ms.dev.warp = dev_pick.warp, ms.dev.warp_room = dev_pick.warp_room, ms.dev.warp_entrance = dev_pick.warp_entrance;
+            ms.dev.warp_armed = dev_tools.warp_armed();
+            ms.dev.flag_diff = dev_tools.has_flag_diff();
+            ms.dev.flag_changes = dev_pick.flag_changes;
         }
         if (menu.page == 2) ms.achievements = shared.achievements.snapshot();
         if (dev) {  // (for the game thread, which draws the menu)
@@ -2470,7 +2441,7 @@ int main(int argc, char** argv) {
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
         settings.smooth = ms.smooth, settings.fps = ms.fps, settings.slot = ms.slot;
-        settings.fps_corner = ms.fps_corner, settings.stretch = ms.stretch;
+        settings.fps_corner = ms.fps_corner;
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
@@ -2508,33 +2479,49 @@ int main(int argc, char** argv) {
             shared.state_load = kResumeSlot;
             menu.open = false;
         }
-        test_state_pick = ms.test_state;
-        if (dev) warp_pick = ms.warp_course, warp_map_pick = ms.warp_map, warp_entrance_pick = ms.warp_entrance;
-        if (r == ntr::MenuResult::WarpArm && dev) {
-            ph::warp::arm(warp_pick, warp_map_pick, warp_entrance_pick);
-            menu.open = false;  // (back to the game: take any exit)
+        // Developer (dev_menu.hpp): the choices kept, then what a row asked for.
+        const ntr::dev::Action act = r == ntr::MenuResult::Dev && dev ? ms.dev.action : ntr::dev::Action::None;
+        // The flag diff (the inspector): a copy of the game's flag words, then the bits changed since, to the log.
+        if (act == ntr::dev::Action::FlagSnapshot) {
+            ntr::game::dev_tools()->flag_snapshot();
+            dev_pick.flag_changes = -1;
+            shared.say("Flags copied. Play, then Compare");
         }
-        if (r == ntr::MenuResult::WarpCancel && dev) ph::warp::disarm();
-        if (dev) menu_state();  // (the rows as changed, for the menu drawn next)
+        if (act == ntr::dev::Action::FlagCompare) {
+            const std::vector<std::string> changes = ntr::game::dev_tools()->flag_compare();
+            dev_pick.flag_changes = int(changes.size());
+            std::fprintf(stderr, "dev: flag diff: %zu bits changed\n", changes.size());
+            for (const std::string& c : changes) std::fprintf(stderr, "dev:   %s\n", c.c_str());
+            shared.say(std::to_string(changes.size()) + " flag bits changed (in the log)");
+        }
         if (dev) {
-            shared.debug_overlay = ms.debug_overlay;
-            shared.debug_speed = ms.debug_speed;
-            if (ms.debug_hold && !shared.debug_hold.load()) menu.open = false;  // (the paused game thread draws the menu)
-            shared.debug_hold = ms.debug_hold;
+            dev_pick.test_state = ms.dev.test_state;
+            dev_pick.warp = ms.dev.warp, dev_pick.warp_room = ms.dev.warp_room, dev_pick.warp_entrance = ms.dev.warp_entrance;
+            shared.debug_overlay = ms.dev.overlay;
+            shared.debug_speed = ms.dev.speed;
         }
-        if (r == ntr::MenuResult::DebugSave && dev) shared.state_save = kDebugSlot;
-        if (r == ntr::MenuResult::DebugLoad && dev) {
+        if (act == ntr::dev::Action::WarpArm) {
+            std::string why;
+            if (dev_tools.warp(dev_pick.warp, dev_pick.warp_room, dev_pick.warp_entrance, ntr::dev::WarpMode::Armed, why))
+                menu.open = false;  // (back to the game: take any exit)
+            else
+                shared.say("Warp: " + why);
+        }
+        if (act == ntr::dev::Action::WarpCancel) dev_tools.cancel_warp();
+        if (dev) menu_state();  // (the rows as changed, for the menu drawn next)
+        if (act == ntr::dev::Action::DebugSave) shared.state_save = kDebugSlot;
+        if (act == ntr::dev::Action::DebugLoad) {
             shared.state_load = kDebugSlot;
             menu.open = false;
         }
-        if (r == ntr::MenuResult::OpenLog && dev) {
+        if (act == ntr::dev::Action::OpenLog) {
             std::error_code ec;
             const auto u8 = fs::absolute(data_dir / "log.txt", ec).generic_u8string();
             const std::string url = "file:///" + std::string(u8.begin(), u8.end());
             if (!SDL_OpenURL(url.c_str())) shared.say("Cannot open " + url);
         }
-        if (r == ntr::MenuResult::LoadTestState && !test_states.empty()) {  // (developer: back to the game to see it)
-            const size_t at = size_t(std::clamp(ms.test_state, 0, int(test_states.size()) - 1));
+        if (act == ntr::dev::Action::LoadTestState && !test_states.empty()) {  // (back to the game to see it)
+            const size_t at = size_t(std::clamp(ms.dev.test_state, 0, int(test_states.size()) - 1));
             std::lock_guard<std::mutex> lock(shared.test_state_mutex);
             shared.test_state_load = test_states[at].file;
             menu.open = false;
@@ -2718,7 +2705,7 @@ int main(int argc, char** argv) {
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
                     if (testing) break;
-                    if (menu.open && menu.page == 2) {
+                    if (menu.open && (menu.page == 0 || menu.page == 2)) {
                         ntr::MenuState ms = menu_state();
                         menu.wheel(e.wheel.y, ms);
                         publish(false);
@@ -2885,7 +2872,51 @@ int main(int argc, char** argv) {
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
             changed = true;
         }
-        if (const int want = ntr::pad::stretch.exchange(-1); want >= 0) settings.stretch = want != 0, changed = true;
+        if (ntr::pad::key_map_new.exchange(false)) {
+            std::lock_guard<std::mutex> lock(ntr::pad::key_map_mutex);
+            ntr::parse_key_map(ntr::pad::key_map_text, settings.buttons);
+            changed = true;
+        }
+        if (dev) {
+            ntr::pad::dev_enabled.store(true);
+            if (const int want = ntr::pad::debug_overlay_req.exchange(-1); want >= 0) shared.debug_overlay = (want != 0);
+            if (const int want = ntr::pad::debug_speed_req.exchange(-1); want >= 0 && want <= 3) shared.debug_speed = want;
+            if (const int want = ntr::pad::debug_hold_req.exchange(-1); want >= 0) shared.debug_hold = (want != 0);
+            if (ntr::pad::debug_step_req.exchange(0) > 0 && shared.debug_hold.load()) shared.debug_step = true;
+            if (ntr::pad::debug_save_req.exchange(false)) shared.state_save = kDebugSlot;
+            if (ntr::pad::debug_load_req.exchange(false)) shared.state_load = kDebugSlot;
+            if (ntr::pad::warp_cancel_req.exchange(false)) ph::warp::disarm();
+            if (const int wc = ntr::pad::warp_arm_course_req.exchange(-1); wc >= 0) {
+                const int we = std::max(0, ntr::pad::warp_arm_exit_req.exchange(-1));
+                ph::warp::arm(wc, we >> 8, we & 0xFF);
+            }
+            {
+                std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+                if (!ntr::pad::load_test_state_req.empty()) {
+                    const std::string req = std::move(ntr::pad::load_test_state_req);
+                    ntr::pad::load_test_state_req.clear();
+                    test_states = ntr::dev::list_test_states(data_dir);
+                    for (const auto& t : test_states) {
+                        if (t.label == req || t.file.filename().string() == req) {
+                            std::lock_guard<std::mutex> sl(shared.test_state_mutex);
+                            shared.test_state_load = t.file;
+                            break;
+                        }
+                    }
+                }
+                if (ntr::pad::test_states_list.empty()) {
+                    for (const auto& t : test_states) ntr::pad::test_states_list.push_back(t.label);
+                }
+                if (ntr::pad::warp_courses_list.empty()) {
+                    for (int c = 0; c < ph::warp::kCourseCount; c++)
+                        ntr::pad::warp_courses_list.push_back(ph::warp::course_label(c));
+                }
+                ntr::pad::warp_armed_text = ph::warp::armed() ? "Armed" : "";
+            }
+            ntr::pad::debug_overlay_state.store(shared.debug_overlay.load());
+            ntr::pad::debug_speed_state.store(shared.debug_speed.load());
+            ntr::pad::debug_hold_state.store(shared.debug_hold.load());
+        }
         if (const int want = ntr::pad::wide_mode.exchange(-1); want >= 0 && want <= 3) {
             const bool on = want != 0;
             const int mode = on ? want : settings.wide_mode;
@@ -2930,14 +2961,14 @@ int main(int argc, char** argv) {
             int sw = 0, sh = 0;
             ntr::second::size(sw, sh);
             const ntr::DualViews d = ntr::compute_views_dual(float(win_pw), float(win_ph), float(sw), float(sh),
-                                                           ntr::second::layer(), settings.stretch, wide_extra, wide_layer);
+                                                           ntr::second::layer(), false, wide_extra, wide_layer);
             views = d.views;
             float sx = 0, sy = 0;  // a finger on the second display, when it shows the touch screen (the AYN Thor)
             if (d.second_layer == 1 && !menu_open && ntr::second::finger(sx, sy) && d.second.w > 0 && d.second.contains(sx, sy))
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            views = ntr::compute_views(float(win_pw), float(win_ph), shown, settings.stretch, wide_extra, wide_layer);
+            views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
         }
         std::array<ntr::HudMove, 32> hud{};
         int hud_count = 0;

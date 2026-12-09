@@ -67,9 +67,6 @@ public final class NativeInput {
     /** Where the FPS counter sits on the picture: 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
     public static native void nativeSetFpsCorner(int corner);
 
-    /** The picture stretched over the whole screen (on), or at the DS's shape with bars beside it (off). */
-    public static native void nativeSetStretch(boolean on);
-
     /** Developer option, for testing only: the game runs as fast as it can (no 60 fps limit) and without sound.
      *  Not saved: every start of the app is paced again (unpacedOn mirrors it for the menu). */
     public static native void nativeSetUnpaced(boolean on);
@@ -146,4 +143,29 @@ public final class NativeInput {
 
     /** Enable/disable optional Lokomo duet auto-pass. */
     public static native void nativeSetFluteAutoDuet(boolean on);
+
+    /** 3D fixes bitmask (0..3: bit 1 = fewer seams, bit 2 = stable textures). */
+    public static native void nativeSetFixes(int fixes);
+
+    /** Physical keyboard mapping string ("key_map" as in settings.ini). */
+    public static native void nativeSetKeyMap(String map);
+
+    /** Dev menu state & actions (when --dev / dev=1 is enabled). */
+    public static native boolean nativeIsDevEnabled();
+    public static native boolean nativeDebugOverlay();
+    public static native void nativeSetDebugOverlay(boolean on);
+    public static native int nativeDebugSpeed();
+    public static native void nativeSetDebugSpeed(int idx);
+    public static native boolean nativeDebugHold();
+    public static native void nativeSetDebugHold(boolean on);
+    public static native void nativeDebugStep();
+    public static native void nativeDebugSave();
+    public static native void nativeDebugLoad();
+    public static native String[] nativeTestStates();
+    public static native void nativeLoadTestState(String name);
+    public static native String[] nativeWarpCourses();
+    public static native String nativeWarpWhere();
+    public static native String nativeWarpArmed();
+    public static native void nativeWarpArm(int course, int exitIdx);
+    public static native void nativeWarpCancel();
 }
