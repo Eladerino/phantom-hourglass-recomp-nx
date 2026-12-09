@@ -76,6 +76,7 @@
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "vehicle_binds.hpp"
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
 #include "vehicle_input.hpp"
@@ -291,6 +292,7 @@ struct Settings {
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
     int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
+    ntr::VehicleBinds train_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Train);  // the train's buttons (vehicle_binds.hpp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
@@ -329,6 +331,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
+        else if (k == "train_map") ntr::parse_vehicle_binds(v, ntr::VehicleSet::Train, s.train_binds);
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -368,6 +371,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
+    f << "train_map=" << ntr::vehicle_binds_string(s.train_binds, ntr::VehicleSet::Train) << "\n";
     f << "language=" << language_name(s.language) << "\n";
 }
 
@@ -492,6 +496,7 @@ struct Shared {
     std::atomic<int> mouse_dx{0}, mouse_dy{0};    // relative mouse motion not yet taken by the game thread, 1/256 px
     std::atomic<bool> mouse_right{false};         // the right mouse button held (the mouse turns the train's view then)
     std::atomic<int> train{7};                    // the Train controls settings (Settings::train)
+    std::atomic<uint32_t> train_binds{ntr::pack_vehicle_binds(ntr::default_vehicle_binds(ntr::VehicleSet::Train))};  // (Settings::train_binds)
     ntr::VehicleTouchLink vtouch;                 // the vehicle's touch zones: the main loop's fingers (touch_zones.hpp)
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
@@ -701,8 +706,10 @@ public:
         // own code opens the rail map on Left). With or without Button actions, a patched ROM too.
         const bool train_on = (s_.train.load() & 1) && screen == st::actions::Screen::Train;
         ntr::pad::vehicle_mode.store(int(train_on ? ntr::VehicleMode::Train : ntr::VehicleMode::None));
-        constexpr uint32_t kTrainKeys = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight | ntr::KeyX;
-        const uint32_t pointer_held = train_on ? held & ~kTrainKeys : held;
+        // (the DS buttons the player gave the train's actions: the launcher's Controls tab, vehicle_binds.hpp)
+        const ntr::VehicleBinds train_binds = ntr::unpack_vehicle_binds(s_.train_binds.load());
+        const uint32_t train_keys = ntr::vehicle_keys(train_binds, ntr::VehicleSet::Train);
+        const uint32_t pointer_held = train_on ? held & ~train_keys : held;
         const float pointer_sx = pointing && live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float pointer_sy = pointing && live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
@@ -717,11 +724,7 @@ public:
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
         if (train_on) {
-            if (held & ntr::KeyUp) vraw_.buttons |= ntr::kVbGearUp;
-            if (held & ntr::KeyDown) vraw_.buttons |= ntr::kVbGearDown;
-            if (held & ntr::KeyLeft) vraw_.buttons |= ntr::kVbSwitchLeft;
-            if (held & ntr::KeyRight) vraw_.buttons |= ntr::kVbSwitchRight;
-            if (held & ntr::KeyX) vraw_.buttons |= ntr::kVbWhistle;
+            vraw_.buttons |= ntr::vehicle_bits(train_binds, ntr::VehicleSet::Train, held);
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
             if (live) s_.vtouch.take(vraw_);  // (the touch zones: the rail, the buttons, the view's taps and drags)
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
@@ -800,7 +803,7 @@ public:
         last_blow_ = blow;
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
-        if (train_on) held &= ~kTrainKeys, pressed &= ~kTrainKeys;  // (the train's controls': see above)
+        if (train_on) held &= ~train_keys, pressed &= ~train_keys;  // (the train's controls': see above)
         rt_->set_buttons(held, pressed);
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
         if (touching)
@@ -2644,6 +2647,7 @@ int main(int argc, char** argv) {
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
         shared.train = settings.train;
+        shared.train_binds = ntr::pack_vehicle_binds(settings.train_binds);
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
             if (settings.stick) {
@@ -2733,6 +2737,12 @@ int main(int argc, char** argv) {
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
+            changed = true;
+        }
+        if (ntr::pad::vehicle_map_new[int(ntr::VehicleSet::Train)].exchange(false)) {
+            std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
+            ntr::parse_vehicle_binds(ntr::pad::vehicle_map_text[int(ntr::VehicleSet::Train)], ntr::VehicleSet::Train,
+                                     settings.train_binds);
             changed = true;
         }
         if (const int want = ntr::pad::stretch.exchange(-1); want >= 0) settings.stretch = want != 0, changed = true;

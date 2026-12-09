@@ -86,6 +86,7 @@
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "vehicle_binds.hpp"
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
 #include "vehicle_input.hpp"
@@ -331,6 +332,8 @@ struct Settings {
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     bool pad_play = true;  // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
+    // The ship's buttons (vehicle_binds.hpp; the launcher's Controls tab): kept for the ship's controls to come.
+    ntr::VehicleBinds boat_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Boat);
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
     bool dev = false;       // developer only, by hand (dev=1): the test state library on the menu (--dev for one run)
     bool join_screens = false;  // a test, off by default: two-screen 3D joined as in Spirit Tracks (join_screens=1)
@@ -372,6 +375,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
+        else if (k == "boat_map") ntr::parse_vehicle_binds(v, ntr::VehicleSet::Boat, s.boat_binds);
         else if (k == "blow_key") {
             const int sc = std::atoi(v.c_str());
             if (sc >= 0 && sc < 512) s.buttons.blow_key = sc;
@@ -412,6 +416,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
+    f << "boat_map=" << ntr::vehicle_binds_string(s.boat_binds, ntr::VehicleSet::Boat) << "\n";
     f << "blow_key=" << s.buttons.blow_key << "\n";
     f << "lid_key=" << s.buttons.lid_key << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
@@ -2880,6 +2885,12 @@ int main(int argc, char** argv) {
         }
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
+        if (ntr::pad::vehicle_map_new[int(ntr::VehicleSet::Boat)].exchange(false)) {
+            std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
+            ntr::parse_vehicle_binds(ntr::pad::vehicle_map_text[int(ntr::VehicleSet::Boat)], ntr::VehicleSet::Boat,
+                                     settings.boat_binds);
+            changed = true;
+        }
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);

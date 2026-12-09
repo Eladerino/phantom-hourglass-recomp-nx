@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "button_map.hpp"
+#include "vehicle_binds.hpp"
 
 namespace ntr::launcher {
 
@@ -81,6 +82,11 @@ struct View {
     std::vector<Option> options;
     bool has_controls = false;
     ntr::ButtonMap buttons = ntr::default_button_map();
+    // The Controls tab's second page beside On foot: the game's vehicle (0 the train, 1 the ship: ntr::VehicleSet; -1
+    // none), its actions' DS buttons, and whether the game drives it yet (false: the page notes they are still to come).
+    int vehicle_set = -1;
+    ntr::VehicleBinds vehicle_binds;
+    bool vehicle_live = true;
     // Universal suite mode: when non-empty, renders SafeHouse-style multi-game rail + per-game Install/Uninstall.
     std::vector<GameEntry> games;
     int selected_game = 0;
@@ -111,7 +117,9 @@ private:
         int tab = -1;        // a settings tab
         int option = -1;     // a setting's row
         int control_ds = -1;      // 0..11 (DsButton) for Controls tab callout rows
-        int control_preset = -1;  // 0=Xbox, 1=Nintendo, 2=Reset
+        int control_preset = -1;  // 0=Xbox, 1=Nintendo, 2=Reset, 3=the vehicle's defaults
+        int control_mode = -1;    // the Controls tab's page chips: 0 On foot, 1 the vehicle
+        int control_action = -1;  // a vehicle action's row (vehicle_binds.hpp)
         std::string text;
         bool enabled = true, primary = false, rail = false;
         std::vector<SDL_FRect> chips;
@@ -147,6 +155,13 @@ private:
     float w_ = 960, h_ = 600;  // the layout's size: at least 960 x 600, the window's shape
     std::vector<SDL_Gamepad*> pads_;
     int page_ = 0, tab_ = 0, focus_ = -1, hover_ = -1, listening_ds_ = -1;
+    int controls_mode_ = 0;        // the Controls tab's page: 0 On foot, 1 the vehicle
+    int listening_action_ = -1;    // a vehicle action waiting for its button
+    std::string listen_note_;      // why the last button pressed for it was not taken
+    void stop_listening() { listening_ds_ = listening_action_ = -1, listen_note_.clear(); }
+    // A vehicle action takes the DS button a pad button / key is; false (and a note) for one that is no DS button.
+    bool bind_action_pad(View& v, int pad);
+    bool bind_action_key(View& v, int scancode);
     int stick_dx_ = 0, stick_dy_ = 0;
     uint64_t stick_next_ms_ = 0;
     bool keys_ = false;  // the focus ring shows (keyboard or gamepad in use)

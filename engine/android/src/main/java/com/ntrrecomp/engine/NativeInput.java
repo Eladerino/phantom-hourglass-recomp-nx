@@ -45,6 +45,8 @@ public final class NativeInput {
 
     /** The pad editor's controller map (PadMap's text: the gamepad button each DS button is). */
     public static native void nativeSetPadMap(String map);
+    /** A vehicle's buttons (VehicleMap's text: the DS button each action is); set: 0 the train, 1 the ship. */
+    public static native void nativeSetVehicleMap(int set, String map);
 
     /** Button actions: controller and on-screen buttons. */
     public static native void nativeSetPadPlay(boolean on);

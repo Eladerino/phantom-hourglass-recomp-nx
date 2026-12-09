@@ -138,7 +138,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // whistle; and the two choices of how.
     {
         const bool on = (s.train & 1) != 0;
-        r[kTrain] = {"Train: D-pad gears/switch, X whistle", {"Off", "On"}, on ? 1 : 0, {true, true}, {}, {}};
+        r[kTrain] = {"Train: button controls", {"Off", "On"}, on ? 1 : 0, {true, true}, {}, {}};
         r[kTrainDetent] = {"Train: stop before reverse", {"Off", "On"}, (s.train & 2) ? 1 : 0, {on, on}, {}, {}};
         r[kTrainQueue] = {"Train: choose switch ahead", {"Off", "On"}, (s.train & 4) ? 1 : 0, {on, on}, {}, {}};
     }

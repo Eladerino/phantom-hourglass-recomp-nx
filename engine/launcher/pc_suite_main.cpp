@@ -36,6 +36,7 @@
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
 #include "pc_launcher.hpp"
+#include "vehicle_binds.hpp"
 #ifdef NTR_PC_CLANG
 #include "pc_optimizer.hpp"
 #endif
@@ -575,6 +576,17 @@ int main(int argc, char* argv[]) {
             ntr::parse_pad_map(it->second, view.buttons);
         if (auto it = merged_cfg.find("key_map"); it != merged_cfg.end() && !it->second.empty())
             ntr::parse_key_map(it->second, view.buttons);
+        // The Controls tab's vehicle page: Spirit Tracks's train; Phantom Hourglass's ship (its controls still to come).
+        view.vehicle_set = std::string(active_desc.id) == "st" ? int(ntr::VehicleSet::Train)
+                           : std::string(active_desc.id) == "ph" ? int(ntr::VehicleSet::Boat)
+                                                                 : -1;
+        view.vehicle_live = view.vehicle_set == int(ntr::VehicleSet::Train);
+        if (view.vehicle_set >= 0) {
+            const ntr::VehicleSet set = ntr::VehicleSet(view.vehicle_set);
+            view.vehicle_binds = ntr::default_vehicle_binds(set);
+            if (auto it = merged_cfg.find(ntr::vehicle_set_key(set)); it != merged_cfg.end() && !it->second.empty())
+                ntr::parse_vehicle_binds(it->second, set, view.vehicle_binds);
+        }
 
         const ntr::launcher::Action act = win.run(view);
         if (act == ntr::launcher::Action::Quit) break;
@@ -605,6 +617,10 @@ int main(int argc, char* argv[]) {
             game_cfg["key_map"] = km;
             sh_cfg["pad_map"] = pm;
             sh_cfg["key_map"] = km;
+            if (view.vehicle_set >= 0) {  // (the game's own: not in the shared file)
+                const ntr::VehicleSet set = ntr::VehicleSet(view.vehicle_set);
+                game_cfg[ntr::vehicle_set_key(set)] = ntr::vehicle_binds_string(view.vehicle_binds, set);
+            }
             save_ini(active_dir / "settings.ini", game_cfg);
             save_ini(shared_ini_path, sh_cfg);
             continue;

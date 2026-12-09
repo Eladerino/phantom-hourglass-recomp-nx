@@ -53,6 +53,7 @@ public final class SuiteApplication extends NtrApplication {
     protected GameConfig createGameConfig() {
         return new GameConfig.Builder()
                 .gameId("ph")
+                .boatControls(true)
                 .accentColor(0xFFF5A524)
                 .mainLibName("ph_main")
                 .builderLibName("ntrbuild")

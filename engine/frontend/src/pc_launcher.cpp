@@ -480,7 +480,10 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
                  kSmall, kGrey);
         else if (v.has_controls && tab_ == 1)
             text(panel.x + 24, panel.y + panel.h - kFooter + 10,
-                 fit("Click any control (or press Enter) then press a gamepad button or key to rebind. Saved automatically.", kSmall, note_w),
+                 fit("Click any control (or press Enter) then press a gamepad button or key to rebind. Saved automatically."
+                     + std::string(v.vehicle_set >= 0 ? " On foot / " : "")
+                     + (v.vehicle_set >= 0 ? std::string(ntr::vehicle_set_name(ntr::VehicleSet(v.vehicle_set))) + ": the controls for each." : ""),
+                     kSmall, note_w),
                  kSmall, kGrey);
         else
             text(panel.x + 24, panel.y + panel.h - kFooter + 10,
@@ -538,7 +541,14 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
         const SDL_FRect panel{kRail + 28, kHeader + 24, w_ - kRail - 56, h_ - kHeader - 48};
         const ntr::PadLayout lay = ntr::pad_layout(v.buttons);
         const char* lay_name = lay == ntr::PadLayout::Xbox ? "Xbox" : lay == ntr::PadLayout::Nintendo ? "Nintendo" : "Custom";
-        text(panel.x + 24, panel.y + 68, std::string("Layout: ") + lay_name, kNote, kGrey);
+        const bool vehicle = controls_mode_ == 1 && v.vehicle_set >= 0;
+        const ntr::VehicleSet vset = ntr::VehicleSet(std::max(0, v.vehicle_set));
+        float chips_end = panel.x + 24;
+        for (const Stop& s : stops)
+            if (s.control_mode >= 0) chips_end = std::max(chips_end, s.at.x + s.at.w + 16.0f);
+        if (!vehicle) text(chips_end, panel.y + 68, std::string("Layout: ") + lay_name, kNote, kGrey);
+        else if (!v.vehicle_live)
+            text(chips_end, panel.y + 68, "Saved for the ship's controls, still to come", kNote, kGrey);
 
         // Find which DS button (if any) is hovered, focused, or currently listening
         int active_ds = listening_ds_;
@@ -546,6 +556,12 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
             active_ds = stops[size_t(hover_)].control_ds;
         if (active_ds < 0 && keys_ && focus_ >= 0 && focus_ < int(stops.size()) && stops[size_t(focus_)].control_ds >= 0)
             active_ds = stops[size_t(focus_)].control_ds;
+        if (vehicle) {  // (the vehicle's page: the action listening, hovered or focused)
+            int act = listening_action_;
+            if (act < 0 && hover_ >= 0 && hover_ < int(stops.size())) act = stops[size_t(hover_)].control_action;
+            if (act < 0 && keys_ && focus_ >= 0 && focus_ < int(stops.size())) act = stops[size_t(focus_)].control_action;
+            active_ds = act >= 0 ? v.vehicle_binds.ds[size_t(act)] : -1;
+        }
 
         // Centered vector controller diagram between left & right callout columns
         const float col_w = 220.0f;
@@ -555,11 +571,59 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
         const float diag_h = panel.h - kFooter - 154.0f;
         draw_controller({diag_x, diag_y, diag_w, diag_h}, v, active_ds);
 
+        // A DS button's controller button and key, as two pills at the right of a row.
+        const auto pills = [&](const Stop& s, int ds, bool lit) {
+            const int pad_b = ds >= 0 ? v.buttons.pad[size_t(ds)] : ntr::kPadNone;
+            const int key_sc = ds >= 0 ? v.buttons.key[size_t(ds)] : 0;
+            std::string pad_str = ds >= 0 ? ntr::pad_short(pad_b) : "-";
+            const char* kn = key_sc > 0 ? SDL_GetScancodeName(SDL_Scancode(key_sc)) : "-";
+            std::string key_str = (kn && *kn) ? kn : "-";
+            if (key_str == "Right Shift") key_str = "RShift";
+            else if (key_str == "Backspace") key_str = "Bksp";
+            else if (key_str == "Return") key_str = "Enter";
+            key_str = fit(key_str, kSmall, 66.0f);
+            const float kw = std::max(34.0f, text_width(key_str, kSmall) + 12.0f);
+            const float pw = std::max(44.0f, text_width(pad_str, kSmall) + 12.0f);
+            const float pill_h = 22.0f;
+            const float py = s.at.y + (s.at.h - pill_h) * 0.5f;
+            const SDL_FRect krect{s.at.x + s.at.w - 8.0f - kw, py, kw, pill_h};
+            const SDL_FRect prect{krect.x - 6.0f - pw, py, pw, pill_h};
+            round_rect(prect, 5, lit ? v.accent : 0x2B3548, 255);
+            text(prect.x + (prect.w - text_width(pad_str, kSmall)) * 0.5f, py + 4.0f, pad_str, kSmall, lit ? kInk : kText);
+            round_rect(krect, 5, 0x161E2E, 255);
+            text(krect.x + (krect.w - text_width(key_str, kSmall)) * 0.5f, py + 4.0f, key_str, kSmall, kGrey);
+        };
+
         // Draw preset chips & callout rows
         for (size_t i = 0; i < stops.size(); i++) {
             const Stop& s = stops[i];
             if (s.rail || s.tab >= 0 || s.option >= 0) continue;
             const bool focus = keys_ && int(i) == focus_, hover = int(i) == hover_ || focus;
+            if (s.control_mode >= 0) {
+                const bool on = s.control_mode == (vehicle ? 1 : 0);
+                if (focus) round_rect({s.at.x - 2, s.at.y - 2, s.at.w + 4, s.at.h + 4}, 8, 0xFFFFFF, 220);
+                round_rect(s.at, 14, on ? v.accent : kChip, on || hover ? 255 : 200);
+                text(s.at.x + (s.at.w - text_width(s.text, kSmall)) * 0.5f, s.at.y + (s.at.h - kSizes[kSmall]) * 0.5f - 1.0f,
+                     s.text, kSmall, on ? kInk : kText);
+                continue;
+            }
+            if (s.control_action >= 0) {
+                const bool listening = listening_action_ == s.control_action;
+                if (listening || focus || hover)
+                    round_rect({s.at.x - 2, s.at.y - 2, s.at.w + 4, s.at.h + 4}, 8, v.accent, listening ? 255 : 180);
+                round_rect(s.at, 6, listening ? 0x222938 : kChip, listening || hover ? 240 : 145);
+                const float ty = s.at.y + (s.at.h - kSizes[kNote]) * 0.5f - 1.0f;
+                if (listening) {
+                    const std::string prompt = listen_note_.empty() ? "Press button / key\xE2\x80\xA6" : listen_note_;
+                    text(s.at.x + 12.0f, ty, fit(prompt, kSmall, s.at.w - 24.0f), kSmall, v.accent);
+                } else {
+                    const ntr::VehicleAction& va = ntr::vehicle_action(vset, s.control_action);
+                    const float label_w = s.at.w - 120.0f;
+                    text(s.at.x + 12.0f, ty, fit(va.label, kNote, label_w), kNote, kText);
+                    pills(s, v.vehicle_binds.ds[size_t(s.control_action)], hover || focus);
+                }
+                continue;
+            }
             if (s.control_preset >= 0) {
                 const bool on = (s.control_preset == 0 && lay == ntr::PadLayout::Xbox) ||
                                 (s.control_preset == 1 && lay == ntr::PadLayout::Nintendo);
@@ -584,33 +648,49 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
                          s.at.y + (s.at.h - kSizes[kSmall]) * 0.5f - 1.0f,
                          prompt, kSmall, v.accent);
                 } else {
-                    const int pad_b = v.buttons.pad[size_t(s.control_ds)];
-                    const int key_sc = v.buttons.key[size_t(s.control_ds)];
-                    std::string pad_str = ntr::pad_short(pad_b);
-                    const char* kn = key_sc > 0 ? SDL_GetScancodeName(SDL_Scancode(key_sc)) : "-";
-                    std::string key_str = (kn && *kn) ? kn : "-";
-                    if (key_str == "Right Shift") key_str = "RShift";
-                    else if (key_str == "Backspace") key_str = "Bksp";
-                    else if (key_str == "Return") key_str = "Enter";
-                    key_str = fit(key_str, kSmall, 66.0f);
-
-                    const float kw = std::max(34.0f, text_width(key_str, kSmall) + 12.0f);
-                    const float pw = std::max(44.0f, text_width(pad_str, kSmall) + 12.0f);
-                    const float pill_h = 22.0f;
-                    const float py = s.at.y + (s.at.h - pill_h) * 0.5f;
-                    const SDL_FRect krect{s.at.x + s.at.w - 8.0f - kw, py, kw, pill_h};
-                    const SDL_FRect prect{krect.x - 6.0f - pw, py, pw, pill_h};
-                    round_rect(prect, 5, (hover || focus) ? v.accent : 0x2B3548, 255);
-                    text(prect.x + (prect.w - text_width(pad_str, kSmall)) * 0.5f, py + 4.0f,
-                         pad_str, kSmall, (hover || focus) ? kInk : kText);
-                    round_rect(krect, 5, 0x161E2E, 255);
-                    text(krect.x + (krect.w - text_width(key_str, kSmall)) * 0.5f, py + 4.0f,
-                         key_str, kSmall, kGrey);
+                    pills(s, s.control_ds, hover || focus);
                 }
             }
         }
 
+        if (vehicle) {
+            // The vehicle's fixed controls, down the right (not rebound: the sticks, the triggers, the pointer).
+            const std::string tap = std::string(ntr::pad_short(v.buttons.pad[ntr::kDsA])) + " / click";
+            const std::vector<std::pair<std::string, std::string>> fixed =
+                vset == ntr::VehicleSet::Train
+                    ? std::vector<std::pair<std::string, std::string>>{{"Lever", "LT / RT"},
+                                                                       {"Look around", "R stick / RMB"},
+                                                                       {"Pointer", "L stick / mouse"},
+                                                                       {"Tap (cannon)", tap}}
+                    : std::vector<std::pair<std::string, std::string>>{{"Steer", "L stick"},
+                                                                       {"Camera", "R stick / RMB"},
+                                                                       {"Cannon", tap}};
+            const float top = panel.y + 104.0f;
+            const float bottom = panel.y + panel.h - kFooter - 50.0f;
+            const float pitch = std::min(46.0f, (bottom - top + 8.0f) / 6.0f);
+            const float row_h = std::clamp(pitch - 8.0f, 28.0f, 36.0f);
+            const float rx = panel.x + panel.w - 20.0f - col_w;
+            for (size_t r = 0; r < fixed.size(); r++) {
+                const SDL_FRect at{rx, top + float(r) * pitch, col_w, row_h};
+                round_rect(at, 6, kChip, 90);
+                text(at.x + 12.0f, at.y + (at.h - kSizes[kNote]) * 0.5f - 1.0f, fixed[r].first, kNote, kGrey);
+                const std::string& b = fixed[r].second;
+                const float bw = text_width(b, kSmall) + 12.0f, ph = 22.0f, py = at.y + (at.h - ph) * 0.5f;
+                const SDL_FRect br{at.x + at.w - 8.0f - bw, py, bw, ph};
+                round_rect(br, 5, 0x161E2E, 255);
+                text(br.x + 6.0f, py + 4.0f, b, kSmall, kGrey);
+            }
+            const float leg_y = panel.y + panel.h - kFooter - 38.0f;
+            text(panel.x + 24.0f, leg_y,
+                 fit(std::string("While driving, these buttons are the ") +
+                         (vset == ntr::VehicleSet::Train ? "train's" : "ship's") +
+                         "; the rest work as on foot. A button is the DS button it is on the On foot page.",
+                     kSmall, panel.w - 48.0f),
+                 kSmall, kGrey);
+        }
+
         // Bottom legend strip (sticks & hotkeys)
+        if (!vehicle) {
         const float leg_y = panel.y + panel.h - kFooter - 38.0f;
         const float leg_w = (panel.w - 48.0f) / 3.0f;
         const char* leg_titles[3] = {"LEFT STICK", "RIGHT STICK", "HOTKEYS"};
@@ -619,6 +699,7 @@ void Window::draw(const View& v, const std::vector<Stop>& stops) {
             const float lx = panel.x + 24.0f + float(c) * leg_w;
             text(lx, leg_y, leg_titles[c], kSmall, kGrey);
             text(lx, leg_y + 16.0f, leg_subs[c], kSmall, kText);
+        }
         }
     }
     if (page_ == 1 && tab_ == files_tab) {  // the Game files rows' titles and details
@@ -829,17 +910,46 @@ std::vector<Window::Stop> Window::layout(const View& v) const {
             y += pitch;
         }
     } else if (v.has_controls && tab_ == 1) {
-        // Preset chips at top right of Controls panel
+        const bool vehicle = controls_mode_ == 1 && v.vehicle_set >= 0;
+        // The page chips at top left: On foot, and the game's vehicle (the train, the ship)
+        if (v.vehicle_set >= 0) {
+            const char* mnames[2] = {"On foot", ntr::vehicle_set_name(ntr::VehicleSet(v.vehicle_set))};
+            float mx = panel.x + 24.0f;
+            for (int m = 0; m < 2; m++) {
+                Stop s;
+                s.control_mode = m;
+                s.text = mnames[m];
+                const float mw = text_width(s.text, kSmall) + 28.0f;
+                s.at = {mx, panel.y + 62.0f, mw, 28.0f};
+                mx += mw + 6.0f;
+                stops.push_back(s);
+            }
+        }
+        // Preset chips at top right of Controls panel (the vehicle's page: its defaults)
         const char* pnames[3] = {"Xbox", "Nintendo", "Reset defaults"};
         const float pwidths[3] = {74.0f, 90.0f, 118.0f};
-        float px = panel.x + panel.w - 24.0f - (pwidths[0] + pwidths[1] + pwidths[2] + 12.0f);
-        for (int p = 0; p < 3; p++) {
+        float px = panel.x + panel.w - 24.0f - (vehicle ? pwidths[2] : pwidths[0] + pwidths[1] + pwidths[2] + 12.0f);
+        for (int p = vehicle ? 2 : 0; p < 3; p++) {
             Stop s;
-            s.control_preset = p;
+            s.control_preset = vehicle ? 3 : p;
             s.text = pnames[p];
             s.at = {px, panel.y + 62.0f, pwidths[p], 28.0f};
             px += pwidths[p] + 6.0f;
             stops.push_back(s);
+        }
+        if (vehicle) {  // the vehicle's actions, down the left (its fixed controls are drawn on the right)
+            const ntr::VehicleSet set = ntr::VehicleSet(v.vehicle_set);
+            const float top = panel.y + 104.0f;
+            const float bottom = panel.y + panel.h - kFooter - 50.0f;
+            const float pitch = std::min(46.0f, (bottom - top + 8.0f) / 6.0f);
+            const float row_h = std::clamp(pitch - 8.0f, 28.0f, 36.0f);
+            for (int r = 0; r < ntr::vehicle_action_count(set); r++) {
+                Stop ls;
+                ls.control_action = r;
+                ls.at = {panel.x + 20.0f, top + float(r) * pitch, 220.0f, row_h};
+                stops.push_back(ls);
+            }
+            return stops;
         }
         // Left & right callout columns (6 rows each)
         static constexpr int kLeftDs[6] = {ntr::kDsL, ntr::kDsSelect, ntr::kDsUp, ntr::kDsDown, ntr::kDsLeft, ntr::kDsRight};
@@ -893,12 +1003,33 @@ void Window::focus_default(const std::vector<Stop>& stops) {
     if (focus_ < 0) focus_ = 0;
 }
 
+bool Window::bind_action_pad(View& v, int pad) {
+    const int ds = ntr::ds_of_pad(v.buttons, pad);
+    if (ds < 0 || v.vehicle_set < 0) {
+        listen_note_ = "Not a DS button: give it one on On foot";
+        return false;
+    }
+    return ntr::bind_vehicle(v.vehicle_binds, ntr::VehicleSet(v.vehicle_set), listening_action_, ds);
+}
+
+bool Window::bind_action_key(View& v, int scancode) {
+    const uint32_t bits = ntr::key_bits(v.buttons, scancode);
+    int ds = -1;
+    for (int d = 0; d < ntr::kDsButtons && ds < 0; d++)
+        if (bits & ntr::ds_bit(d)) ds = d;
+    if (ds < 0 || v.vehicle_set < 0) {
+        listen_note_ = "Not a DS button: give it one on On foot";
+        return false;
+    }
+    return ntr::bind_vehicle(v.vehicle_binds, ntr::VehicleSet(v.vehicle_set), listening_action_, ds);
+}
+
 Action Window::activate(View& v, const std::vector<Stop>& stops, int index) {
     if (index < 0 || index >= int(stops.size())) return Action::None;
     const Stop& s = stops[size_t(index)];
     if (!s.enabled) return Action::None;
     if (s.rail && s.rail_page >= 0) {
-        listening_ds_ = -1;
+        stop_listening();
         if (s.rail_game >= 0 && !v.games.empty() && s.rail_game != v.selected_game) {
             v.selected_game = s.rail_game;
             page_ = 0;
@@ -911,19 +1042,38 @@ Action Window::activate(View& v, const std::vector<Stop>& stops, int index) {
         return Action::None;
     }
     if (s.tab >= 0) {
-        listening_ds_ = -1;
+        stop_listening();
         tab_ = s.tab;
         return Action::None;
     }
+    if (s.control_mode >= 0) {
+        stop_listening();
+        controls_mode_ = s.control_mode;
+        focus_ = index;
+        return Action::None;
+    }
+    if (s.control_preset == 3) {
+        stop_listening();
+        if (v.vehicle_set >= 0) v.vehicle_binds = ntr::default_vehicle_binds(ntr::VehicleSet(v.vehicle_set));
+        return Action::ControlsChanged;
+    }
+    if (s.control_action >= 0) {
+        const int a = listening_action_ == s.control_action ? -1 : s.control_action;
+        stop_listening();
+        listening_action_ = a;
+        return Action::None;
+    }
     if (s.control_preset >= 0) {
-        listening_ds_ = -1;
+        stop_listening();
         if (s.control_preset == 0) v.buttons.pad = ntr::xbox_button_map().pad;
         else if (s.control_preset == 1) v.buttons.pad = ntr::nintendo_button_map().pad;
         else v.buttons = ntr::default_button_map();
         return Action::ControlsChanged;
     }
     if (s.control_ds >= 0) {
-        listening_ds_ = (listening_ds_ == s.control_ds) ? -1 : s.control_ds;
+        const int ds = listening_ds_ == s.control_ds ? -1 : s.control_ds;
+        stop_listening();
+        listening_ds_ = ds;
         return Action::None;
     }
     return s.action;
@@ -1015,11 +1165,20 @@ Action Window::run(View& v) {
                     break;
                 case SDL_EVENT_KEY_DOWN:
                     keys_ = true;
+                    if (listening_action_ >= 0) {
+                        if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
+                            stop_listening();
+                        } else if (bind_action_key(v, int(e.key.scancode))) {
+                            stop_listening();
+                            return Action::ControlsChanged;
+                        }
+                        break;
+                    }
                     if (listening_ds_ >= 0) {
                         if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
-                            listening_ds_ = -1;
+                            stop_listening();
                         } else if (ntr::bind_key(v.buttons, listening_ds_, int(e.key.scancode))) {
-                            listening_ds_ = -1;
+                            stop_listening();
                             return Action::ControlsChanged;
                         }
                         break;
@@ -1047,9 +1206,16 @@ Action Window::run(View& v) {
                     break;
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
                     keys_ = true;
+                    if (listening_action_ >= 0) {
+                        if (bind_action_pad(v, int(e.gbutton.button))) {
+                            stop_listening();
+                            return Action::ControlsChanged;
+                        }
+                        break;
+                    }
                     if (listening_ds_ >= 0) {
                         if (ntr::bind_pad(v.buttons, listening_ds_, int(e.gbutton.button))) {
-                            listening_ds_ = -1;
+                            stop_listening();
                             return Action::ControlsChanged;
                         }
                         break;
@@ -1084,7 +1250,7 @@ Action Window::run(View& v) {
                     }
                     break;
                 case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-                    if (listening_ds_ < 0 &&
+                    if (listening_ds_ < 0 && listening_action_ < 0 &&
                         (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)) {
                         const int val = e.gaxis.value;
                         int& prev = (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) ? stick_dx_ : stick_dy_;
@@ -1146,13 +1312,13 @@ Action Window::run(View& v) {
                                     a = Action::Changed;
                                 }
                         }
-                        if (!hit_any) listening_ds_ = -1;
+                        if (!hit_any) stop_listening();
                     }
                     break;
                 default: break;
             }
             if (page_ != page || tab_ != tab) {  // (another page: its items)
-                listening_ds_ = -1;
+                stop_listening();
                 hover_ = -1;
                 const int keep = focus_;
                 stops = layout(v);

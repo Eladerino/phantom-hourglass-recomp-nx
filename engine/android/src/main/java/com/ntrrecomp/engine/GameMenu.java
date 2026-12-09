@@ -460,9 +460,9 @@ final class GameMenu {
                     NativeInput.nativeSetPadPlay(on);
                 });
         if (cfg.trainControls) {
-            toggle(list, "Train: D-pad gears and switch, X whistle", "On the train the D-pad's Up and Down move the "
-                    + "lever a notch, Left and Right slide the rail switch, X pulls the whistle, the triggers change "
-                    + "gear too and the right stick looks around.",
+            toggle(list, "Train: controller controls", "On the train the buttons under Train buttons below (the "
+                    + "D-pad's Up and Down, Left and Right and X at first) move the lever, slide the rail switch and "
+                    + "pull the whistle; the triggers change gear too and the right stick looks around.",
                     prefs.getBoolean("train_controls", true), on -> {
                         prefs.edit().putBoolean("train_controls", on).apply();
                         sendTrainOptions(prefs);
@@ -518,6 +518,62 @@ final class GameMenu {
             final int ds = i;
             row(list, PadMap.DS_NAMES[i] + ":  " + PadMap.label(map.pad[i]), () -> capturePad(map, ds));
         }
+        vehicleButtons(list, map);
+    }
+
+    /**
+     * The vehicle's own buttons (the PC launcher's Controls tab, its Train / Boat page): which controller button each of
+     * its actions is while the player drives it. Each is one of the DS's buttons above, so a rebind there carries over.
+     */
+    private void vehicleButtons(LinearLayout list, PadMap map) {
+        final int set = cfg.trainControls ? VehicleMap.TRAIN : cfg.boatControls ? VehicleMap.BOAT : -1;
+        if (set < 0) return;
+        final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
+        section(list, set == VehicleMap.TRAIN ? "Train buttons" : "Ship buttons");
+        list.addView(label(set == VehicleMap.TRAIN ? "On the train" : "On the ship",
+                set == VehicleMap.TRAIN
+                        ? "While the train runs these buttons are its own; the rest work as on foot. The triggers "
+                        + "move the lever too, the right stick looks around. Tap one to change it."
+                        : "Saved for the ship's controls, still to come. Tap one to change it."));
+        for (int i = 0; i < vm.count(); i++) {
+            final int action = i, ds = vm.dsIndex(i);
+            row(list, vm.label(i) + ":  " + (ds >= 0 ? PadMap.label(map.pad[ds]) : "(none)"),
+                    () -> captureVehicle(vm, map, action));
+        }
+        row(list, "Reset " + (set == VehicleMap.TRAIN ? "train" : "ship") + " buttons", () -> {
+            vm.reset();
+            saveVehicleMap(vm);
+        });
+    }
+
+    private void saveVehicleMap(VehicleMap vm) {
+        prefs.edit().putString(VehicleMap.pref(vm.set), vm.toString()).apply();
+        NativeInput.nativeSetVehicleMap(vm.set, vm.toString());
+        refresh();
+    }
+
+    /** Waits for the controller button the action becomes (one a DS button has); Cancel leaves it as it was. */
+    private void captureVehicle(VehicleMap vm, PadMap map, int action) {
+        final AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(vm.label(action))
+                .setMessage("Press the controller button for " + vm.label(action) + ".\n\n"
+                        + "Another action that had it swaps places with this one.")
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && !event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD)) return false;
+            if (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0) return true;
+            final String id = PadMap.fromKeyCode(keyCode);
+            int ds = -1;
+            for (int i = 0; id != null && i < map.pad.length; i++)
+                if (map.pad[i].equals(id)) ds = i;
+            if (ds < 0) return true;  // (not one of the DS's buttons: keep waiting)
+            vm.bind(action, ds);
+            d.dismiss();
+            saveVehicleMap(vm);
+            return true;
+        });
+        dialog.show();
     }
 
     private void savePadMap(PadMap map) {

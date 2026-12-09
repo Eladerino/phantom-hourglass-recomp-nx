@@ -69,6 +69,7 @@ add_executable(PhantomTracks
   ${NTR_ENGINE_DIR}/launcher/pc_suite_main.cpp
   ${NTR_ENGINE_SRC}/pc_launcher.cpp
   ${NTR_ENGINE_SRC}/button_map.cpp
+  ${NTR_ENGINE_SRC}/vehicle_binds.cpp
   ${NTR_ENGINE_SRC}/bug_report.cpp
   ${NTR_ENGINE_SRC}/cpu_info.cpp
   ${NTR_ENGINE_SRC}/log_file.cpp

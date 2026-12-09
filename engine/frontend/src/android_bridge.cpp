@@ -92,6 +92,18 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIE
     ntr::pad::pad_map_new = true;
 }
 
+// The vehicles' buttons (GameMenu: "train_map" / "boat_map", as in settings.ini). set: ntr::VehicleSet (0 train, 1 boat).
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetVehicleMap)(JNIEnv* env, jclass, jint set, jstring map) {
+    if (set < 0 || set > 1) return;
+    const char* text = env->GetStringUTFChars(map, nullptr);
+    {
+        std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
+        ntr::pad::vehicle_map_text[set] = text ? text : "";
+    }
+    if (text) env->ReleaseStringUTFChars(map, text);
+    ntr::pad::vehicle_map_new[set] = true;
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFps)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::fps.store(on != JNI_FALSE);
 }

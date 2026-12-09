@@ -212,6 +212,9 @@ public class NtrGameActivity extends SDLActivity {
             }
         }, null);
         NativeInput.nativeSetPadMap(PadMap.parse(prefs.getString(PadMap.PREF, null)).toString());
+        for (int set : new int[] {VehicleMap.TRAIN, VehicleMap.BOAT})
+            if (set == VehicleMap.TRAIN ? c.trainControls : c.boatControls)
+                NativeInput.nativeSetVehicleMap(set, VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null)).toString());
         NativeInput.nativeSetFps(false);  // (the phone's counter is the FpsBadge, not drawn in the picture)
         setFpsShown(prefs.getBoolean("fps", false));
         NativeInput.nativeSetStretch(prefs.getBoolean("stretch", false));

@@ -72,7 +72,8 @@ For anyone who wants to join.
   stick (or the mouse with its right button held) looks around, and the stick's pointer with A still taps (the
   cannon). *Stop before reverse*: stepping down stops at Stop, a press a moment later reverses. *Choose the switch
   ahead*: Left / Right before a fork picks the branch, slid when the switch comes up (USA; Europe slides it at once
-  for now)
+  for now). The train's buttons can be changed: the launcher's Settings, Controls, *Train* page (beside *On foot*),
+  or *Train buttons* in the phone's Controls menu (`train_map` in `settings.ini`)
 - Coming next: A turning a message's page (the pointer's A does now)
 - Plays the USA 1.0 release, not 1.1 (see [Which versions work](#which-versions-work)). Your clean dump, the
   D-pad patch or the D-pad + QoL patch: one build plays all three (built from whichever you have: the D-pad + QoL
