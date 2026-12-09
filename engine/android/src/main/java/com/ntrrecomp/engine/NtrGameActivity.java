@@ -84,7 +84,8 @@ public class NtrGameActivity extends SDLActivity {
         if (getIntent() != null && getIntent().getBooleanExtra("unpaced", false)) args.add("--unpaced");
         // Developer only, hidden (no setting in the app): adb am start ... --ez dev true (the test state library,
         // where the menu has it) and --es load_state <name in teststates/ or a path> (start from that state).
-        if (getIntent() != null && (getIntent().getBooleanExtra("dev", false) || prefs.getBoolean("dev", false))) args.add("--dev");
+        if (getIntent() != null && (getIntent().getBooleanExtra("dev", false) || prefs.getBoolean("dev", false)
+                || getIntent().getStringExtra("load_state") != null)) args.add("--dev");
         if (getIntent() != null && getIntent().getStringExtra("load_state") != null) {
             args.add("--load-state");
             args.add(getIntent().getStringExtra("load_state"));
@@ -102,7 +103,7 @@ public class NtrGameActivity extends SDLActivity {
         args.add("--textures");
         args.add(textures[Math.max(0, Math.min(3, prefs.getInt("textures", 0)))]);
         args.add("--fixes");
-        args.add("0");
+        args.add(String.valueOf(Math.max(0, Math.min(3, prefs.getInt("fixes", 0)))));
         args.add("--language");
         args.add(prefs.getString("language", "auto"));
         if (prefs.getBoolean("hd_text", false)) args.add("--hd-text");
@@ -213,9 +214,12 @@ public class NtrGameActivity extends SDLActivity {
             }
         }, null);
         NativeInput.nativeSetPadMap(PadMap.parse(prefs.getString(PadMap.PREF, null)).toString());
+        if (prefs.contains("key_map")) {
+            NativeInput.nativeSetKeyMap(prefs.getString("key_map", ""));
+        }
+        NativeInput.nativeSetFixes(Math.max(0, Math.min(3, prefs.getInt("fixes", 0))));
         NativeInput.nativeSetFps(false);  // (the phone's counter is the FpsBadge, not drawn in the picture)
         setFpsShown(prefs.getBoolean("fps", false));
-        NativeInput.nativeSetStretch(prefs.getBoolean("stretch", false));
         NativeInput.nativeSetStickMode(pad.stickMode());
         final int wideMode = prefs.getBoolean("wide", false) && prefs.getBoolean("gpu", c.gpuDefault)
                 ? Math.max(1, Math.min(3, prefs.getInt("wide_mode", 1))) : 0;

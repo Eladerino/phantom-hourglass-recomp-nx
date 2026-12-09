@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace ntr::pad {
 
@@ -17,7 +18,6 @@ extern std::atomic<int> show;       // a screen layout asked for (0 touch screen
 extern std::atomic<int> smooth;     // the picture filter asked for (0 sharp pixels, 1 smooth); -1: none
 extern std::atomic<bool> fps;       // the FPS counter is shown
 extern std::atomic<int> fps_corner; // where, on the picture: 0 top left, 1 top right, 2 bottom left, 3 bottom right
-extern std::atomic<int> stretch;    // the picture size asked for (0 fit, 1 stretched over the screen); -1: none
 extern std::atomic<int> game_fps10; // the game's frames per second over the last second, x10 (for the menu)
 extern std::atomic<int> state_save;  // save a state to this slot (1-12; 0: none)
 extern std::atomic<int> state_load;  // load the state in this slot
@@ -57,5 +57,32 @@ extern std::atomic<int> flute_pipe;     // held pipe button 0..5 (-1: none)
 extern std::atomic<int> flute_song;     // one-shot song auto-play request 0..4 (-1: none)
 extern std::atomic<int> flute_single;   // 1: single-screen flute/duet layout on, 0: off
 extern std::atomic<bool> flute_auto_duet;  // optional Lokomo duet auto-pass (default off)
+
+// Physical keyboard map ("key_map" as in settings.ini), new when key_map_new is set.
+extern std::mutex key_map_mutex;
+extern std::string key_map_text;
+extern std::atomic<bool> key_map_new;
+
+// In-game Dev Menu bridge (Android JNI -> PH / ST frontend).
+extern std::atomic<bool> dev_enabled;
+extern std::atomic<bool> debug_overlay_state;
+extern std::atomic<int> debug_overlay_req;   // -1: none, 0: off, 1: on
+extern std::atomic<int> debug_speed_state;   // 0..3 (1x, 2x, 4x, 8x or 0=1x)
+extern std::atomic<int> debug_speed_req;     // -1: none, >=0: speed index
+extern std::atomic<bool> debug_hold_state;
+extern std::atomic<int> debug_hold_req;      // -1: none, 0: run, 1: hold/pause
+extern std::atomic<int> debug_step_req;      // >0: step N frames
+extern std::atomic<bool> debug_save_req;
+extern std::atomic<bool> debug_load_req;
+
+extern std::mutex dev_data_mutex;
+extern std::vector<std::string> test_states_list;
+extern std::string load_test_state_req;
+extern std::vector<std::string> warp_courses_list;
+extern std::string warp_where_text;
+extern std::string warp_armed_text;
+extern std::atomic<int> warp_arm_course_req;  // -1: none
+extern std::atomic<int> warp_arm_exit_req;    // -1: none
+extern std::atomic<bool> warp_cancel_req;
 
 }  // namespace ntr::pad
