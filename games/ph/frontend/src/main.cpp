@@ -332,6 +332,7 @@ struct Settings {
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
+    int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     bool pad_play = true;  // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
@@ -374,6 +375,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
+        else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
         else if (k == "blow_key") {
@@ -415,6 +417,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "aim_mode=" << s.aim_mode << "\n";
+    f << "aim_speed=" << s.aim_speed << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
     f << "blow_key=" << s.buttons.blow_key << "\n";
@@ -550,6 +553,7 @@ struct Shared {
     std::atomic<bool> pad_connected{false};
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
     std::atomic<int> aim_mode{0};  // the Item aiming setting: 0 Item-aware, 1 Classic pointer
+    std::atomic<int> aim_speed{2};  // the Aim speed setting: 0..4 (item_aim.hpp, aim_speed_px)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
@@ -1306,6 +1310,7 @@ private:
             ms.pad_play = view.pad_play;
             ms.pad_mode = view.pad_mode;
             ms.aim_mode = view.aim_mode;
+            ms.aim_speed = view.aim_speed;
             ms.rom_patched = s_.rom_patched;
             {
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
@@ -1413,6 +1418,7 @@ private:
     std::string aim_debug_;  // (the PH_PAD_DEBUG line last written)
     ntr::AimTuning aim_tuning() const {
         ntr::AimTuning t;
+        t.trace_speed = t.reticle_speed = ntr::aim_speed_px(s_.aim_speed.load());
         return t;
     }
     bool last_blow_ = false;        // (the debug log's blow on / off)
@@ -2470,6 +2476,7 @@ int main(int argc, char** argv) {
         ms.pad_play = settings.pad_play;
         ms.pad_mode = settings.pad_mode;
         ms.aim_mode = settings.aim_mode;
+        ms.aim_speed = settings.aim_speed;
         ms.rom_patched = rom_patched;
         ms.dev = dev;
         if (dev) {
@@ -2506,6 +2513,7 @@ int main(int argc, char** argv) {
         settings.pad_play = ms.pad_play;
         settings.pad_mode = ms.pad_mode;
         settings.aim_mode = ms.aim_mode;
+        settings.aim_speed = ms.aim_speed;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
         settings.textures = ms.textures;
@@ -2806,6 +2814,7 @@ int main(int argc, char** argv) {
         if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
         shared.pad_mode = settings.pad_mode;
         shared.aim_mode = settings.aim_mode;
+        shared.aim_speed = settings.aim_speed;
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
@@ -2893,6 +2902,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
+        if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);

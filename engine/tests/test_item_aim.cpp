@@ -1,5 +1,6 @@
 // ItemAim (frontend/src/item_aim.hpp): the item-aware aiming's profiles, and the mouse's place on the touch screen
 // (layout.hpp, to_ds_aim) whatever the window's shape, layout and widescreen width.
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -236,6 +237,117 @@ void test_radial_b_cancels() {
     CHECK(r.run(raw).touch.on);
 }
 
+AimCtx path_ctx() {
+    AimCtx c;
+    c.profile = AimProfile::Path;
+    c.item_out = true;
+    c.anchor_x = 100, c.anchor_y = 120, c.anchor_valid = true;
+    return c;
+}
+
+// Every touch of a stroke: on, unbroken, no step past the cap (and rounding).
+void check_unbroken(const std::vector<AimOut>& f, int from, int to, float cap) {
+    for (int i = from; i <= to; i++) {
+        CHECK(f[i].touch.on);
+        if (i > from)
+            CHECK(std::hypot(float(f[i].touch.x - f[i - 1].touch.x), float(f[i].touch.y - f[i - 1].touch.y)) <=
+                  cap + 1.5f);
+    }
+}
+
+void test_path_draws_from_link() {
+    CHECK(ItemAim::supports(AimProfile::Path));
+    Rig r;
+    r.ctx = path_ctx();
+    r.tune.trace_speed = 4.0f;
+    AimRaw raw;
+    CHECK(r.run(raw).hud.x == 100.0f);  // (the reticle on Link: where the pen goes down)
+    raw.rt = 1.0f, raw.rx = 1.0f;
+    auto f = r.run(raw, 12);
+    const TouchPoint end = f[11].touch;
+    CHECK(f[0].touch == (TouchPoint{true, 100, 120}));  // down on Link...
+    CHECK(f[1].touch == (TouchPoint{true, 100, 120}));  // ...held there
+    CHECK(f[11].touch.on && f[11].touch.y == 120 && f[11].touch.x > 120);
+    for (int i = 3; i < 12; i++) CHECK(f[i].touch.x - f[i - 1].touch.x <= 6);
+    CHECK(f[11].hud.trail >= 4);
+    // LT held: half as fast
+    Rig s;
+    s.ctx = path_ctx();
+    s.tune.trace_speed = 4.0f;
+    AimRaw slow = raw;
+    slow.lt = 1.0f;
+    const auto g = s.run(slow, 12);
+    CHECK(g[11].touch.x - 100 < f[11].touch.x - 100);
+    // let go: it ends where it was drawn, held, then lifts
+    raw.rt = 0.0f, raw.rx = 0.0f;
+    f = r.run(raw, 20);
+    const int l = last_on(f);
+    CHECK(l >= 0 && f[l].touch == end);  // (the end shown its second frame, then up)
+    check_unbroken(f, 0, l, 6.0f);
+    CHECK(!f.back().touch.on && !f.back().suppress_move);
+}
+
+void test_path_mouse_whip_unbroken() {
+    Rig r;
+    r.ctx = path_ctx();
+    AimRaw raw;
+    raw.mouse_valid = true, raw.mouse_x = 100, raw.mouse_y = 120;
+    r.run(raw);
+    raw.mouse_left = true;
+    std::vector<AimOut> f;
+    // the mouse whipped across the screen and back at full speed
+    const float xs[] = {250, 5, 250, 5, 128};
+    for (float x : xs) {
+        raw.mouse_x = x, raw.mouse_y = x * 0.5f;
+        for (const AimOut& o : r.run(raw, 3)) f.push_back(o);
+    }
+    raw.mouse_left = false;
+    for (const AimOut& o : r.run(raw, 120)) f.push_back(o);
+    const int l = last_on(f);
+    check_unbroken(f, 0, l, ntr::StrokeEmitter::kDefaultStep);
+    CHECK(f[l].touch == (TouchPoint{true, 128, 64}));  // the release waited for the last point
+}
+
+void test_path_b_walks_back() {
+    Rig r;
+    r.ctx = path_ctx();
+    AimRaw raw;
+    raw.rt = 1.0f, raw.ry = -1.0f;
+    r.run(raw, 15);
+    raw.ry = 0.0f, raw.b_pressed = true;
+    std::vector<AimOut> f = r.run(raw, 1);
+    raw.b_pressed = false;  // (RT still held: no new stroke)
+    for (const AimOut& o : r.run(raw, 30)) f.push_back(o);
+    const int l = last_on(f);
+    check_unbroken(f, 0, l, 6.0f);
+    CHECK(f[l].touch == (TouchPoint{true, 100, 120}));  // back on Link, then up
+    CHECK(!f.back().touch.on);
+}
+
+void test_path_snaps_to_target() {
+    Rig r;
+    r.ctx = path_ctx();
+    r.ctx.target_count = 1, r.ctx.target_x[0] = 140, r.ctx.target_y[0] = 118;
+    r.tune.trace_speed = 4.0f;
+    AimRaw raw;
+    raw.rt = 1.0f, raw.rx = 1.0f;
+    const auto f = r.run(raw, 30);
+    // drawn right along y 120: lined up through the target's middle, slower there - and on past it
+    int near = 0, lowest = 999;
+    for (const AimOut& o : f) {
+        if (std::hypot(float(o.touch.x - 140), float(o.touch.y - 118)) <= 3.0f) near++;
+        lowest = std::min(lowest, o.touch.y);
+    }
+    CHECK(near >= 2);
+    CHECK(lowest <= 119);
+    CHECK(f.back().touch.x > 150);  // (never held on it)
+    Rig n;  // (no target: straight through)
+    n.ctx = path_ctx();
+    n.tune.trace_speed = 4.0f;
+    const auto g = n.run(raw, 30);
+    CHECK(g.back().touch.x > f.back().touch.x);
+}
+
 }  // namespace
 
 int main() {
@@ -248,6 +360,10 @@ int main() {
     test_radial_whirlwind_blows();
     test_radial_bombs_throw_and_drop();
     test_radial_b_cancels();
+    test_path_draws_from_link();
+    test_path_mouse_whip_unbroken();
+    test_path_b_walks_back();
+    test_path_snaps_to_target();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

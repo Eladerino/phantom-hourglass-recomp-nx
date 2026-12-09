@@ -52,6 +52,8 @@ public final class NativeInput {
     public static native void nativeSetPadMode(int mode);
     /** Item aiming: 0 Item-aware (an item held ready aimed its own way), 1 the Classic pointer. */
     public static native void nativeSetAimMode(int v);
+    /** Aim speed: 0..4 (the item-aware aiming's stick speed). */
+    public static native void nativeSetAimSpeed(int v);
 
     /** The FPS counter in the corner of the picture. */
     public static native void nativeSetFps(boolean on);

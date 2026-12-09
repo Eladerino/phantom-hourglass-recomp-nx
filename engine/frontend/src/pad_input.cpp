@@ -32,6 +32,7 @@ std::atomic<int> subtitles{-1};
 std::atomic<int> pad_play{-1};
 std::atomic<int> pad_mode{-1};
 std::atomic<int> aim_mode{-1};
+std::atomic<int> aim_speed{-1};
 std::mutex pad_map_mutex;
 std::string pad_map_text;
 std::atomic<bool> pad_map_new{false};

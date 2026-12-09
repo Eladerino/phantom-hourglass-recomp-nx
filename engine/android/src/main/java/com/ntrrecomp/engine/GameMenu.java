@@ -467,6 +467,11 @@ final class GameMenu {
             prefs.edit().putInt("aim_mode", i).apply();
             NativeInput.nativeSetAimMode(i);
         }, null);
+        list.addView(label("Aim speed", "How fast the right stick draws an item's path or moves its reticle."));
+        chips(list, new String[] {"1", "2", "3", "4", "5"}, prefs.getInt("aim_speed", 2), i -> {
+            prefs.edit().putInt("aim_speed", i).apply();
+            NativeInput.nativeSetAimSpeed(i);
+        }, null);
         list.addView(label("Layout", "Nintendo: the right face button is the DS's A (by position). Xbox: the button "
                 + "labeled A is the DS's A. Or tap a button below to change it."));
         chips(list, new String[] {"Nintendo", "Xbox", "Custom"}, map.layout(), i -> {

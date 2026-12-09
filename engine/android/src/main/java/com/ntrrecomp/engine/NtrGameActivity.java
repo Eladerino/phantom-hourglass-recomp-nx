@@ -202,6 +202,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetPadMode(prefs.getInt("pad_mode", 0));
         pad.setMode(prefs.getInt("pad_mode", 0));
         NativeInput.nativeSetAimMode(prefs.getInt("aim_mode", 0));
+        NativeInput.nativeSetAimSpeed(prefs.getInt("aim_speed", 2));
         final InputManager inputs = (InputManager) getSystemService(INPUT_SERVICE);
         if (inputs != null) inputs.registerInputDeviceListener(new InputManager.InputDeviceListener() {
             @Override public void onInputDeviceAdded(int id) { }

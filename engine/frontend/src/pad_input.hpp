@@ -38,6 +38,7 @@ extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
 extern std::atomic<int> pad_play;          // Button actions (0 off, 1 on); -1: no change
 extern std::atomic<int> aim_mode;  // Item aiming (0 Item-aware, 1 Classic pointer); -1: no change
+extern std::atomic<int> aim_speed;  // Aim speed (0..4); -1: no change
 // The phone's pad editor: its gamepad map ("pad_map" as in settings.ini), new when pad_map_new is set.
 extern std::mutex pad_map_mutex;
 extern std::string pad_map_text;

@@ -23,9 +23,9 @@ float aim_speed_px(int step) {
 
 bool ItemAim::supports(AimProfile p) {
     switch (p) {
-        case AimProfile::Radial: return true;
+        case AimProfile::Radial:
+        case AimProfile::Path: return true;
         case AimProfile::None:
-        case AimProfile::Path:
         case AimProfile::Reticle:
         case AimProfile::Brush: return false;
     }
@@ -159,7 +159,75 @@ void ItemAim::radial(const AimCtx& c, const In& in, const AimTuning& t, AimOut& 
     if (c.throws) h.ring = true, h.ring_x = c.anchor_x, h.ring_y = c.anchor_y, h.ring_r = c.range_px;
 }
 
-void ItemAim::path(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
+// The nearest of the context's targets within `radius` of (x, y); false: none.
+static bool nearest_target(const AimCtx& c, float x, float y, float radius, float& tx, float& ty) {
+    float best = radius;
+    bool found = false;
+    for (int i = 0; i < c.target_count && i < AimCtx::kMaxTargets; i++) {
+        const float d = std::hypot(c.target_x[i] - x, c.target_y[i] - y);
+        if (d <= best) best = d, tx = c.target_x[i], ty = c.target_y[i], found = true;
+    }
+    return found;
+}
+
+// Path (the Boomerang, Bombchus): RT pressed puts the pen down on Link; held, the right stick draws at the aim speed
+// (as far as it is pushed; LT held, or near a target, slower - and a target near pulls the pen in), or the pen chases
+// the mouse; let go: the pen finishes, holds the end and lifts (thrown). B: the pen walks back to Link and lifts.
+void ItemAim::path(const AimCtx& c, const In& in, const AimTuning& t, AimOut& out) {
+    bool want = false;
+    if (drawing_) {
+        if (in.cancel) walking_back_ = true;
+        if (walking_back_) {  // (one frame wanting the start, then let go: the pen gets there first)
+            want_x_ = pen_.start_x(), want_y_ = pen_.start_y();
+            want = true, drawing_ = false;
+        } else if (!in.use) {
+            drawing_ = false;
+        } else {
+            float vx = 0, vy = 0;
+            if (in.mouse) {
+                want_x_ = in.mx, want_y_ = in.my;
+            } else if (in.am > 0) {
+                const float speed = t.trace_speed * in.am * (in.slow ? t.slow_factor : 1.0f);
+                vx = in.ax * speed, vy = in.ay * speed;
+            }
+            // A target near: slower, and drawn in - sideways only while the stick draws on (the path is lined up
+            // through its middle but goes on past it, never held there), straight in while the stick rests.
+            float sx = 0, sy = 0;
+            if (!in.mouse && nearest_target(c, want_x_, want_y_, t.snap_radius, sx, sy)) {
+                const float ox = sx - want_x_, oy = sy - want_y_, v = std::hypot(vx, vy);
+                if (v > 0.01f) {
+                    const float ux = vx / v, uy = vy / v, along = ox * ux + oy * uy;
+                    want_x_ += (ox - along * ux) * 0.25f, want_y_ += (oy - along * uy) * 0.25f;
+                    vx *= t.slow_factor, vy *= t.slow_factor;
+                } else {
+                    want_x_ += ox * 0.25f, want_y_ += oy * 0.25f;
+                }
+            }
+            want_x_ = clamp_x(want_x_ + vx), want_y_ = clamp_y(want_y_ + vy);
+            want = true;
+        }
+    } else if (in.use_pressed) {
+        drawing_ = true, walking_back_ = false;
+        want_x_ = clamp_x(c.anchor_x), want_y_ = clamp_y(c.anchor_y);
+        want = true;
+        trail_n_ = 0;
+    }
+    out.touch = pen_.step(want, want_x_, want_y_);
+    if (out.touch.on) trail_add(float(out.touch.x), float(out.touch.y));
+    else if (pen_.idle() && !drawing_) trail_n_ = 0;
+
+    AimHud& h = out.hud;
+    h.shown = true;
+    h.down = out.touch.on;
+    if (h.down) h.x = float(out.touch.x), h.y = float(out.touch.y);
+    else if (drawing_) h.x = want_x_, h.y = want_y_;
+    else h.x = clamp_x(c.anchor_x), h.y = clamp_y(c.anchor_y);  // (where the pen goes down)
+    if (h.down && std::hypot(pen_.pen_x() - want_x_, pen_.pen_y() - want_y_) > 1.5f)
+        h.lag = true, h.lag_x = want_x_, h.lag_y = want_y_;
+    h.trail = trail_n_;
+    std::copy(trail_x_, trail_x_ + trail_n_, h.trail_x);
+    std::copy(trail_y_, trail_y_ + trail_n_, h.trail_y);
+}
 void ItemAim::reticle(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
 void ItemAim::brush(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
 
