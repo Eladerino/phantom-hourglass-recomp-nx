@@ -26,6 +26,10 @@ constexpr uint32_t kPowCnt1 = 0x04000304u;
 constexpr uint32_t kObjPalA = 0x05000200u;
 constexpr uint32_t kObjPalB = 0x05000600u;
 
+// RecordedGlyph::color_idx bit: written with HD text off, so the DS drew it - never drawn in HD too (text_lines
+// only). (A bit of a field, not a field of its own: the struct is kept in save states as it is.)
+constexpr uint8_t kDsDrawn = 0x80;
+
 struct RecordedGlyph {
     uint16_t codepoint = 0;
     int16_t x = 0;          // local canvas X (after NFTR left bearing)
@@ -34,7 +38,7 @@ struct RecordedGlyph {
     uint8_t baseline = 14;
     uint8_t glyph_w = 8;
     int8_t char_w = 8;
-    uint8_t color_idx = 1;  // `cl` argument passed to NNS_G2dCharCanvasDrawChar
+    uint8_t color_idx = 1;  // `cl` argument passed to NNS_G2dCharCanvasDrawChar (low 4 bits), kDsDrawn
     uint8_t bpp = 2;
 };
 
@@ -350,6 +354,7 @@ extern "C" int ph_text_draw_char(NtrCpu* c) {
             g.char_w = m.char_w;
             g.color_idx = static_cast<uint8_t>(cl & 0xFu);
             g.bpp = m.bpp > 0 ? m.bpp : 2;
+            if (!hd) g.color_idx |= ph::kDsDrawn;
             it->second.glyphs.push_back(g);
         }
     }
@@ -405,6 +410,7 @@ extern "C" void ph_text_obj_draw(NtrCpu* c) {
     auto& dst = ph::g_pending[engine];
     dst.reserve(dst.size() + it->second.glyphs.size());
     for (const ph::RecordedGlyph& g : it->second.glyphs) {
+        if (g.color_idx & ph::kDsDrawn) continue;  // (the DS's own pixels are there: HD text was off when it was written)
         ph::PendingEntry e;
         e.glyph.codepoint = g.codepoint;
         e.glyph.ds_x = float(screen_x + int32_t(g.x));
