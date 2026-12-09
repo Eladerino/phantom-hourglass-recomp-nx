@@ -648,8 +648,8 @@ void build_launch_args(std::vector<std::string>& args, const std::map<std::strin
     if (get_on("interpolate")) args.push_back("--interpolate");
     if (unpaced_run) args.push_back("--unpaced");
     if (get_on("perf_log")) args.push_back("--perf-log");
-    if (get_on("dev") || !load_state_path.empty()) args.push_back("--dev");
-    if (!load_state_path.empty()) {
+    if (g.has_dev_tools && (get_on("dev") || !load_state_path.empty())) args.push_back("--dev");
+    if (g.has_dev_tools && !load_state_path.empty()) {
         args.push_back("--load-state");
         args.push_back(load_state_path);
     }

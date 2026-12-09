@@ -28,6 +28,7 @@ struct GameDescriptor {
     const char* legacy_pc_folder = "";  // "PhantomHourglass", "SpiritTracks"
     std::span<const KnownRom> known_roms{};
     std::string (*recompiler_config)(const KnownRom& rom) = nullptr;
+    bool has_dev_tools = false;         // the program takes --dev (the shared developer menu, dev_menu.hpp)
 };
 
 namespace ph {
