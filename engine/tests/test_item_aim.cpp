@@ -348,6 +348,132 @@ void test_path_snaps_to_target() {
     CHECK(g.back().touch.x > f.back().touch.x);
 }
 
+AimCtx reticle_ctx() {
+    AimCtx c;
+    c.profile = AimProfile::Reticle;
+    c.item_out = true;
+    c.anchor_x = 120, c.anchor_y = 100, c.anchor_valid = true;
+    c.facing_x = 1, c.facing_y = 0;  // (right)
+    c.range_px = 64;
+    return c;
+}
+
+void test_reticle_follows_link_within_reach() {
+    CHECK(ItemAim::supports(AimProfile::Reticle));
+    Rig r;
+    r.ctx = reticle_ctx();
+    r.tune.reticle_speed = 4.0f;
+    AimRaw raw;
+    AimOut o = r.run(raw);
+    CHECK(o.hud.x == 144.0f && o.hud.y == 100.0f);  // in front of Link
+    CHECK(o.hud.ring && o.hud.ring_r == 64.0f && !o.touch.on);
+    r.ctx.anchor_x = 100, r.ctx.anchor_y = 80;  // Link walks: the reticle with him
+    o = r.run(raw);
+    CHECK(o.hud.x == 124.0f && o.hud.y == 80.0f);
+    raw.rx = 1.0f;  // pushed right for long: kept to the reach
+    for (int i = 0; i < 40; i++) o = r.run(raw);
+    CHECK(std::fabs(o.hud.x - 164.0f) < 0.01f && o.hud.y == 80.0f);
+    CHECK(!o.touch.on && !o.suppress_move);  // (Link may walk while it aims)
+}
+
+void test_reticle_quick_tap() {
+    Rig r;
+    r.ctx = reticle_ctx();
+    AimRaw raw;
+    raw.rt = 1.0f;
+    std::vector<AimOut> f = r.run(raw, 1);  // pulled and let go at once
+    raw.rt = 0.0f;
+    for (const AimOut& o : r.run(raw, 8)) f.push_back(o);
+    int on = 0;
+    for (const AimOut& o : f)
+        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 144, 100})), on++;
+    CHECK(on == ntr::StrokeEmitter::kTap);
+    CHECK(last_on(f) == on - 1);  // (one tap, unbroken)
+}
+
+void test_reticle_tightrope_drag() {
+    Rig r;
+    r.ctx = reticle_ctx();
+    r.tune.reticle_speed = 4.0f;
+    AimRaw raw;
+    raw.rt = 1.0f;
+    std::vector<AimOut> f = r.run(raw, 3);  // down on the first peg (144,100)
+    raw.ry = 1.0f;                          // drawn down to the next
+    for (const AimOut& o : r.run(raw, 10)) f.push_back(o);
+    raw.ry = 0.0f, raw.rt = 0.0f;
+    for (const AimOut& o : r.run(raw, 20)) f.push_back(o);
+    CHECK(f[0].touch == (TouchPoint{true, 144, 100}));
+    const int l = last_on(f);
+    check_unbroken(f, 0, l, 6.0f);
+    CHECK(f[l].touch.x == 144 && f[l].touch.y >= 130);  // let go where it was drawn to
+    bool marked = false;
+    for (const AimOut& o : f)
+        if (o.hud.mark) marked = o.hud.mark_x == 144.0f && o.hud.mark_y == 100.0f;
+    CHECK(marked);  // the first peg shown while drawing
+    const AimOut after = r.run(raw);
+    CHECK(after.hud.x == 144.0f && after.hud.y == float(f[l].touch.y));  // (the reticle stays at the end)
+}
+
+void test_reticle_hammer_holds_still() {
+    Rig r;
+    r.ctx = reticle_ctx();
+    r.ctx.hold_charges = true;
+    AimRaw raw;
+    raw.rt = 1.0f;
+    r.run(raw, 2);
+    raw.rx = -1.0f;  // (the stick does not drag a charge)
+    for (const AimOut& o : r.run(raw, 20)) CHECK(o.touch == (TouchPoint{true, 144, 100}));
+}
+
+void test_reticle_lt_and_b() {
+    Rig r;
+    r.ctx = reticle_ctx();
+    AimRaw raw;
+    raw.lt = 1.0f;  // no targets: a tap just in front of Link
+    auto f = r.run(raw, 8);
+    int on = 0;
+    for (const AimOut& o : f)
+        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 136, 100})), on++;
+    CHECK(on == ntr::StrokeEmitter::kTap);
+    raw.lt = 0.0f;
+    r.run(raw, 3);
+    r.ctx.target_count = 2;  // targets: the reticle to the nearest
+    r.ctx.target_x[0] = 30, r.ctx.target_y[0] = 30, r.ctx.target_x[1] = 160, r.ctx.target_y[1] = 110;
+    raw.lt = 1.0f;
+    f = r.run(raw, 2);
+    CHECK(!f[0].touch.on && f[1].hud.x == 160.0f && f[1].hud.y == 110.0f);
+    // B while dragging: back to where it went down, then up
+    Rig b;
+    b.ctx = reticle_ctx();
+    AimRaw rb;
+    rb.rt = 1.0f;
+    b.run(rb, 3);
+    rb.ry = -1.0f;
+    b.run(rb, 8);
+    rb.ry = 0.0f, rb.b_pressed = true;
+    std::vector<AimOut> g = b.run(rb, 1);
+    rb.b_pressed = false;
+    for (const AimOut& o : b.run(rb, 20)) g.push_back(o);
+    const int l = last_on(g);
+    CHECK(l >= 0 && g[l].touch == (TouchPoint{true, 144, 100}));
+}
+
+void test_reticle_mouse_click() {
+    Rig r;
+    r.ctx = reticle_ctx();
+    AimRaw raw;
+    raw.mouse_valid = true, raw.mouse_x = 200, raw.mouse_y = 40;  // (anywhere on the screen: beyond the reach too)
+    CHECK(r.run(raw).hud.x == 200.0f);
+    raw.mouse_left = true;
+    std::vector<AimOut> f = r.run(raw, 1);
+    raw.mouse_left = false;
+    for (const AimOut& o : r.run(raw, 8)) f.push_back(o);
+    int on = 0;
+    for (const AimOut& o : f)
+        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 200, 40})), on++;
+    CHECK(on == ntr::StrokeEmitter::kTap);
+}
+
 }  // namespace
 
 int main() {
@@ -364,6 +490,12 @@ int main() {
     test_path_mouse_whip_unbroken();
     test_path_b_walks_back();
     test_path_snaps_to_target();
+    test_reticle_follows_link_within_reach();
+    test_reticle_quick_tap();
+    test_reticle_tightrope_drag();
+    test_reticle_hammer_holds_still();
+    test_reticle_lt_and_b();
+    test_reticle_mouse_click();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -24,9 +24,9 @@ float aim_speed_px(int step) {
 bool ItemAim::supports(AimProfile p) {
     switch (p) {
         case AimProfile::Radial:
-        case AimProfile::Path: return true;
+        case AimProfile::Path:
+        case AimProfile::Reticle: return true;
         case AimProfile::None:
-        case AimProfile::Reticle:
         case AimProfile::Brush: return false;
     }
     return false;
@@ -228,7 +228,90 @@ void ItemAim::path(const AimCtx& c, const In& in, const AimTuning& t, AimOut& ou
     std::copy(trail_x_, trail_x_ + trail_n_, h.trail_x);
     std::copy(trail_y_, trail_y_ + trail_n_, h.trail_y);
 }
-void ItemAim::reticle(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
+// The reticle: placed in front of Link when the item comes out; while the pen is up it is kept from Link (it follows
+// him), within the item's reach and the screen; while it is down (`fixed`) it is a point on the screen. The stick
+// moves it at the aim speed; the mouse puts it where it is.
+void ItemAim::move_reticle(const AimCtx& c, const In& in, const AimTuning& t, bool fixed) {
+    if (!ret_set_) {
+        const float d = std::min(24.0f, c.range_px);
+        ret_dx_ = c.facing_x * d, ret_dy_ = c.facing_y * d, ret_set_ = true;
+    }
+    if (fixed) {
+        const float bx = want_x_, by = want_y_;
+        if (in.mouse) want_x_ = in.mx, want_y_ = in.my;
+        else if (in.am > 0) want_x_ += in.ax * t.reticle_speed * in.am, want_y_ += in.ay * t.reticle_speed * in.am;
+        want_x_ = clamp_x(want_x_), want_y_ = clamp_y(want_y_);
+        if (std::hypot(want_x_ - bx, want_y_ - by) > 0.25f) held_moved_ = true;
+        return;
+    }
+    if (in.mouse) ret_dx_ = in.mx - c.anchor_x, ret_dy_ = in.my - c.anchor_y;
+    else if (in.am > 0) ret_dx_ += in.ax * t.reticle_speed * in.am, ret_dy_ += in.ay * t.reticle_speed * in.am;
+    if (!in.mouse) {  // (the mouse goes anywhere on the screen; the stick within the reach)
+        const float d = std::hypot(ret_dx_, ret_dy_);
+        if (d > c.range_px && d > 0) ret_dx_ *= c.range_px / d, ret_dy_ *= c.range_px / d;
+    }
+    want_x_ = clamp_x(c.anchor_x + ret_dx_), want_y_ = clamp_y(c.anchor_y + ret_dy_);
+}
+
+// Reticle (the Grappling Hook, the Hammer, the Shovel, the Whip): RT tapped is a 4-frame tap at the reticle (a peg,
+// a switch, a dig, a crack of the whip). RT held: the pen down there; moved while held, it drags from there to where
+// the reticle goes, and lifts there when let go - a tightrope from one peg to the next, the first one marked. The
+// Hammer (`hold_charges`): held, the pen stays put whatever the stick does (a charge, never a drag). LT: the reticle
+// to the nearest target if the game gives any, else a tap just in front of Link. B: the pen back to where it went
+// down, and up.
+void ItemAim::reticle(const AimCtx& c, const In& in, const AimTuning& t, AimOut& out) {
+    bool want = false;
+    if (drawing_) {
+        held_frames_++;
+        if (in.cancel) walking_back_ = true;
+        if (walking_back_) {
+            want_x_ = pen_.start_x(), want_y_ = pen_.start_y();
+            want = true, drawing_ = false, tap_left_ = 0;
+        } else if (!in.use) {
+            drawing_ = false;
+            if (!held_moved_) tap_left_ = std::max(0, StrokeEmitter::kTap - held_frames_);  // (a quick press: a tap)
+            want = tap_left_ > 0;
+        } else {
+            if (!c.hold_charges) move_reticle(c, in, t, true);
+            want = true;
+        }
+    } else if (tap_left_ > 0) {
+        tap_left_--;
+        want = tap_left_ > 0;
+    } else {
+        if (pen_.idle()) {
+            if (held_moved_) {  // (a drag over: the reticle stays where it ended, from Link)
+                ret_dx_ = want_x_ - c.anchor_x, ret_dy_ = want_y_ - c.anchor_y;
+                held_moved_ = false;
+            }
+            move_reticle(c, in, t, false);
+        }
+        if (in.use_pressed) {
+            drawing_ = true, walking_back_ = false, held_moved_ = false, held_frames_ = 0;
+            want = true;
+        } else if (in.quick_pressed) {
+            float sx = 0, sy = 0;
+            if (nearest_target(c, want_x_, want_y_, 1e9f, sx, sy))
+                ret_dx_ = sx - c.anchor_x, ret_dy_ = sy - c.anchor_y, want_x_ = sx, want_y_ = sy;
+            else
+                pen_.tap(int(std::lround(clamp_x(c.anchor_x + c.facing_x * 16.0f))),
+                         int(std::lround(clamp_y(c.anchor_y + c.facing_y * 16.0f))));
+        }
+    }
+    out.touch = pen_.step(want, want_x_, want_y_);
+
+    AimHud& h = out.hud;
+    h.shown = true;
+    h.down = out.touch.on;
+    h.x = h.down ? float(out.touch.x) : want_x_, h.y = h.down ? float(out.touch.y) : want_y_;
+    if (h.down && pen_.moved()) h.mark = true, h.mark_x = pen_.start_x(), h.mark_y = pen_.start_y();
+    if (h.down && std::hypot(pen_.pen_x() - want_x_, pen_.pen_y() - want_y_) > 1.5f)
+        h.lag = true, h.lag_x = want_x_, h.lag_y = want_y_;
+    if (!h.down) {
+        h.line = true, h.line_x = c.anchor_x, h.line_y = c.anchor_y;
+        h.ring = true, h.ring_x = c.anchor_x, h.ring_y = c.anchor_y, h.ring_r = c.range_px;
+    }
+}
 void ItemAim::brush(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
 
 }  // namespace ntr

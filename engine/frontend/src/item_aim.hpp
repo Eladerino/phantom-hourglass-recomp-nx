@@ -70,7 +70,6 @@ struct AimTuning {
     float slow_factor = 0.5f;     // LT held while drawing, or near a target
     float snap_radius = 12.0f;    // a target this near slows the pen and pulls it in
     int blow_frames = 30;         // the Whirlwind's blow after the release
-    int tap_frames = 8;           // Reticle: RT let go within this, unmoved, is a tap
     bool toggle = false;          // the item hold setting: L / R latches the item out (the Host's; here for its HUD)
 };
 // The aim speed setting's five steps (0..4, 2 the default) -> pixels a frame.
@@ -126,8 +125,13 @@ private:
     float want_x_ = 128, want_y_ = 96;
     bool drawing_ = false, walking_back_ = false;
     float ret_dx_ = 0, ret_dy_ = -24;  // the reticle, from Link
-    int held_frames_ = 0;
-    bool held_moved_ = false;
+    bool ret_set_ = false;              // (placed in front of Link when the item comes out)
+    int held_frames_ = 0;               // frames RT has been held this time
+    bool held_moved_ = false;           // the reticle moved while held (a drag, not a tap)
+    int tap_left_ = 0;                  // frames more a quick tap keeps the pen down (a 4-frame tap)
+    // The reticle's point (from Link while the pen is up, kept to the reach and the screen), and the stick or mouse
+    // moving it (Reticle, Brush).
+    void move_reticle(const AimCtx& c, const In& in, const AimTuning& t, bool fixed);
     float trail_x_[AimHud::kTrail] = {}, trail_y_[AimHud::kTrail] = {};
     int trail_n_ = 0;
 };
