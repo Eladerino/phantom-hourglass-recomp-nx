@@ -1,4 +1,5 @@
-// The train with buttons, keys and the mouse (the "Train controls" setting, on by default): the lever's gears, the
+// The train with buttons, keys and the mouse (the "Train controls" setting, on by default, whatever the ROM: a D-pad
+// patched one's own code never sees the buttons they take on the train): the lever's gears, the
 // whistle, the rail switch and the view, each done as the player would do it with the stylus (touch_seq.hpp: a drag
 // on the lever, a pull on the cord, a slide of the switch's handle, a touch held at the screen's edge). The game's own
 // state is read back where the release's addresses are verified (USA so far, below); elsewhere the module keeps its

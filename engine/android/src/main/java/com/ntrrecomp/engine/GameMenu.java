@@ -462,7 +462,7 @@ final class GameMenu {
         if (cfg.trainControls) {
             toggle(list, "Train: D-pad gears and switch, X whistle", "On the train the D-pad's Up and Down move the "
                     + "lever a notch, Left and Right slide the rail switch, X pulls the whistle, the triggers change "
-                    + "gear too and the right stick looks around. With Button actions.",
+                    + "gear too and the right stick looks around.",
                     prefs.getBoolean("train_controls", true), on -> {
                         prefs.edit().putBoolean("train_controls", on).apply();
                         sendTrainOptions(prefs);

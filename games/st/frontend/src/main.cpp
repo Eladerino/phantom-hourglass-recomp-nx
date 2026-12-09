@@ -695,8 +695,9 @@ public:
         ntr::pad::flute_active.store(flute_active);
         const bool flute = pointing && flute_active;
         // The train's controls (st_train.hpp): on the train the D-pad and X are the lever, the switch and the whistle,
-        // not the pointer's (the stick still moves it: A taps there, the cannon).
-        const bool train_on = pad_play && (s_.train.load() & 1) && screen == st::actions::Screen::Train;
+        // not the pointer's (the stick still moves it: A taps there, the cannon), nor the game's (a D-pad patched ROM's
+        // own code opens the rail map on Left). With or without Button actions, a patched ROM too.
+        const bool train_on = (s_.train.load() & 1) && screen == st::actions::Screen::Train;
         constexpr uint32_t kTrainKeys = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight | ntr::KeyX;
         const uint32_t pointer_held = train_on ? held & ~kTrainKeys : held;
         const float pointer_sx = pointing && live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
@@ -790,6 +791,7 @@ public:
         last_blow_ = blow;
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
+        if (train_on) held &= ~kTrainKeys, pressed &= ~kTrainKeys;  // (the train's controls': see above)
         rt_->set_buttons(held, pressed);
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
         if (touching)

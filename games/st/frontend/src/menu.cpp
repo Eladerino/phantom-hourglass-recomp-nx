@@ -134,11 +134,11 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
         else
             r[kLanguage] = {"Language (restart)", {"Auto", "EN", "FR", "ES"}, chosen, {true, true, true, true}, {}, {}};
     }
-    // The train with buttons (st_train.hpp; with Button actions): the D-pad and X work the lever, the switch and the
+    // The train with buttons (st_train.hpp; a patched ROM too): the D-pad and X work the lever, the switch and the
     // whistle; and the two choices of how.
     {
-        const bool on = (s.train & 1) && s.pad_play && !s.rom_patched;
-        r[kTrain] = {"Train: D-pad gears/switch, X whistle", {"Off", "On"}, on ? 1 : 0, {true, s.pad_play && !s.rom_patched}, {}, {}};
+        const bool on = (s.train & 1) != 0;
+        r[kTrain] = {"Train: D-pad gears/switch, X whistle", {"Off", "On"}, on ? 1 : 0, {true, true}, {}, {}};
         r[kTrainDetent] = {"Train: stop before reverse", {"Off", "On"}, (s.train & 2) ? 1 : 0, {on, on}, {}, {}};
         r[kTrainQueue] = {"Train: choose switch ahead", {"Off", "On"}, (s.train & 4) ? 1 : 0, {on, on}, {}, {}};
     }

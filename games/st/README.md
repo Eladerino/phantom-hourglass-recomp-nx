@@ -67,7 +67,7 @@ For anyone who wants to join.
   Odin), *Touch* (never). Xbox button layout by default (the button labelled A is the DS's A); Nintendo is a choice.
   Select + Start (either first) opens or closes the menu on PC and Android; L3 swaps the screen shown. With one screen
   shown, the touch screen comes up while the pointer is in use.
-- **Train controls** (Game settings, on by default, with Button actions): on the train Up / Down (or the triggers)
+- **Train controls** (Game settings, on by default; patched ROMs too): on the train Up / Down (or the triggers)
   move the lever a notch, Left / Right slide the rail switch, X pulls the whistle (held: it keeps sounding), the right
   stick (or the mouse with its right button held) looks around, and the stick's pointer with A still taps (the
   cannon). *Stop before reverse*: stepping down stops at Stop, a press a moment later reverses. *Choose the switch
