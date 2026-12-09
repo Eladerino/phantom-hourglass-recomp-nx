@@ -1408,7 +1408,8 @@ private:
     // right stick still brings the pointer up there). Data only: the same on a patched ROM.
     bool in_cutscene() const {
         const uint32_t p = rt_->peek32(st::kSceneState);
-        if (p < 0x02000000 || p >= 0x02400000) return false;
+        const bool main_ram = p >= 0x02000000 && p < 0x02400000, dtcm = p >= 0x027E0000 && p < 0x027E4000;
+        if (!main_ram && !dtcm) return false;  // (nothing yet)
         return (rt_->peek32(p + 0x0C) & 0xFF) != 0;
     }
     // The game's screen now, from the overlays it has loaded (st_actions.hpp).
