@@ -52,6 +52,12 @@ For anyone who wants to join.
 - **Controls** setting (Buttons): *Auto* (a controller in use brings the pointer and hides the phone's on-screen
   buttons; a touch brings them back), *Controller* (always: handhelds with built-in controls such as the AYN Thor or
   Odin), *Touch* (never). Xbox button layout by default (the button labelled A is the DS's A); Nintendo is a choice.
+- **Controller pointer** (a stylus for controller players): it comes up by itself where the touch screen must be
+  played, on any ROM (clean or D-pad patched) and with Button actions on or off, and stays away in cutscenes (a message
+  box or a choice in a cutscene still brings it). The **right stick** brings it up anywhere, cutscenes too, to tap
+  anything on the touch screen; B or a few seconds unused puts it away. While it is up the game does not also see A,
+  B and the D-pad, so a tap is never an extra button press. **Pointer speed** (Buttons; launcher Controls): Slow,
+  Normal or Fast.
 - Android: movable on-screen controls, portrait mode with both screens stacked
 - Android: dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each
   display (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,

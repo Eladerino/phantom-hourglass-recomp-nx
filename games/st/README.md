@@ -67,6 +67,12 @@ For anyone who wants to join.
   Odin), *Touch* (never). Xbox button layout by default (the button labelled A is the DS's A); Nintendo is a choice.
   Select + Start (either first) opens or closes the menu on PC and Android; L3 swaps the screen shown. With one screen
   shown, the touch screen comes up while the pointer is in use.
+- **Controller pointer** (a stylus for controller players): it comes up by itself where the touch screen must be
+  played, on any ROM (clean or D-pad patched) and with Button actions on or off, and stays away in cutscenes (for now a
+  choice inside a cutscene needs the right stick). The **right stick** brings it up anywhere, cutscenes too, to tap
+  anything on the touch screen; B or a few seconds unused puts it away. While it is up the game does not also see A,
+  B and the D-pad, so a tap is never an extra button press. **Pointer speed** (Buttons; launcher Controls): Slow,
+  Normal or Fast.
 - Coming next: the train's gears on the triggers and a whistle button (the pointer works the lever and cord now),
   and A turning a message's page (the pointer's A does now)
 - Plays the USA 1.0 release, not 1.1 (see [Which versions work](#which-versions-work)). Your clean dump, the

@@ -303,6 +303,7 @@ struct Settings {
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
+    int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool pad_play = true;  // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
@@ -343,6 +344,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
         else if (k == "blow_key") {
@@ -382,6 +384,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
+    f << "pointer_speed=" << s.pointer_speed << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
     f << "blow_key=" << s.buttons.blow_key << "\n";
@@ -510,6 +513,7 @@ struct Shared {
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
     std::atomic<bool> pad_connected{false};
+    std::atomic<int> pointer_speed{1};  // the Pointer speed setting (pointer.hpp)
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
@@ -697,9 +701,15 @@ public:
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
         const bool pad_play = s_.pad_play.load();
-        // Where Link cannot move (the game's screens, a conversation): the pointer on the touch screen instead.
+        // The controller's pointer (pointer.hpp): a stylus, on any ROM and with or without Button actions. Up by
+        // itself where Link cannot move (the game's screens, a conversation), not in a cutscene (nothing to touch);
+        // the right stick brings it up anywhere, a cutscene too.
         const uint32_t pc = rt_->peek32(0x027E0FB8);  // gPlayerControl; +0x7C: Link moves this frame
         const bool link_free = pc >= 0x02000000 && pc < 0x02400000 && (rt_->peek32(pc + 0x7C) & 0xFF) != 0;
+        const bool cutscene = in_cutscene();
+        if (cutscene != last_cutscene_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: cutscene %s (frame %llu)\n", cutscene ? "on" : "off", (unsigned long long)f);
+        last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link)
         const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
@@ -707,23 +717,36 @@ public:
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
         // the pointer, hidden, would otherwise still take the on-screen A and D-pad)
         const bool pointer_on = mode == 1 || (mode == 0 && s_.pad_connected.load());
-        const bool pointing = pad_play && pointer_on && (!link_free || item);
         if (item && !pointer_.shown())
             if (int lx = 0, ly = 0; ph::padhooks::link_on_screen(lx, ly)) pointer_.place(float(lx), float(ly));
-        if (pointing != pointer_.shown() && ph::padhooks::debug())
-            std::fprintf(stderr, "pad: pointer %s (frame %llu)\n", pointing ? "on" : "off", (unsigned long long)f);
         const int wide_extra = s_.wide_extra.load();
         const int wide_layer = s_.wide_layer.load();
         const int bot_extra = wide_layer != 0 ? wide_extra : 0;
-        const ph::actions::Pointer::Touch pt = pointer_.step(
-            pointing, held, pressed, live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f,
-            live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f, item, bot_extra);
+        ntr::Pointer::Input pin;
+        pin.needed = pointer_on && !cutscene && (!link_free || item);
+        pin.can_summon = pointer_on && live;
+        pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
+        if (live) {
+            pin.stick_x = float(s_.pointer_stick_x.load()) / 1000.0f, pin.stick_y = float(s_.pointer_stick_y.load()) / 1000.0f;
+            pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
+        }
+        pointer_.set_speed(s_.pointer_speed.load());
+        const bool was_pointing = pointer_.shown();
+        const ph::actions::Pointer::Touch pt = pointer_.step(pin);
+        const bool pointing = pointer_.shown();
+        // (B put the pointer away: that B is not also the sword's)
+        if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
+        if (pointing != was_pointing && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
+                         pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
         ph::padhooks::set_active(pad_play && !pointing);
         ph::padhooks::set_stick(live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f,
                                 live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f);
         ph::padhooks::set_buttons(held, pressed);
         if (pad_play) play_.step(held, pressed);
         else play_.reset();
+        // (the pointer up: the game does not also see its buttons - Button actions' Layout already takes them away)
+        if (pointing && !pad_play) held &= ~ntr::Pointer::kKeys, pressed &= ~ntr::Pointer::kKeys;
         s_.pointer_shown = pointer_.visible(pointer_on);
         if (pt.on && !touching) {
             int px = pt.x;
@@ -734,7 +757,7 @@ public:
             touching = true, tx = px, ty = pt.y;
         }
         if (int x = 0, y = 0; ph::padhooks::tap(x, y) && !touching) touching = true, tx = x, ty = y;  // (A: a tap)
-        if (live && s_.stick_on.load() && !pad_play) {  // (a finger on the touch screen comes first; with Button
+        if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
             const float sx = touching ? 0.0f : float(s_.stick_x.load()) / 1000.0f;
             const float sy = touching ? 0.0f : float(s_.stick_y.load()) / 1000.0f;
@@ -1239,6 +1262,7 @@ private:
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
             ms.pad_mode = view.pad_mode;
+            ms.pointer_speed = view.pointer_speed;
             ms.rom_patched = s_.rom_patched;
             {
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
@@ -1335,7 +1359,20 @@ private:
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens
+    // A cutscene with nothing to touch (the controller's pointer stays away; zeldaret/ph): the event bit,
+    // CutsceneHandler::mFlags1 bit 0 (gAdventureFlags +0x40; the game's AdventureFlags::func_ov00_02097738), and no
+    // message box open (gMessageManager +0x04: a box, or a choice like Yes / No, inside a cutscene still needs it).
+    // Data only: the same on a patched ROM.
+    bool in_cutscene() const {
+        const auto ram = [](uint32_t a) { return a >= 0x02000000 && a < 0x02400000; };
+        const uint32_t adv = rt_->peek32(0x027E0F74);  // gAdventureFlags
+        if (!ram(adv)) return false;                     // (not in the game yet: the title, the file select)
+        const uint32_t handler = rt_->peek32(adv + 0x40);  // mCutsceneHandler
+        if (!ram(handler) || !(rt_->peek32(handler) & 1)) return false;
+        return (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) == 0;  // gMessageManager.mUnk_04: no message box
+    }
     bool last_blow_ = false;        // (the debug log's blow on / off)
+    bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
 #ifndef __ANDROID__
     int thumbs_version_ = -1;  // the slot pictures in gl_ (states_version)
     std::array<std::string, kSlots> times_{};
@@ -2395,6 +2432,7 @@ int main(int argc, char** argv) {
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
         ms.pad_mode = settings.pad_mode;
+        ms.pointer_speed = settings.pointer_speed;
         ms.rom_patched = rom_patched;
         ms.dev.on = dev;
         if (dev) {
@@ -2432,6 +2470,7 @@ int main(int argc, char** argv) {
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
         settings.pad_mode = ms.pad_mode;
+        settings.pointer_speed = ms.pointer_speed;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
         settings.textures = ms.textures;
@@ -2747,6 +2786,7 @@ int main(int argc, char** argv) {
         for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons);
         if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
         shared.pad_mode = settings.pad_mode;
+        shared.pointer_speed = settings.pointer_speed;
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)

@@ -298,6 +298,7 @@ struct Settings {
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     bool subtitles = false; // replicate top-screen dialogue as subtitles on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
+    int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
@@ -334,6 +335,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
         else if (k == "blow_key") {
@@ -375,6 +377,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
+    f << "pointer_speed=" << s.pointer_speed << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
     f << "blow_key=" << s.buttons.blow_key << "\n";
@@ -508,6 +511,7 @@ struct Shared {
     std::atomic<bool> flute_active{false};
     std::atomic<int> flute_pipe{-1};
     std::atomic<bool> pad_connected{false};
+    std::atomic<int> pointer_speed{1};  // the Pointer speed setting (pointer.hpp)
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
@@ -692,6 +696,14 @@ public:
         // when live.)
         const bool link_free = st::link_free_frame();
         const bool pad_play = s_.pad_play.load();
+        // The controller's pointer (pointer.hpp): a stylus, on any ROM and with or without Button actions. Up by
+        // itself where Link cannot move (the game's screens, a conversation, the train), not in a cutscene (nothing
+        // to touch); the right stick brings it up anywhere, a cutscene too (not on the train: there it is the
+        // camera's).
+        const bool cutscene = in_cutscene();
+        if (cutscene != last_cutscene_ && st::pad_debug())
+            std::fprintf(stderr, "pad: cutscene %s (frame %llu)\n", cutscene ? "on" : "off", (unsigned long long)f);
+        last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link; B is the item's then, not the back arrow)
         const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
@@ -699,11 +711,8 @@ public:
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
         // the pointer, hidden, would otherwise still take the on-screen A and D-pad)
         const bool pointer_on = mode == 1 || (mode == 0 && s_.pad_connected.load());
-        const bool pointing = pad_play && pointer_on && (!link_free || item);
         if (item && !pointer_.shown())
             if (int lx = 0, ly = 0; st::link_on_screen(lx, ly)) pointer_.place(float(lx), float(ly));
-        if (pointing != pointer_.shown() && st::pad_debug())
-            std::fprintf(stderr, "pad: pointer %s (frame %llu)\n", pointing ? "on" : "off", (unsigned long long)f);
         // The screen (st_actions.hpp, screen_of): on the train B touches nothing (the corner is "Route" there); on
         // the Spirit Flute Left / Right (or the stick) slide the flute, and L, R or X blows (X: else the spin attack).
         // (the flute's overlay stays loaded after the flute is put away: its screen only while the flute's update runs)
@@ -716,20 +725,44 @@ public:
         const bool flute_active = screen == st::actions::Screen::Flute;
         s_.flute_active.store(flute_active);
         ntr::pad::flute_active.store(flute_active);
-        const bool flute = pointing && flute_active;
-        const float pointer_sx = pointing && live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
-        const float pointer_sy = pointing && live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
+        const bool train = screen == st::actions::Screen::Train;
+        const int wide_extra = s_.wide_extra.load();
+        const int wide_layer = s_.wide_layer.load();
+        const int bot_extra = wide_layer != 0 ? wide_extra : 0;
+        const bool flute = pointer_.shown() && flute_active;
+        const float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
+        const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
-        const st::actions::Pointer::Touch pt = pointer_.step(
-            pointing, flute ? held & ~kLeftRight : held, pressed, flute ? 0.0f : pointer_sx, flute ? 0.0f : pointer_sy,
-            item || (pad_play && screen == st::actions::Screen::Train));
-        const st::actions::Pointer::Touch ft = flute ? flute_.step(held, pointer_sx) : st::actions::Pointer::Touch{};
+        ntr::Pointer::Input pin;
+        pin.needed = pointer_on && !cutscene && (!link_free || item);
+        pin.can_summon = pointer_on && live && !train;
+        pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
+        pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
+        if (!flute) pin.stick_x = stick_x, pin.stick_y = stick_y;
+        if (live && !train) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
+        pointer_.set_speed(s_.pointer_speed.load());
+        const bool was_pointing = pointer_.shown();
+        const st::actions::Pointer::Touch pt = pointer_.step(pin);
+        const bool pointing = pointer_.shown();
+        // (B put the pointer away: that B is not also the sword's)
+        if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
+        if (pointing != was_pointing && st::pad_debug())
+            std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
+                         pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
+        const st::actions::Pointer::Touch ft = flute ? flute_.step(held, stick_x) : st::actions::Pointer::Touch{};
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
         st::set_pad_active(pad_play && !pointing);
         st::set_pad_play(pad_play);
         s_.pointer_shown = pointer_.visible(pointer_on);
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
-        if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
+        if (pt.on && !touching) {
+            int px = pt.x;
+            if (!pt.is_ds && wide_layer == 1 && wide_extra > 0) {  // (a moved HUD button: where the game has it)
+                std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                px = ntr::unmove_hud_x(pt.x, pt.y, s_.hud.data(), s_.hud_count);
+            }
+            touching = true, tx = std::clamp(px, 0, 255), ty = pt.y;
+        }
         st::set_flute_auto_duet(ntr::pad::flute_auto_duet.load());
         st::duet_frame();
         const int req_song = ntr::pad::flute_song.exchange(-1);
@@ -764,6 +797,8 @@ public:
         st::set_buttons(held, pressed);
         if (pad_play) play_.step(held, pressed);
         else play_.reset();
+        // (the pointer up: the game does not also see its buttons - Button actions' Layout already takes them away)
+        if (pointing && !pad_play) held &= ~ntr::Pointer::kKeys, pressed &= ~ntr::Pointer::kKeys;
         if (s_.shot_request.exchange(false)) {
             std::error_code ec;
             fs::create_directories(s_.shot_dir, ec);
@@ -1271,6 +1306,7 @@ private:
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
             ms.pad_mode = view.pad_mode;
+            ms.pointer_speed = view.pointer_speed;
             ms.rom_patched = s_.rom_patched;
             ms.unpaced = ntr::pad::unpaced.load();
             ms.language = view.language;
@@ -1367,6 +1403,14 @@ private:
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
+    // A cutscene (the controller's pointer stays away; zeldaret/st): the scene state's isCS byte (UnkStruct_027e09a4
+    // +0x0C, the game's IsCutscene: the 43 cutscene scenes). Events inside an ordinary scene are not seen yet (the
+    // right stick still brings the pointer up there). Data only: the same on a patched ROM.
+    bool in_cutscene() const {
+        const uint32_t p = rt_->peek32(st::kSceneState);
+        if (p < 0x02000000 || p >= 0x02400000) return false;
+        return (rt_->peek32(p + 0x0C) & 0xFF) != 0;
+    }
     // The game's screen now, from the overlays it has loaded (st_actions.hpp).
     st::actions::Screen screen_now() const {
         uint32_t loaded[st::actions::kOverlaySlots];
@@ -1375,6 +1419,7 @@ private:
         return st::actions::screen_of(loaded, st::actions::kOverlaySlots);
     }
     bool last_blow_ = false;         // (the debug log's blow on / off)
+    bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     int map_input_quiet_ = 1000;  // frames since the player last moved Link (the minimap's cutscene check)
     int map_touch_frames_ = 0;    // frames the touch screen has been held (the same check)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
@@ -2397,6 +2442,7 @@ int main(int argc, char** argv) {
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
         ms.pad_mode = settings.pad_mode;
+        ms.pointer_speed = settings.pointer_speed;
         ms.rom_patched = rom_patched;
         ms.unpaced = ntr::pad::unpaced.load();
         ms.language = settings.language;
@@ -2433,6 +2479,7 @@ int main(int argc, char** argv) {
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
         settings.pad_mode = ms.pad_mode;
+        settings.pointer_speed = ms.pointer_speed;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
         settings.textures = ms.textures;
@@ -2724,6 +2771,7 @@ int main(int argc, char** argv) {
         for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons);
         if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
         shared.pad_mode = settings.pad_mode;
+        shared.pointer_speed = settings.pointer_speed;
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
