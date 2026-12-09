@@ -38,6 +38,7 @@ std::atomic<bool> unpaced{false};  // developer option (testing only): no frame 
 std::atomic<int> map_x{0}, map_y{0}, map_w{0}, map_h{0};
 std::atomic<bool> map_hidden{false};
 std::atomic<int> map_dy{0};
+std::atomic<int> map_hot{0};
 std::atomic<bool> flute_active{false};
 std::atomic<int> flute_pipe{-1};
 std::atomic<int> flute_song{-1};
