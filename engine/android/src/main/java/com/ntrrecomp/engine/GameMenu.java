@@ -600,8 +600,8 @@ final class GameMenu {
     }
 
     /**
-     * The vehicle's own buttons (the PC launcher's Controls tab, its Train / Boat page): which controller button each of
-     * its actions is while the player drives it. Each is one of the DS's buttons above, so a rebind there carries over.
+     * The vehicle's own buttons (the PC launcher's Controller Mapping, its Train / Boat page): which controller button
+     * each of its actions is while the player drives it - its own, apart from the DS buttons above (On foot).
      */
     private void vehicleButtons(LinearLayout list, PadMap map) {
         final int set = cfg.trainControls ? VehicleMap.TRAIN : cfg.boatControls ? VehicleMap.BOAT : -1;
@@ -610,13 +610,13 @@ final class GameMenu {
         section(list, set == VehicleMap.TRAIN ? "Train buttons" : "Ship buttons");
         list.addView(label(set == VehicleMap.TRAIN ? "On the train" : "On the ship",
                 set == VehicleMap.TRAIN
-                        ? "While the train runs these buttons are its own; the rest work as on foot. The triggers "
-                        + "move the lever too, the right stick looks around. Tap one to change it."
-                        : "Saved for the ship's controls, still to come. Tap one to change it."));
+                        ? "Spirit Tracks: while the train runs these buttons are its own, whatever they are on foot; "
+                        + "the rest work as on foot. The triggers move the lever too, the right stick looks around. "
+                        + "Tap one to change it."
+                        : "Phantom Hourglass: saved for the ship's controls, still to come. Tap one to change it."));
         for (int i = 0; i < vm.count(); i++) {
-            final int action = i, ds = vm.dsIndex(i);
-            row(list, vm.label(i) + ":  " + (ds >= 0 ? PadMap.label(map.pad[ds]) : "(none)"),
-                    () -> captureVehicle(vm, map, action));
+            final int action = i;
+            row(list, vm.label(i) + ":  " + PadMap.label(vm.pad[i]), () -> captureVehicle(vm, action));
         }
         row(list, "Reset " + (set == VehicleMap.TRAIN ? "train" : "ship") + " buttons", () -> {
             vm.reset();
@@ -630,8 +630,8 @@ final class GameMenu {
         refresh();
     }
 
-    /** Waits for the controller button the action becomes (one a DS button has); Cancel leaves it as it was. */
-    private void captureVehicle(VehicleMap vm, PadMap map, int action) {
+    /** Waits for the controller button the action becomes; Cancel leaves it as it was. */
+    private void captureVehicle(VehicleMap vm, int action) {
         final AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(vm.label(action))
                 .setMessage("Press the controller button for " + vm.label(action) + ".\n\n"
@@ -642,11 +642,8 @@ final class GameMenu {
             if (keyCode == KeyEvent.KEYCODE_BACK && !event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD)) return false;
             if (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0) return true;
             final String id = PadMap.fromKeyCode(keyCode);
-            int ds = -1;
-            for (int i = 0; id != null && i < map.pad.length; i++)
-                if (map.pad[i].equals(id)) ds = i;
-            if (ds < 0) return true;  // (not one of the DS's buttons: keep waiting)
-            vm.bind(action, ds);
+            if (id == null) return true;  // (not one that can be bound: keep waiting)
+            vm.bind(action, id);
             d.dismiss();
             saveVehicleMap(vm);
             return true;
@@ -656,6 +653,8 @@ final class GameMenu {
 
     private void savePadMap(PadMap map) {
         prefs.edit().putString(PadMap.PREF, map.toString()).apply();
+        // (On foot: one map for every game)
+        ScopedPrefs.putEveryGame(activity, GameRegistry.of(activity), PadMap.PREF, map.toString());
         NativeInput.nativeSetPadMap(map.toString());
         refresh();
     }

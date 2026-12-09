@@ -861,15 +861,17 @@ int main(int argc, char* argv[]) {
         view.options = build_options(scoped_cfg, shared_cfg, unpaced_run, settings_scope, view.launcher_update_status);
         view.has_controls = true;
         view.buttons = ntr::default_button_map();
-        if (auto it = scoped_cfg.find("pad_map"); it != scoped_cfg.end() && !it->second.empty())
+        // On foot is one map for every game (shared.ini; before it had one, the scope's)
+        const auto& foot_cfg = shared_cfg.count("pad_map") ? shared_cfg : scoped_cfg;
+        if (auto it = foot_cfg.find("pad_map"); it != foot_cfg.end() && !it->second.empty())
             ntr::parse_pad_map(it->second, view.buttons);
-        if (auto it = scoped_cfg.find("key_map"); it != scoped_cfg.end() && !it->second.empty())
+        if (auto it = foot_cfg.find("key_map"); it != foot_cfg.end() && !it->second.empty())
             ntr::parse_key_map(it->second, view.buttons);
-        if (auto it = scoped_cfg.find("blow_key"); it != scoped_cfg.end() && !it->second.empty()) {
+        if (auto it = foot_cfg.find("blow_key"); it != foot_cfg.end() && !it->second.empty()) {
             const int sc = std::atoi(it->second.c_str());
             if (sc >= 0 && sc < 512) view.buttons.blow_key = sc;
         }
-        if (auto it = scoped_cfg.find("lid_key"); it != scoped_cfg.end() && !it->second.empty()) {
+        if (auto it = foot_cfg.find("lid_key"); it != foot_cfg.end() && !it->second.empty()) {
             const int sc = std::atoi(it->second.c_str());
             if (sc >= 0 && sc < 512) view.buttons.lid_key = sc;
         }
@@ -1023,14 +1025,21 @@ int main(int argc, char* argv[]) {
                 gcfg[ntr::vehicle_set_key(vs)] = want;
                 ntr::suite_cfg::save_ini(game_inis[gi], gcfg);
             }
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "pad_map",
-                                             ntr::pad_map_string(view.buttons));
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "key_map",
-                                             ntr::key_map_string(view.buttons));
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "blow_key",
-                                             std::to_string(view.buttons.blow_key));
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "lid_key",
-                                             std::to_string(view.buttons.lid_key));
+            {  // On foot: one map for every game, whatever the scope (shared.ini and each game's settings.ini)
+                const std::pair<const char*, std::string> foot[] = {
+                    {"pad_map", ntr::pad_map_string(view.buttons)},
+                    {"key_map", ntr::key_map_string(view.buttons)},
+                    {"blow_key", std::to_string(view.buttons.blow_key)},
+                    {"lid_key", std::to_string(view.buttons.lid_key)}};
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                for (const auto& [k, v] : foot) sh[k] = v;
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
+                for (const auto& gp : game_inis) {
+                    auto gc = ntr::suite_cfg::load_ini(gp);
+                    for (const auto& [k, v] : foot) gc[k] = v;
+                    ntr::suite_cfg::save_ini(gp, gc);
+                }
+            }
             continue;
         }
         if (act == ntr::launcher::Action::OpenFolder) {

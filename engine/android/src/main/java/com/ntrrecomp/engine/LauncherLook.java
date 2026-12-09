@@ -158,7 +158,7 @@ final class LauncherLook {
                     final SharedPreferences sp = ScopedPrefs.prefsForScope(a, registry, settingsScope);
                     final PadMap pm = PadMap.parse(sp.getString(PadMap.PREF, null));
                     pm.bind(selectedDsBtn, padBtn);
-                    ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, pm.toString());
+                    ScopedPrefs.putEveryGame(a, registry, PadMap.PREF, pm.toString());
                     selectedDsBtn = -1;
                     if (activeHost != null) activeHost.onRefresh();
                     return true;
@@ -817,7 +817,7 @@ final class LauncherLook {
         final TextView nintendoChip = chipView("Nintendo", layout == 0, accent, () -> {
             final PadMap n = PadMap.parse(null);
             // PadMap.parse(null) defaults to XBOX, so pass NINTENDO explicitly
-            ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF,
+            ScopedPrefs.putEveryGame(a, registry, PadMap.PREF,
                     String.join(",", PadMap.NINTENDO));
             selectedDsBtn = -1;
             host.onRefresh();
@@ -827,7 +827,7 @@ final class LauncherLook {
         header.addView(nintendoChip, nlp);
 
         final TextView xboxChip = chipView("Xbox", layout == 1, accent, () -> {
-            ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF,
+            ScopedPrefs.putEveryGame(a, registry, PadMap.PREF,
                     String.join(",", PadMap.XBOX));
             selectedDsBtn = -1;
             host.onRefresh();
@@ -851,7 +851,7 @@ final class LauncherLook {
         diagram.bind(pm, accent, selectedDsBtn, padId -> {
             if (selectedDsBtn >= 0) {
                 pm.bind(selectedDsBtn, padId);
-                ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, pm.toString());
+                ScopedPrefs.putEveryGame(a, registry, PadMap.PREF, pm.toString());
                 selectedDsBtn = -1;
             } else {
                 for (int i = 0; i < pm.pad.length; i++) {
@@ -1086,11 +1086,11 @@ final class LauncherLook {
         dialog().setTitle("Controller mapping").setItems(items, (d, w) -> {
             if (w == 0) {
                 final PadMap n = PadMap.parse(null);
-                ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, n.toString());
+                ScopedPrefs.putEveryGame(a, registry, PadMap.PREF, n.toString());
                 controls(p, back);
             } else if (w == 1) {
                 final PadMap x = PadMap.parse("south,east,west,north,lb,rb,start,back,up,down,left,right");
-                ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, x.toString());
+                ScopedPrefs.putEveryGame(a, registry, PadMap.PREF, x.toString());
                 controls(p, back);
             } else {
                 final int ds = w - 2;
@@ -1103,7 +1103,7 @@ final class LauncherLook {
                     final String padBtn = PadMap.fromKeyCode(keyCode);
                     if (padBtn == null) return false;
                     pm.bind(ds, padBtn);
-                    ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, pm.toString());
+                    ScopedPrefs.putEveryGame(a, registry, PadMap.PREF, pm.toString());
                     wait.dismiss();
                     controls(p, back);
                     return true;

@@ -905,17 +905,16 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
     const float pw = w_ - px - 24.0f;
     text(px, 26.0f, "Controller Mapping", kHeading, kText);
 
-    std::string scope_name = "All games (shared)";
-    if (view.suite_settings && view.settings_scope > 0 && size_t(view.settings_scope - 1) < view.games.size()) {
-        scope_name = view.games[size_t(view.settings_scope - 1)].title;
-    } else if (!view.suite_settings) {
-        scope_name = view.title;
-    }
+    const bool vehicle = view.vehicle_pages && controls_mode_ > 0;
+    // (On foot: one map for every game; a vehicle's page: its own game's)
+    std::string scope_name = view.suite_settings ? "On foot, both games" : view.title;
+    if (vehicle)
+        scope_name = std::string(ntr::vehicle_set_game(ntr::VehicleSet(controls_mode_ - 1))) + "'s " +
+                     (controls_mode_ == 1 ? "train" : "ship");
     text(px, 62.0f,
          scope_name + "  •  Click a button or binding, then press any gamepad button or key (Esc to cancel)",
          kNote, kMuted);
 
-    const bool vehicle = view.vehicle_pages && controls_mode_ > 0;
     const ntr::VehicleSet vset = ntr::VehicleSet(std::max(0, controls_mode_ - 1));
     const ntr::VehicleBinds& vbinds = view.vehicle_binds[size_t(vset)];
     // The page chips: On foot, Train, Boat
@@ -959,6 +958,7 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
 
     // Determine highlighted DS button (listening, hovered, or focused)
     int active_ds = listening_ds_;
+    int active_pad = ntr::kPadNone;  // (a vehicle's page: the action's own controller button)
     if (active_ds < 0) {
         const int idx = (hover_ >= 0 && size_t(hover_) < stops.size()) ? hover_
                       : (keys_ && focus_ >= 0 && size_t(focus_) < stops.size()) ? focus_ : -1;
@@ -969,7 +969,8 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
         const int idx = (hover_ >= 0 && size_t(hover_) < stops.size()) ? hover_
                       : (keys_ && focus_ >= 0 && size_t(focus_) < stops.size()) ? focus_ : -1;
         if (act < 0 && idx >= 0) act = stops[size_t(idx)].control_action;
-        active_ds = act >= 0 ? vbinds.ds[size_t(act)] : -1;
+        active_ds = -1;
+        active_pad = act >= 0 ? vbinds.pad[size_t(act)] : ntr::kPadNone;
     }
 
     // Draw gamepad geometry
@@ -996,11 +997,11 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
 
     auto draw_pad_rect = [&](int pad_b, const SDL_FRect& r, float rad, const char* fallback) {
         const int ds = ntr::ds_of_pad(view.buttons, pad_b);
-        const bool hi = (ds >= 0 && ds == active_ds);
-        round_rect(r, rad, hi ? accent : kCardBg, hi ? 65 : 255);
-        round_border(r, rad, hi ? accent : (ds >= 0 ? kMuted : kBorder), 255);
         // (a vehicle's page: the action on the button, the rest dimmed)
-        const int act = vehicle ? ntr::vehicle_action_of(vbinds, vset, ds) : -1;
+        const int act = vehicle ? ntr::vehicle_action_of_pad(vbinds, vset, pad_b) : -1;
+        const bool hi = vehicle ? (act >= 0 && pad_b == active_pad) : (ds >= 0 && ds == active_ds);
+        round_rect(r, rad, hi ? accent : kCardBg, hi ? 65 : 255);
+        round_border(r, rad, hi ? accent : ((vehicle ? act : ds) >= 0 ? kMuted : kBorder), 255);
         const char* lbl = vehicle ? (act >= 0 ? ntr::vehicle_action(vset, act).short_label : fallback)
                                   : ds >= 0 ? ds_short(ds) : fallback;
         const bool lit = vehicle ? act >= 0 : ds >= 0;
@@ -1077,7 +1078,9 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
     if (vehicle) {  // Right card: the vehicle's actions, each a DS button (its controller button and key)
         round_rect({right_x, card_y, right_w, card_h}, 12, kCardBg, 255);
         round_border({right_x, card_y, right_w, card_h}, 12, kBorder, 255);
-        text(right_x + 18.0f, card_y + 14.0f, vset == ntr::VehicleSet::Train ? "ON THE TRAIN" : "ON THE SHIP (CONTROLS TO COME)",
+        text(right_x + 18.0f, card_y + 14.0f,
+             vset == ntr::VehicleSet::Train ? "SPIRIT TRACKS  •  ON THE TRAIN"
+                                            : "PHANTOM HOURGLASS  •  ON THE SHIP (CONTROLS TO COME)",
              kSmall, kDim);
         const float row_h = std::clamp((card_h - 52.0f) / 14.0f, 26.0f, 34.0f);
         float ry = card_y + 42.0f;
@@ -1091,12 +1094,10 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
                 const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
                 round_rect(s.at, 6, listening ? accent : (hot ? kCardHover : kBg), listening ? 40 : 255);
                 round_border(s.at, 6, listening ? accent : kBorder, 255);
-                const int ds = vbinds.ds[size_t(a)];
                 const std::string lbl =
                     listening ? (listen_note_.empty() ? std::string("Press button or key...") : listen_note_)
-                    : ds < 0  ? std::string("(none)")
-                              : std::string(ntr::pad_short(view.buttons.pad[size_t(ds)])) + "  /  " +
-                                    key_label(view.buttons.key[size_t(ds)]);
+                              : std::string(ntr::pad_short(vbinds.pad[size_t(a)])) + "  /  " +
+                                    key_label(vbinds.key[size_t(a)]);
                 const std::string flbl = fit(lbl, kNote, s.at.w - 12.0f);
                 const float tw = text_width(flbl, kNote);
                 text(s.at.x + (s.at.w - tw) * 0.5f, s.at.y + (s.at.h - 14.0f) * 0.5f, flbl, kNote,
@@ -1105,8 +1106,8 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
             ry += row_h;
         }
         ry += 8.0f;
-        const char* notes[] = {"While driving these buttons are the vehicle's;", "the rest work as on foot.",
-                               "Each is a DS button: its controller button and", "key are the ones On foot gives it."};
+        const char* notes[] = {"The vehicle's own buttons and keys, apart from", "On foot: while it runs they are its",
+                               "actions, and every other button works as on foot."};
         for (const char* n : notes) {
             text(right_x + 18.0f, ry, fit(n, kSmall, right_w - 36.0f), kSmall, kMuted);
             ry += 18.0f;
@@ -1633,26 +1634,17 @@ void Window::render_build_progress(const View& view, const BuildProgress& bp) {
 // ---- Interaction ------------------------------------------------------------------------------------------------
 
 bool Window::bind_action_pad(View& view, int pad) {
-    const int ds = ntr::ds_of_pad(view.buttons, pad);
-    if (ds < 0 || controls_mode_ <= 0) {
-        listen_note_ = "Not a DS button: set it On foot";
-        return false;
-    }
+    if (controls_mode_ <= 0) return false;
     const ntr::VehicleSet set = ntr::VehicleSet(controls_mode_ - 1);
-    return ntr::bind_vehicle(view.vehicle_binds[size_t(set)], set, listening_action_, ds);
+    if (ntr::bind_vehicle_pad(view.vehicle_binds[size_t(set)], set, listening_action_, pad)) return true;
+    listen_note_ = "L3, R3 and Home keep their own uses";
+    return false;
 }
 
 bool Window::bind_action_key(View& view, int scancode) {
-    const uint32_t bits = ntr::key_bits(view.buttons, scancode);
-    int ds = -1;
-    for (int d = 0; d < ntr::kDsButtons && ds < 0; d++)
-        if (bits & ntr::ds_bit(d)) ds = d;
-    if (ds < 0 || controls_mode_ <= 0) {
-        listen_note_ = "Not a DS button: set it On foot";
-        return false;
-    }
+    if (controls_mode_ <= 0) return false;
     const ntr::VehicleSet set = ntr::VehicleSet(controls_mode_ - 1);
-    return ntr::bind_vehicle(view.vehicle_binds[size_t(set)], set, listening_action_, ds);
+    return ntr::bind_vehicle_key(view.vehicle_binds[size_t(set)], set, listening_action_, scancode);
 }
 
 Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
