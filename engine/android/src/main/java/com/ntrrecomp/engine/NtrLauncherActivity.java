@@ -34,7 +34,7 @@ import java.util.Locale;
  */
 public class NtrLauncherActivity extends Activity {
     private static final int PICK_ROM = 1, PICK_SAVE = 2, EXPORT_SAVE = 3, PICK_MODULE = 4, PICK_OLD_ROM = 5,
-            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7;
+            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7, PICK_TEST_STATE = 8;
 
     private static final String MODULE_HELP = "The game is compiled from your ROM on this phone once, so nothing from "
             + "the game is downloaded. It takes a few minutes, once.";
@@ -180,86 +180,103 @@ public class NtrLauncherActivity extends Activity {
         return look.onKey(e) || super.dispatchKeyEvent(e);
     }
 
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (look.handleBack()) return;
+        super.onBackPressed();
+    }
+
     private SharedPreferences prefs() { return getSharedPreferences(cfg.prefsName, MODE_PRIVATE); }
 
     /** Builds the start screen (LauncherLook: the KH Birth by Sleep port's style). */
     private void refresh() {
-        final LinearLayout column = look.begin(cfg.title, cfg.subtitle,
-                cfg.backgroundFactory != null ? cfg.backgroundFactory.create(this) : null);
-        if (registry.isSuite()) {
-            final LinearLayout switcher = look.row(column);
-            for (GameConfig g : registry.games()) {
-                final File gf = GameRegistry.filesDir(this, g);
-                final boolean hasRom = new File(gf, g.romRelPath).isFile();
-                final boolean hasMod = !g.shell || new File(gf, "game/" + g.moduleLibName).isFile();
-                final String badge = hasRom && hasMod ? " \u00b7 Ready" : hasRom ? " \u00b7 Build" : "";
-                look.tab(switcher, g.shortTitle + badge, g == cfg, () -> selectGame(g));
+        final LauncherLook.HeroState hs = new LauncherLook.HeroState();
+        hs.hasRom = rom().isFile();
+        hs.hasModule = !cfg.shell || module().isFile();
+        hs.hasResume = resume("state").isFile();
+        if (hs.hasResume) hs.resumeTime = resumeTime();
+        if (hs.hasRom) hs.romSummary = rom().getName() + " (" + (rom().length() >> 20) + " MB)";
+        hs.foreignMigrateCount = hs.hasRom ? Migrate.foreign(gameFiles(), rom()).size() : 0;
+        hs.updateAvailable = UpdateCheck.available(cfg, prefs());
+        hs.showMoveFromStandalone = registry.isSuite() && !SuiteImporter.isImported(gameFiles());
+        hs.showMoveToSuite = !registry.isSuite();
+        final File tsDir = new File(gameFiles(), "teststates");
+        final File[] tsFiles = tsDir.listFiles();
+        if (tsFiles != null) {
+            java.util.Arrays.sort(tsFiles);
+            for (File f : tsFiles) {
+                if (f.isFile() && f.getName().endsWith(".state")) hs.testStates.add(f);
             }
         }
-        if (!rom().isFile()) {
-            column.addView(look.text("First-time setup", 16f, Color.WHITE, true));
-            final TextView info = look.text(cfg.romHelpText(), 12.5f, 0xFFDDDDDD, false);
-            info.setPadding(0, look.dp(4), 0, look.dp(10));
-            column.addView(info);
-            look.button(column, "Choose game ROM (.nds)\u2026", null, () -> pick(PICK_ROM)).requestFocus();
-            if (registry.isSuite() && !SuiteImporter.isImported(gameFiles())) {
-                look.button(column, "Move from standalone app",
-                        "Copy saves & settings from existing " + cfg.shortTitle + " app",
-                        this::moveFromStandalone);
+        if (moduleStale() && !building && hs.hasRom) {
+            look.root.post(() -> buildGame(true));
+        }
+
+        look.render(hs, new LauncherLook.Host() {
+            @Override public void onSelectGame(GameConfig g) { selectGame(g); }
+            @Override public void onContinue() {
+                launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass)
+                        .putExtra(NtrGameActivity.EXTRA_CONTINUE, true));
             }
-            return;
-        }
-        if (cfg.shell && !module().isFile()) {
-            column.addView(look.text("One more step: build the game", 20, Color.WHITE, true));
-            final TextView info = look.text(MODULE_HELP, 15, 0xFFDDDDDD, false);
-            info.setPadding(0, look.dp(8), 0, look.dp(20));
-            column.addView(info);
-            look.button(column, "Build the game", null, () -> buildGame(false)).requestFocus();
-            look.button(column, "Use a game module built on a PC\u2026", cfg.moduleLibName, () -> pick(PICK_MODULE));
-            return;
-        }
-        if (moduleStale() && !building) {
-            // The app was updated: build the game again for the new version first (the ROM is kept; saves stay).
-            column.post(() -> buildGame(true));
-        }
-        final View first;
-        if (resume("state").isFile()) {
-            first = look.button(column, "Continue", "Where you last quit \u00b7 " + resumeTime(), () ->
-                    launchGame(new Intent(this, cfg.gameActivityClass).putExtra(NtrGameActivity.EXTRA_CONTINUE, true)));
-            look.button(column, "Start game", "From the title screen (in-game saves)",
-                    () -> launchGame(new Intent(this, cfg.gameActivityClass)));
-        } else {
-            first = look.button(column, "Start game", "From the title screen",
-                    () -> launchGame(new Intent(this, cfg.gameActivityClass)));
-        }
-        final int foreign = Migrate.foreign(gameFiles(), rom()).size();
-        if (foreign > 0)
-            look.button(column, "Migrate save states", foreign + (foreign == 1 ? " state" : " states")
-                    + " made with another ROM: open one with it, then save in the game", this::migrate);
-        final String update = UpdateCheck.available(cfg, prefs());
-        if (update != null)
-            look.button(column, "Update to " + update, "A new version is out: download it from GitHub (saves stay)",
-                    () -> UpdateCheck.install(this, cfg, prefs()));
-        final LinearLayout row = look.row(column);
-        look.small(row, "Save file", this::saveFile);
-        look.small(row, "Trophies", () -> {
-            if (cfg.achievementsHandler != null) {
-                final File achFile = new File(gameFiles(), "saves/achievements.txt");
-                cfg.achievementsHandler.show(this, achFile, false, this::refresh);
+            @Override public void onStartGame() {
+                launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass));
             }
+            @Override public void onBuildGame() { buildGame(false); }
+            @Override public void onPickRom() { pick(PICK_ROM); }
+            @Override public void onPickModule() { pick(PICK_MODULE); }
+            @Override public void onSaveFile() { saveFile(); }
+            @Override public void onGameRom() { gameRom(); }
+            @Override public void onMigrate() { migrate(); }
+            @Override public void onUninstall() { uninstallGame(); }
+            @Override public void onMoveFromStandalone() { moveFromStandalone(); }
+            @Override public void onExportSuiteBundle() { exportSuiteBundle(); }
+            @Override public void onAchievements() {
+                if (cfg.achievementsHandler != null) {
+                    final File achFile = new File(gameFiles(), "saves/achievements.txt");
+                    cfg.achievementsHandler.show(NtrLauncherActivity.this, achFile, false, NtrLauncherActivity.this::refresh);
+                }
+            }
+            @Override public void onInstallUpdate() {
+                UpdateCheck.install(NtrLauncherActivity.this, cfg, prefs());
+            }
+            @Override public void onReportBug() { BugReport.share(NtrLauncherActivity.this, cfg); }
+            @Override public void onOpenGitHub() {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dguillot-gh/phantom-tracks")));
+            }
+            @Override public void onViewLog() { showLogDialog(); }
+            @Override public void onImportTestState() { pick(PICK_TEST_STATE); }
+            @Override public void onLaunchTestState(File stateFile) {
+                launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass)
+                        .putExtra("dev", true)
+                        .putExtra("load_state", stateFile.getAbsolutePath()));
+            }
+            @Override public void onRefresh() { refresh(); }
         });
-        look.small(row, "Settings", () -> look.settings(prefs(), cfg.gpuDefault, this::refresh));
-        look.small(row, "Game ROM", this::gameRom);
-        final LinearLayout row2 = look.row(column);
-        look.small(row2, "Report a bug", () -> BugReport.share(this, cfg));
-        if (registry.isSuite()) {
-            if (!SuiteImporter.isImported(gameFiles())) look.small(row2, "Move saves", this::moveFromStandalone);
-            look.small(row2, "Uninstall", this::uninstallGame);
-        } else {
-            look.small(row2, "Move to suite", this::exportSuiteBundle);
+    }
+
+    private void showLogDialog() {
+        final File logFile = new File(gameFiles(), "log.txt");
+        if (!logFile.isFile()) {
+            look.dialog().setTitle("Log").setMessage("No log.txt recorded yet. Run the game first.")
+                    .setPositiveButton("OK", null).show();
+            return;
         }
-        look.note(column, LauncherLook.summary(prefs(), cfg.gpuDefault) + "  \u00b7  Save states: in the game's \u2261 menu");
-        first.requestFocus();
+        final StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new FileReader(logFile))) {
+            final java.util.LinkedList<String> tail = new java.util.LinkedList<>();
+            for (String line; (line = r.readLine()) != null;) {
+                tail.add(line);
+                if (tail.size() > 80) tail.removeFirst();
+            }
+            for (String line : tail) sb.append(line).append('\n');
+        } catch (IOException e) {
+            sb.append("Could not read log: ").append(e.getMessage());
+        }
+        look.dialog().setTitle("log.txt (last 80 lines)")
+                .setMessage(sb.toString())
+                .setPositiveButton("Share bug report", (d, w) -> BugReport.share(this, cfg))
+                .setNegativeButton("Close", null).show();
     }
 
     private void saveFile() {
@@ -355,6 +372,8 @@ public class NtrLauncherActivity extends Activity {
                         final SuiteImporter.ImportResult res = SuiteImporter.importBundle(in, gameFiles(), prefsXmlFile());
                         message = res.message;
                     }
+                } else if (request == PICK_TEST_STATE) {
+                    message = importTestState(uri);
                 } else message = exportSave(uri);
             } catch (IOException e) {
                 message = "That did not work: " + e.getMessage();
@@ -383,25 +402,12 @@ public class NtrLauncherActivity extends Activity {
         if (building) return;
         building = true;
         final boolean clang = GameOptimizer.available(this);
-        final LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        final int pad = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 20, getResources().getDisplayMetrics());
-        box.setPadding(pad, pad / 2, pad, 0);
-        final TextView text = new TextView(this);
-        text.setText("Recompiling your ROM\u2026");
-        final android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null,
-                android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        final TextView note = new TextView(this);
-        note.setText(clang ? "Built once on this phone with clang, for the best speed: several minutes on most "
-                + "phones. You can leave the app: the notification shows the progress." : "");
-        note.setAlpha(0.7f);
-        box.addView(text);
-        box.addView(bar);
-        box.addView(note);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(afterUpdate ? "App updated: building the game again" : "Building the game")
-                .setView(box).setCancelable(false).show();
+        final String title = afterUpdate ? "Updating " + cfg.shortTitle : "Building " + cfg.shortTitle;
+        final String tag = clang ? "Clang -O2" : "TinyCC";
+        final String footer = clang
+                ? "Built once on this device for best speed. You can leave the app: the notification tracks progress."
+                : "Built once on this device. Your saves and settings are preserved.";
+        final LauncherLook.BuildDialog bd = look.showBuildDialog(title, tag, footer, cfg.accentColor);
         final long start = System.currentTimeMillis();
         final boolean attach = clang && OptimizeService.running();  // (back in the app during a build: show it)
         if (!attach) {
@@ -417,18 +423,20 @@ public class NtrLauncherActivity extends Activity {
         final Runnable tick = new Runnable() {
             @Override
             public void run() {
-                if (!dialog.isShowing()) return;
+                if (!bd.isShowing()) return;
                 if (clang && !OptimizeService.running()) {
-                    finishBuild(dialog, OptimizeService.result == null || OptimizeService.result.isEmpty() ? null
+                    finishBuild(bd.dialog, OptimizeService.result == null || OptimizeService.result.isEmpty() ? null
                             : OptimizeService.result, OptimizeService.millis);
                     return;
                 }
                 final int p = clang ? OptimizeService.progress() : GameBuilder.progressSafe();
                 final long secs = (System.currentTimeMillis() - start) / 1000;
-                text.setText((clang ? OptimizeService.stage : p < 20 ? "Recompiling your ROM\u2026" : "Compiling the game\u2026")
-                        + " " + p + "%   (" + secs / 60 + ":" + String.format(Locale.US, "%02d", secs % 60) + ")");
-                bar.setProgress(p);
-                getWindow().getDecorView().postDelayed(this, 300);
+                final String label = clang ? OptimizeService.stage
+                        : (p < 20 ? "Recompiling your ROM\u2026"
+                        : p < 95 ? "Compiling C modules\u2026" : "Linking game module\u2026");
+                final int stageIdx = (label.startsWith("Recompil") || p < 20) ? 0 : (p < 95 ? 1 : 2);
+                bd.update(stageIdx, label, p, secs);
+                getWindow().getDecorView().postDelayed(this, 180);
             }
         };
         tick.run();
@@ -438,7 +446,7 @@ public class NtrLauncherActivity extends Activity {
             if (error == null) GameBuilder.stamp(this, cfg);
             final long ms = System.currentTimeMillis() - start;
             BugReport.buildLog(this, cfg, "TinyCC build " + (error == null ? "done" : "failed: " + error) + " in " + ms + " ms");
-            runOnUiThread(() -> finishBuild(dialog, error, ms));
+            runOnUiThread(() -> finishBuild(bd.dialog, error, ms));
         }).start();
     }
 
@@ -573,29 +581,21 @@ public class NtrLauncherActivity extends Activity {
         }
         if (building) return;
         building = true;
-        final android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null,
-                android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        final TextView text = new TextView(this);
-        final LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        final int pad = look.dp(20);
-        box.setPadding(pad, pad / 2, pad, 0);
-        box.addView(text);
-        box.addView(bar);
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Building that ROM for slot " + f.slot)
-                .setView(box).setCancelable(false).show();
+        final LauncherLook.BuildDialog bd = look.showBuildDialog(
+                "Building slot " + f.slot + " ROM", "TinyCC",
+                "Temporary quick build for save-state migration.", cfg.accentColor);
         final long start = System.currentTimeMillis();
         final Runnable tick = new Runnable() {
             @Override
             public void run() {
-                if (!dialog.isShowing()) return;
+                if (!bd.isShowing()) return;
                 final int p = GameBuilder.progressSafe();
                 final long secs = (System.currentTimeMillis() - start) / 1000;
-                text.setText((p < 20 ? "Recompiling\u2026" : "Compiling (the quick build)\u2026") + " " + p + "%   (" + secs / 60
-                        + ":" + String.format(Locale.US, "%02d", secs % 60) + ")");
-                bar.setProgress(p);
-                getWindow().getDecorView().postDelayed(this, 300);
+                final String label = p < 20 ? "Recompiling your ROM\u2026"
+                        : p < 95 ? "Compiling (quick build)\u2026" : "Linking game module\u2026";
+                final int stageIdx = p < 20 ? 0 : (p < 95 ? 1 : 2);
+                bd.update(stageIdx, label, p, secs);
+                getWindow().getDecorView().postDelayed(this, 180);
             }
         };
         tick.run();
@@ -607,7 +607,7 @@ public class NtrLauncherActivity extends Activity {
             final String error = GameBuilder.run(this, cfg, old, module, true);
             runOnUiThread(() -> {
                 building = false;
-                dialog.dismiss();
+                bd.dismiss();
                 if (error != null) {
                     look.dialog().setMessage(error).setPositiveButton("OK", null).show();
                     return;
@@ -668,6 +668,32 @@ public class NtrLauncherActivity extends Activity {
         if (!tmp.renameTo(dest)) throw new IOException("cannot store the game module");
         GameBuilder.stamp(this, cfg);
         return "Game module ready (" + (dest.length() >> 20) + " MB). Press Start game.";
+    }
+
+    private String importTestState(Uri uri) throws IOException {
+        final File dir = new File(gameFiles(), "teststates");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("cannot create teststates folder");
+        String name = "imported-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".state";
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                final int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    final String dn = c.getString(idx);
+                    if (dn != null && !dn.isEmpty()) {
+                        name = dn.endsWith(".state") ? dn : (dn + ".state");
+                    }
+                }
+            }
+        }
+        final File dst = new File(dir, name);
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(dst)) {
+            if (in == null) throw new IOException("cannot open state");
+            final byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+        return "Imported test state: " + dst.getName();
     }
 
     private String importRom(Uri uri) throws IOException {

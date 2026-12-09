@@ -11,7 +11,6 @@ std::atomic<int> show{-1};
 std::atomic<int> smooth{-1};
 std::atomic<bool> fps{false};
 std::atomic<int> fps_corner{1};
-std::atomic<int> stretch{-1};
 std::atomic<int> game_fps10{0};
 std::atomic<int> state_save{0};
 std::atomic<int> state_load{0};
@@ -44,4 +43,29 @@ std::atomic<int> flute_pipe{-1};
 std::atomic<int> flute_song{-1};
 std::atomic<int> flute_single{1};
 std::atomic<bool> flute_auto_duet{false};
+
+std::mutex key_map_mutex;
+std::string key_map_text;
+std::atomic<bool> key_map_new{false};
+
+std::atomic<bool> dev_enabled{false};
+std::atomic<bool> debug_overlay_state{false};
+std::atomic<int> debug_overlay_req{-1};
+std::atomic<int> debug_speed_state{0};
+std::atomic<int> debug_speed_req{-1};
+std::atomic<bool> debug_hold_state{false};
+std::atomic<int> debug_hold_req{-1};
+std::atomic<int> debug_step_req{0};
+std::atomic<bool> debug_save_req{false};
+std::atomic<bool> debug_load_req{false};
+
+std::mutex dev_data_mutex;
+std::vector<std::string> test_states_list;
+std::string load_test_state_req;
+std::vector<std::string> warp_courses_list;
+std::string warp_where_text;
+std::string warp_armed_text;
+std::atomic<int> warp_arm_course_req{-1};
+std::atomic<int> warp_arm_exit_req{-1};
+std::atomic<bool> warp_cancel_req{false};
 }  // namespace ntr::pad

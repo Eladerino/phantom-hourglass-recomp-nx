@@ -24,7 +24,17 @@ struct Addresses {
     uint32_t pad_touch_update;              // TouchControl::UpdateFlags
     uint32_t overlay_manager;               // gOverlayManager: the overlays loaded (st_actions.hpp, screen_of)
     uint32_t train_speed_preset;            // func_ov026_02102924: a TrainSpeedPreset by index (st_train_speed)
+    // The developer inspector (st_dev.cpp; read only).
+    uint32_t misc_adv_manager;              // gpMiscAdvManager (ov024): letters +0x54, stamps +0x68, songs +0x8C
+    uint32_t warp_request;                  // func_ov000_02070a9c(EntranceInfo*): a scene change asked for (logged)
 };
+
+// The same in every release (DTCM; zeldaret/st include/Unknown): pointers to the game's state, for the inspector.
+constexpr uint32_t kSceneState = 0x027E09A4;   // data_027e09a4: the current EntranceInfo at +0 (scene, room, spawn)
+constexpr uint32_t kCourseList = 0x027E09A0;   // data_027e09a0: the course table
+constexpr uint32_t kAdventure = 0x027E09B8;    // data_027e09b8: the adventure (story) flags, u32[32] at +0x14
+constexpr uint32_t kPlayerState = 0x027E0CE0;  // data_027e0ce0: health +0, max +1; ItemManager* +0x28; train +0x38;
+                                               // land +0x40 (each null when not in use)
 const Addresses& addresses();
 
 // Picks the addresses for the release with this game code and ROM revision ("BKIE": USA; "BKIP" rev 0 or 1:

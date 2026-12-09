@@ -125,6 +125,47 @@ OpenGL renderer and Phantom Hourglass on the same phone were clean. The compute 
 none; the owner confirmed it on the phone. The menus now offer Software / Compute only; the OpenGL renderer draws only
 when a phone cannot run Compute (or with `--renderer opengl`). The temporary debug switch (09ca021) is removed.
 
+## Developer inspector (dev menu Phase 2, issue #129)
+
+With the Dev menu on (`--dev`, `dev=1` or the launcher's Settings > Advanced > Dev menu), the debug overlay shows
+what `st_dev.cpp` reads each frame. It only reads. The Dev category also has **Flag diff**: Snapshot, play, then
+Compare; the changed bits go to `log.txt` (`dev:` lines). Every scene change the game asks for is logged too
+(`dev: scene change asked`), from a `before` hook on `func_ov000_02070a9c` in all three `hooks.txt`.
+
+Releases: the decomp's `st_usa.sha1`, `st_eur.sha1` and `st_eur1.sha1` are the clean BKIE, BKIP and BKIP rev 1
+entries in `game/known_roms.cpp` (checked 2026-12-09).
+
+Addresses (zeldaret/st; the DTCM ones are the same in every release):
+
+| What | Where | Offsets read |
+|---|---|---|
+| Scene, room, spawn, cutscene | `data_027e09a4` -> EntranceInfo | +0 s32, +0x0A, +0x0B, +0x0C |
+| Health, max | `data_027e0ce0` | +0x00, +0x01 (units unchecked) |
+| Train / on foot | `data_027e0ce0` | +0x38 / +0x40 non-null |
+| Inventory | `data_027e0ce0` +0x28 -> Inventory | equipped +0, flags +0x08 [2], rupees +0x10, tears +0x16, keys +0x17, arrows +0x1A, bombs +0x1B, potions +0x1C |
+| Track flags | `data_027e0ce0` +0x34 -> | +0x30, +0x38 [3] |
+| Story flags | `data_027e09b8` | +0x14 u32[32] |
+| Songs, letters, stamps | `gpMiscAdvManager` (USA 020D8690, EUR 020D86B0, EUR1 020D87D0) | +0x8C, +0x84, +0x88 |
+| Overlays | `gOverlayManager` | 18 slots |
+| Link position | `data_027e0478` | foot 027E05CC, train 027E0494 (from header sizes; unchecked) |
+| Scene change request | `func_ov000_02070a9c` (USA 02070A7C, EUR 02070A9C, EUR1 02070AD0) | r0, r1 logged |
+
+Live checks (fill in; BKIE first, BKIP if a dump is at hand):
+
+| Check | Result |
+|---|---|
+| Walk between rooms in Aboda: scene / room / spawn follow | Scene and health lines looked right (BKIE, PC, 2026-12-09); rooms not checked one by one yet |
+| Board the train: Train shows; off it: On foot | |
+| Enter the Tower of Spirits: scene changes | |
+| Take damage: health drops (units: quarter hearts?) | |
+| Pick up rupees: rupees count | |
+| Position lines move with Link / the train | |
+| G1: one door's `scene change asked` log: which of r0 / r1 is the destination | **r1** (BKIE, PC, 2026-12-09). Four doors in `f_first` (scene 47): r1's EntranceInfo was each destination (room 12 spawn 0, room 0 spawn 3, room 10 spawn 1, room 0 spawn 1); r0 (0x02261640) held room 10 spawn 0 every time, so it is not the current place. One call per door, from lr 0x02185804. The armed warp (Phase 3) rewrites r1's EntranceInfo here |
+| G3: item bits (Flag diff around an item pickup) | |
+| G4: rabbits / force gems / boss keys | |
+| G5: track flags (Flag diff around a rail map) | |
+| Overlay readable at 4:3, 16:10, 16:9, 21:9, joined screens, small window | |
+
 ## History
 
 - 2026-10-12: project created from ph-recomp; config imported from zeldaret/st; hooks matched; DS Protect hooks;

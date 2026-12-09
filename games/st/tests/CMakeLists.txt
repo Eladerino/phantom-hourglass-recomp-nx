@@ -28,6 +28,12 @@ add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_act
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME actions COMMAND test_actions)
 
+# The developer menu both games share (frontend/src/dev_menu.cpp): its rows, the test state library, the debug
+# overlay's layout at every window shape (no SDL needed).
+add_executable(test_dev_menu ${NTR_ENGINE_DIR}/tests/test_dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp)
+target_include_directories(test_dev_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME dev_menu COMMAND test_dev_menu)
+
 # The CPU model in bug reports and the log (frontend/src/cpu_info.cpp): /proc/cpuinfo parsing, name tidying.
 add_executable(test_cpu_info ${NTR_ENGINE_DIR}/tests/test_cpu_info.cpp ${NTR_ENGINE_DIR}/frontend/src/cpu_info.cpp)
 target_include_directories(test_cpu_info PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)

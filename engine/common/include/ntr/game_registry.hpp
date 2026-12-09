@@ -17,7 +17,8 @@ struct GameDescriptor {
     const char* short_name = "";        // "PH", "ST"
     const char* title = "";             // "Phantom Hourglass", "Spirit Tracks"
     const char* series = "";            // "The Legend of Zelda"
-    uint32_t accent_rgb = 0xF5A524;     // UI accent color
+    const char* subtitle = "";          // Short hero description
+    uint32_t accent_rgb = 0x22B8CF;     // UI accent color
     int art_id = 0;                     // 0 = sea, 1 = railway
     const char* rom_filename = "";      // "azee.nds", "bkie.nds"
     const char* save_filename = "";     // "azee.sav", "bkie.sav"
@@ -27,6 +28,7 @@ struct GameDescriptor {
     const char* legacy_pc_folder = "";  // "PhantomHourglass", "SpiritTracks"
     std::span<const KnownRom> known_roms{};
     std::string (*recompiler_config)(const KnownRom& rom) = nullptr;
+    bool has_dev_tools = false;         // the program takes --dev (the shared developer menu, dev_menu.hpp)
 };
 
 namespace ph {
