@@ -78,7 +78,7 @@ For anyone who wants to join.
   Button actions on or off. The pointer stays for everything else (right stick, B), and a finger or the mouse can still
   tap an answer. A pressed just as the answers appear is ignored, so mashing A through the text never picks one. In
   every conversation, cutscene and event (and the moments between their pages) the pointer stays away and the
-  selector has the messages too: A turns the
+  selector has the messages too (after one, the pointer waits until the D-pad or stick is pushed): A turns the
   page (the pointer comes back when the game opens the map, or with the right stick). Works with HD text on or off.
   On by default; **Choices with D-pad** (Buttons; launcher Controls) turns it off and brings the pointer back to
   conversations.

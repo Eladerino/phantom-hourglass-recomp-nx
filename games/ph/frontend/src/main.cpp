@@ -784,7 +784,12 @@ public:
         // scene (a game screen: the menu, the map, the Collection), or at once with an item out, or the right stick.
         const bool scene = cutscene || (dialogue && s_.choice_select.load());
         scene_quiet_ = scene || link_free ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
-        const bool settled = !s_.choice_select.load() || scene_quiet_ >= kSceneSettle;
+        // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
+        // above do not know - the train pulling out of a station - is played on with no pointer in the way).
+        if (scene && s_.choice_select.load()) scene_wait_ = true;
+        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
+            scene_wait_ = false;
+        const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         pin.needed = pointer_on && !scene && ((!link_free && settled) || item);
         pin.can_summon = pointer_on && live;
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
@@ -1455,6 +1460,7 @@ private:
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
+    bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
     // The debug log (pad-debug.txt): the touch screen's text boxes while a message box is open and the answers found
     // among them, each time either changes - to check find_choices against the game's choices.
     void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,
