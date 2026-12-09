@@ -748,21 +748,26 @@ public:
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. Where Link cannot move, the
         // answers on the touch screen and the question shown too (another text box). Its keys are neither the
-        // pointer's nor the game's meanwhile; the pointer stays for the rest (B, the right stick).
+        // pointer's nor the game's meanwhile; the pointer stays for the rest (B, the right stick). In a cutscene or an
+        // event, where the pointer stays away, A also turns a message's page (a tap on it: Button actions keep A from
+        // the game). A finger or the mouse on the touch screen still comes first.
         {
             std::vector<ntr::ChoiceBox> answers;
-            if (pointer_on && s_.choice_select.load() && !cutscene && !link_free && !flute_active) {
+            ntr::ChoiceBox page;
+            bool turn_page = false;
+            if (pointer_on && s_.choice_select.load() && !link_free && !flute_active) {
                 std::vector<st::TextBox> top, bottom;
                 st::text_boxes(0, top);
                 st::text_boxes(1, bottom);
                 std::vector<ntr::ChoiceBox> boxes;
                 for (const st::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
                 answers = ntr::find_choices(boxes, int(top.size()), true);
+                if (cutscene && (!bottom.empty() || !top.empty())) page = ntr::message_box(boxes), turn_page = true;
                 if (st::pad_debug()) log_choices(boxes, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_answers_ = 0;
             }
-            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y);
+            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
             if (choice_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
         }
@@ -1455,8 +1460,8 @@ private:
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
     // A cutscene with nothing to touch (the controller's pointer stays away; zeldaret/st): a cutscene scene (the scene
     // state's isCS byte, UnkStruct_027e09a4 +0x0C: the game's IsCutscene) or an event inside an ordinary one (Link in
-    // PlayerDemo 1 or 2), and no text box on either screen (st_text.hpp: a message, or a choice like Yes / No, still
-    // needs the pointer). Data only: the same on a patched ROM.
+    // PlayerDemo 1 or 2). Its messages and choices are the choice selector's (choice_select.hpp: A turns a page, Up /
+    // Down and A pick an answer). Data only: the same on a patched ROM.
     // Between two scripted states (an event, then the walk out of the scene) Link is in his ordinary state for a few
     // frames, and gone while the next scene loads: an event goes on until the player has Link again, the train or
     // the flute's screen comes, or a second passes in no scripted state (kEventHold).
@@ -1469,13 +1474,7 @@ private:
         if (state == kDemo1 || state == kDemo2 || state == kSceneChange) event = true, event_hold_ = kEventHold;
         else if (link_free || screen_now() != st::actions::Screen::Other) event_hold_ = 0;
         else if (event_hold_ > 0) event = true, event_hold_--;
-        if (!event) return false;
-        std::vector<st::TextBox> boxes;
-        for (int layer = 0; layer < 2; layer++) {
-            st::text_boxes(layer, boxes);
-            if (!boxes.empty()) return false;
-        }
-        return true;
+        return event;
     }
     static bool in_ram(uint32_t a) { return a >= 0x02000000 && a < 0x02400000; }
     static bool in_dtcm(uint32_t a) { return a >= 0x027E0000 && a < 0x027E4000; }

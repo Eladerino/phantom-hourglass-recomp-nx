@@ -138,9 +138,35 @@ void lost() {
     p = d.step(answers(), ntr::KeyB | ntr::KeyL, ntr::KeyB);
     CHECK((p.keys & (ntr::KeyB | ntr::KeyL)) == 0);
 }
+// A cutscene's message, no answers: A taps it (the game not seeing that A), the D-pad stays the game's.
+void message() {
+    ChoiceSelect c;
+    const ChoiceBox m = ntr::message_box({kGood, kQuestion});
+    CHECK(m.y0 == kQuestion.y0);  // (the biggest)
+    const ChoiceBox mid = ntr::message_box({});
+    CHECK(mid.cx() == 128.0f && mid.cy() == 96.0f);  // (on the other screen: the touch screen's middle)
+    ChoiceSelect::Out o = c.step({}, ntr::KeyDown, ntr::KeyDown, 0, 0, &m);
+    CHECK(!o.touch && o.keys == 0);
+    o = c.step({}, ntr::KeyA, ntr::KeyA, 0, 0, &m);
+    CHECK(o.touch && o.x == 128 && o.y == 156 && (o.keys & ntr::KeyA));
+    for (int i = 1; i < ChoiceSelect::kTapFrames; i++) CHECK(c.step({}, ntr::KeyA, 0, 0, 0, &m).touch);
+    o = c.step({}, ntr::KeyA, 0, 0, 0, &m);
+    CHECK(!o.touch && (o.keys & ntr::KeyA));  // (still held: not the game's)
+    c.step({}, 0, 0, 0, 0, &m);
+    // Each press a page: the next A taps again.
+    CHECK(c.step({}, ntr::KeyA, ntr::KeyA, 0, 0, &m).touch);
+    // Answers come: they come first (A not yet, as ever).
+    ChoiceSelect d;
+    o = d.step(answers(), ntr::KeyA, ntr::KeyA, 0, 0, &m);
+    CHECK(!o.touch && o.active);
+    // No message: A is the game's.
+    ChoiceSelect e;
+    CHECK(e.step({}, ntr::KeyA, ntr::KeyA).keys == 0);
+}
 }  // namespace
 
 int main() {
+    message();
     find();
     select_and_tap();
     stick();

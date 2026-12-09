@@ -129,6 +129,16 @@ inline int choice_highlight(const ChoiceBox& b, const Rect& screen, int extra, H
     return n;
 }
 
+// The message whose page A turns in a cutscene (ChoiceSelect::step's `message`): the touch screen's biggest text box,
+// or, with the message on the other screen, the touch screen's middle (a tap anywhere turns the page).
+inline ChoiceBox message_box(const std::vector<ChoiceBox>& touch_screen) {
+    ChoiceBox best{120, 88, 136, 104};
+    float area = 0;
+    for (const ChoiceBox& b : touch_screen)
+        if (b.w() * b.h() > area) area = b.w() * b.h(), best = b;
+    return best;
+}
+
 class ChoiceSelect {
 public:
     static constexpr uint32_t kMove = KeyUp | KeyDown | KeyLeft | KeyRight;
@@ -146,9 +156,10 @@ public:
     };
 
     // One frame. `answers`: find_choices' result now (empty: none, or the selector not wanted); the player's DS
-    // buttons; the stick (-1..1, y down).
+    // buttons; the stick (-1..1, y down). `message`: a message to turn the page of with A when there are no answers
+    // (in a cutscene, where there is no pointer: A taps it, and the game does not also see that A), or none.
     Out step(const std::vector<ChoiceBox>& answers, uint32_t held, uint32_t pressed, float stick_x = 0,
-             float stick_y = 0) {
+             float stick_y = 0, const ChoiceBox* message = nullptr) {
         Out o;
         if (!answers.empty()) {
             if (answers.size() != answers_.size()) {  // (new answers: the first one, A not yet)
@@ -172,6 +183,12 @@ public:
         }
         if (answers_.empty()) {
             index_ = 0, stick_dir_ = 0;
+            if (message) {  // (A alone: the D-pad and the stick stay the game's)
+                if (pressed & KeyA) start_tap(*message, o);
+                o.keys = swallow_ | (held & KeyA) | (pressed & KeyA);
+                swallow_ = o.keys & held;
+                return o;
+            }
             o.keys = swallow_;
             return o;
         }
@@ -187,13 +204,7 @@ public:
         if (stick_dir_ == 0 && std::fabs(s) > kStickOn) stick_dir_ = s > 0 ? 1 : -1, step_by += stick_dir_;
         else if (std::fabs(s) < kStickOff) stick_dir_ = 0;
         index_ = std::clamp(index_ + step_by, 0, n - 1);
-        if ((pressed & KeyA) && arm_ == 0) {
-            const ChoiceBox& b = answers_[size_t(index_)];
-            tap_x_ = std::clamp(int(std::lround(b.cx())), 0, 255);
-            tap_y_ = std::clamp(int(std::lround(b.cy())), 0, 191);
-            tap_ = kTapFrames;  // (down this frame and the next kTapFrames - 1, then up)
-            o.touch = true, o.x = tap_x_, o.y = tap_y_;
-        }
+        if ((pressed & KeyA) && arm_ == 0) start_tap(answers_[size_t(index_)], o);
         o.keys = swallow_ | (held & kKeys) | (pressed & kKeys);
         swallow_ = o.keys & held;
         return o;
@@ -211,6 +222,13 @@ public:
     int count() const { return int(answers_.size()); }
 
 private:
+    // A's tap on `b`'s middle: down this frame and the next kTapFrames - 1, then up.
+    void start_tap(const ChoiceBox& b, Out& o) {
+        tap_x_ = std::clamp(int(std::lround(b.cx())), 0, 255);
+        tap_y_ = std::clamp(int(std::lround(b.cy())), 0, 191);
+        tap_ = kTapFrames;
+        o.active = true, o.touch = true, o.x = tap_x_, o.y = tap_y_;
+    }
     std::vector<ChoiceBox> answers_;
     int index_ = 0;
     int arm_ = 0;

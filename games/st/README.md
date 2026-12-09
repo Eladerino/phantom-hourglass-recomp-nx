@@ -69,15 +69,16 @@ For anyone who wants to join.
   shown, the touch screen comes up while the pointer is in use.
 - **Controller pointer** (a stylus for controller players): it comes up by itself where the touch screen must be
   played, on any ROM (clean or D-pad patched) and with Button actions on or off, and stays away in cutscenes and events
-  (a message box or a choice in one still brings it). The **right stick** brings it up anywhere, cutscenes too, to tap
+  (a message box or a choice there is the choice selector's, below). The **right stick** brings it up anywhere, cutscenes too, to tap
   anything on the touch screen; B or a few seconds unused puts it away. While it is up the game does not also see A,
   B and the D-pad, so a tap is never an extra button press. **Pointer speed** (Buttons; launcher Controls): Slow,
   Normal or Fast.
 - **Choices with D-pad** (a conversation's answers, e.g. "Yes" / "No"): with a controller, Up / Down (D-pad or left
   stick) highlights an answer and A chooses it; the game sees a tap on that answer, so it works on any ROM and with
   Button actions on or off. The pointer stays for everything else (right stick, B), and a finger or the mouse can still
-  tap an answer. A pressed just as the answers appear is ignored, so mashing A through the text never picks one. On by
-  default; **Choices with D-pad** (Buttons; launcher Controls) turns it off.
+  tap an answer. A pressed just as the answers appear is ignored, so mashing A through the text never picks one. In
+  cutscenes and events, where the pointer stays away, it handles their messages too: A turns the page. On by default;
+  **Choices with D-pad** (Buttons; launcher Controls) turns it off.
 - Coming next: the train's gears on the triggers and a whistle button (the pointer works the lever and cord now),
   and A turning a message's page (the pointer's A does now)
 - Plays the USA 1.0 release, not 1.1 (see [Which versions work](#which-versions-work)). Your clean dump, the

@@ -730,23 +730,28 @@ public:
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. While a message box is open,
         // the answers on the touch screen. Its keys are neither the pointer's nor the game's meanwhile; the pointer
-        // stays for the rest (B, the right stick). A finger or the mouse on the touch screen still comes first.
+        // stays for the rest (B, the right stick). In a cutscene, where the pointer stays away, A also turns a
+        // message's page (a tap on it: the same on every ROM). A finger or the mouse on the touch screen still comes
+        // first.
         const float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         {
             std::vector<ntr::ChoiceBox> answers;
+            ntr::ChoiceBox page;
+            bool turn_page = false;
             const bool message = (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0;  // gMessageManager.mUnk_04: a box open
-            if (pointer_on && s_.choice_select.load() && !cutscene && message) {
+            if (pointer_on && s_.choice_select.load() && message) {
                 std::vector<ph::TextBox> bottom;
                 ph::text_boxes(1, bottom);
                 std::vector<ntr::ChoiceBox> boxes;
                 for (const ph::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
                 answers = ntr::find_choices(boxes);
+                if (cutscene) page = ntr::message_box(boxes), turn_page = true;
                 if (ph::padhooks::debug()) log_choices(boxes, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_answers_ = 0;
             }
-            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y);
+            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
             if (choice_.active) vraw_.lx = vraw_.ly = 0.0f;
         }
@@ -1396,17 +1401,16 @@ private:
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
     size_t last_choice_boxes_ = 0, last_choice_answers_ = 0;  // (the debug log's choices: log_choices)
-    // A cutscene with nothing to touch (the controller's pointer stays away; zeldaret/ph): the event bit,
-    // CutsceneHandler::mFlags1 bit 0 (gAdventureFlags +0x40; the game's AdventureFlags::func_ov00_02097738), and no
-    // message box open (gMessageManager +0x04: a box, or a choice like Yes / No, inside a cutscene still needs it).
-    // Data only: the same on a patched ROM.
+    // A cutscene (the controller's pointer stays away; zeldaret/ph): the event bit, CutsceneHandler::mFlags1 bit 0
+    // (gAdventureFlags +0x40; the game's AdventureFlags::func_ov00_02097738). Its messages and choices are the choice
+    // selector's (choice_select.hpp: A turns a page, Up / Down and A pick an answer). Data only: the same on a patched
+    // ROM.
     bool in_cutscene() const {
         const auto ram = [](uint32_t a) { return a >= 0x02000000 && a < 0x02400000; };
         const uint32_t adv = rt_->peek32(0x027E0F74);  // gAdventureFlags
         if (!ram(adv)) return false;                     // (not in the game yet: the title, the file select)
         const uint32_t handler = rt_->peek32(adv + 0x40);  // mCutsceneHandler
-        if (!ram(handler) || !(rt_->peek32(handler) & 1)) return false;
-        return (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) == 0;  // gMessageManager.mUnk_04: no message box
+        return ram(handler) && (rt_->peek32(handler) & 1);
     }
     bool last_blow_ = false;        // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
