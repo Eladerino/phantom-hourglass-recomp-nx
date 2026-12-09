@@ -700,7 +700,7 @@ public:
         // itself where Link cannot move (the game's screens, a conversation, the train), not in a cutscene (nothing
         // to touch); the right stick brings it up anywhere, a cutscene too (not on the train: there it is the
         // camera's).
-        const bool cutscene = in_cutscene();
+        const bool cutscene = in_cutscene(link_free);
         if (st::pad_debug()) {  // (checking the cutscene signals in game: pad-debug.txt)
             uint32_t vptr = 0;
             const int state = link_state(vptr);
@@ -1415,13 +1415,18 @@ private:
     // state's isCS byte, UnkStruct_027e09a4 +0x0C: the game's IsCutscene) or an event inside an ordinary one (Link in
     // PlayerDemo 1 or 2), and no text box on either screen (st_text.hpp: a message, or a choice like Yes / No, still
     // needs the pointer). Data only: the same on a patched ROM.
-    bool in_cutscene() const {
+    // Between two scripted states (an event, then the walk out of the scene) Link is in his ordinary state for a few
+    // frames, and gone while the next scene loads: an event goes on until the player has Link again, the train or
+    // the flute's screen comes, or a second passes in no scripted state (kEventHold).
+    bool in_cutscene(bool link_free) {
         bool event = false;
         const uint32_t p = rt_->peek32(st::kSceneState);
         if (in_ram(p) || in_dtcm(p)) event = (rt_->peek32(p + 0x0C) & 0xFF) != 0;
         uint32_t vptr = 0;
         const int state = link_state(vptr);
-        if (state == kDemo1 || state == kDemo2 || state == kSceneChange) event = true;
+        if (state == kDemo1 || state == kDemo2 || state == kSceneChange) event = true, event_hold_ = kEventHold;
+        else if (link_free || screen_now() != st::actions::Screen::Other) event_hold_ = 0;
+        else if (event_hold_ > 0) event = true, event_hold_--;
         if (!event) return false;
         std::vector<st::TextBox> boxes;
         for (int layer = 0; layer < 2; layer++) {
@@ -1469,6 +1474,8 @@ private:
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     uint32_t last_link_vptr_ = 0;  // (the debug log's: link_state)
+    int event_hold_ = 0;           // (in_cutscene: the frames an event still goes on)
+    static constexpr int kEventHold = 60;
     int map_input_quiet_ = 1000;  // frames since the player last moved Link (the minimap's cutscene check)
     int map_touch_frames_ = 0;    // frames the touch screen has been held (the same check)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
