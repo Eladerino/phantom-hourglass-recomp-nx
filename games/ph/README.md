@@ -47,8 +47,17 @@ For anyone who wants to join.
   A + a direction rolls, A talks to, reads or picks up whoever or whatever is in front of Link, A or B turns a message's
   page. Where Link cannot move (menus, the map, the Collection, a conversation's choices) a pointer appears on the touch
   screen: the D-pad or stick moves it, A touches (hold to drag or draw), B taps the back arrow. Holding L or R (an item
-  out) brings the pointer to Link to draw the boomerang's path or aim. With one screen shown, the touch screen comes up
+  out) aims that item (Item aiming, below). With one screen shown, the touch screen comes up
   while the pointer is in use. Select + D-pad opens the game's own screens, Select alone the Collection.
+- **Item aiming** (Buttons settings, *Item-aware* by default): an item held ready with L or R is used its own way
+  instead of with the pointer, anchored on Link. The right stick aims (or the mouse, wherever it is over the touch
+  screen), RT uses the item (A or the left mouse button too), LT is its quick action (the right mouse button too) and
+  B cancels. Bow: RT held aims around Link, let go to shoot. Bombs: RT throws where the stick points
+  (pushed further, further), LT drops one at Link's feet. Boomerang and Bombchus: RT puts the pen on Link, the stick draws
+  the path (LT held: slower), let go to throw; B takes the pen back. Grappling Hook, Hammer, Shovel: a reticle near Link; tap RT to use it
+  there; hold RT, move and let go to drag (a tightrope from one peg to the next; the Hammer charges instead). LT taps just in front of Link (a quick hammer or dig). Link walks with the left stick while the pen is up.
+  *Classic pointer* keeps the pointer for items too. **Aim speed** sets how fast the stick draws or moves the
+  reticle; **Item hold** *Toggle* makes a press of L or R hold the item ready until the next press.
 - **Controls** setting (Buttons): *Auto* (a controller in use brings the pointer and hides the phone's on-screen
   buttons; a touch brings them back), *Controller* (always: handhelds with built-in controls such as the AYN Thor or
   Odin), *Touch* (never). Xbox button layout by default (the button labelled A is the DS's A); Nintendo is a choice.
@@ -152,7 +161,7 @@ See [the complete build guide](scripts/README.md) for setup, packaging, ROM sele
 M = mic (shout), N = blow, C = close the lid. F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
 Tab/F2 switch screens, F11 fullscreen, \` (hold) fast-forward. Gamepads work too.
 
-**Gamepad (PC and Android):** see Features for Link's moves and the pointer. Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown, R3 blows into the microphone. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
+**Gamepad (PC and Android):** see Features for Link's moves, the pointer and Item aiming (right stick, RT, LT). Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown, R3 blows into the microphone. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
 
 **Android:** touch is the stylus. The small buttons are the menu (≡), TOP (top screen), ⟳ (portrait), MAP (the minimap), MIC, BLOW and
 LID.

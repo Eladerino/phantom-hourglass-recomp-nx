@@ -52,6 +52,7 @@ struct MenuState {
     bool pad_play = true;      // Button actions: the game's actions on the buttons (<game>_actions.hpp)
     int aim_mode = 0;  // Item aiming: 0 Item-aware (item_aim.hpp), 1 the Classic pointer for items too
     int aim_speed = 2;  // Aim speed: 0..4 (the stick drawing a path or moving the reticle; item_aim.hpp)
+    int item_hold = 0;  // Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next)
     bool rom_patched = false;  // a game built from a D-pad patched ROM: its own code does that (Button actions off)
     AchievementsSnapshot achievements{};  // the Trophies page (empty: the game has none yet, "Coming soon")
     // Developer only (--dev or dev=1 in settings.ini; never shown to players): the test state library, the states in

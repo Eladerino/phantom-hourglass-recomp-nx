@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -529,6 +530,39 @@ void test_brush_self_lift_and_b() {
     CHECK(!f.back().touch.on);
 }
 
+// The Item hold setting's Toggle (ItemHold): a press latches L or R for the game, the next press lets it go, and so
+// does Link not moving for a while; Hold changes nothing.
+void test_item_hold_toggle() {
+    constexpr uint32_t kL = 1u << 9, kR = 1u << 8, kA = 1u << 0, kItem = kL | kR;
+    ntr::ItemHold h;
+    uint32_t held = kL, pressed = kL;
+    h.step(false, true, kItem, held, pressed);  // Hold: as the buttons are
+    CHECK(held == kL && pressed == kL && !h.latched());
+    h.step(true, true, kItem, held = kR, pressed = kR);  // Toggle: R pressed...
+    CHECK(held == kR && pressed == kR && h.latched());   // (the game sees its press once)
+    h.step(true, true, kItem, held = kA, pressed = kA);  // ...and let go: still held for the game
+    CHECK(held == (kA | kR) && pressed == kA);
+    for (int i = 0; i < 5; i++) h.step(true, true, kItem, held = 0, pressed = 0);
+    CHECK(held == kR);
+    h.step(true, true, kItem, held = kR, pressed = kR);  // pressed again: let go (no second press for the game)
+    CHECK(!h.latched() && held == kR && pressed == 0);
+    h.step(true, true, kItem, held = 0, pressed = 0);
+    CHECK(held == 0);
+    // Link not free a moment (the item's own action): kept; long (a screen, a talk): let go
+    h.step(true, true, kItem, held = kL, pressed = kL);
+    for (int i = 0; i < ntr::ItemHold::kLetGo; i++) h.step(true, false, kItem, held = 0, pressed = 0);
+    CHECK(h.latched() && held == kL);
+    h.step(true, false, kItem, held = 0, pressed = 0);
+    CHECK(!h.latched() && held == 0);
+    // (a press while he cannot move latches nothing)
+    h.step(true, false, kItem, held = kL, pressed = kL);
+    CHECK(!h.latched());
+    // the setting back to Hold: let go at once
+    h.step(true, true, kItem, held = kL, pressed = kL);
+    h.step(false, true, kItem, held = 0, pressed = 0);
+    CHECK(!h.latched() && held == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -553,6 +587,7 @@ int main() {
     test_reticle_mouse_click();
     test_brush_paints_and_lifts();
     test_brush_self_lift_and_b();
+    test_item_hold_toggle();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

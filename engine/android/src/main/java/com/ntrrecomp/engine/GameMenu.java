@@ -472,6 +472,12 @@ final class GameMenu {
             prefs.edit().putInt("aim_speed", i).apply();
             NativeInput.nativeSetAimSpeed(i);
         }, null);
+        list.addView(label("Item hold", "Hold: the item is ready while L or R is held. Toggle: a press of L or R "
+                + "holds it ready until the next press."));
+        chips(list, new String[] {"Hold", "Toggle"}, prefs.getInt("item_hold", 0), i -> {
+            prefs.edit().putInt("item_hold", i).apply();
+            NativeInput.nativeSetItemHold(i);
+        }, null);
         list.addView(label("Layout", "Nintendo: the right face button is the DS's A (by position). Xbox: the button "
                 + "labeled A is the DS's A. Or tap a button below to change it."));
         chips(list, new String[] {"Nintendo", "Xbox", "Custom"}, map.layout(), i -> {

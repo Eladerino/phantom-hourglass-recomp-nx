@@ -32,6 +32,21 @@ bool ItemAim::supports(AimProfile p) {
     return false;
 }
 
+void ItemHold::step(bool toggle, bool link_free, uint32_t item_keys, uint32_t& held, uint32_t& pressed) {
+    not_free_ = link_free ? 0 : std::min(not_free_ + 1, 1000);
+    if (!toggle || not_free_ > kLetGo) {
+        key_ = 0;
+        return;
+    }
+    const bool was = key_ != 0;
+    if (const uint32_t p = pressed & item_keys) {
+        if (key_ & p) key_ = 0;                     // pressed again: put away (as it is let go)
+        else if (link_free) key_ = p & (~p + 1u);   // (one of them, if both)
+    }
+    held |= key_;
+    if (was) pressed &= ~item_keys;
+}
+
 void ItemAim::reset() { *this = ItemAim(); }
 
 ItemAim::In ItemAim::read(const AimCtx& ctx, const AimRaw& raw, const AimTuning& tune) {
