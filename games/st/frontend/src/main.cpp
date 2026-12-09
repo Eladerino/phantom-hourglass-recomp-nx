@@ -942,24 +942,6 @@ private:
         gl_->fill({cx - 0.5f * u, cy - 0.5f * u, 1.0f * u, 1.0f * u}, 0xFFFFFFFFu);
     }
 
-    // The train's controls' own cues (st_train.hpp), at the top middle of the touch screen (the game's own HUD is at
-    // its sides and bottom, and moves out to the edges in widescreen): the switch chosen for the next fork, and Stop
-    // held by the detent (one more step down reverses).
-    void draw_train_hud(const ntr::Rect& bottom, int extra) {
-        if (!on_train_) return;
-        std::string cue;
-        if (train_hud_.queued_switch < 0) cue = "< next switch";
-        else if (train_hud_.queued_switch > 0) cue = "next switch >";
-        if (train_hud_.gear == 0 && train_hud_.reverse_armed) cue += cue.empty() ? "Down: reverse" : "  Down: reverse";
-        if (cue.empty()) return;
-        float px = 0, py = 0;
-        ntr::from_ds(bottom, extra, 128.0f, 14.0f, px, py);
-        const float u = std::max(1.0f, bottom.h / 192.0f);  // one DS pixel
-        const float size = 7.0f * u, w = float(cue.size()) * size + 8.0f * u;  // (the font: one square a letter)
-        gl_->fill({px - w / 2, py - size / 2 - 3.0f * u, w, size + 6.0f * u}, 0xA0000000u);
-        gl_->text(px - w / 2 + 4.0f * u, py - size / 2, size, cue, 0xFFFFFFFFu);
-    }
-
     // The vehicle's touch controls (touch_zones.hpp), as the main loop laid them out for the fingers: the train's
     // throttle rail (its lit notch the gear), the whistle, the switch's arrows.
     void draw_vehicle_zones() {
@@ -1150,7 +1132,6 @@ private:
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
             }
             if (!flute_single) draw_pointer(v.bottom, layer_wide(1) ? extra : 0);
-            if (!flute_single) draw_train_hud(v.bottom, layer_wide(1) ? extra : 0);
             if (!flute_single) draw_vehicle_zones();
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
@@ -1353,7 +1334,7 @@ private:
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     st::train::Train train_;        // the train's controls (st_train.hpp)
-    ntr::VehicleHud train_hud_;     // ...what they show (draw_train_hud)
+    ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
     bool on_train_ = false;         // the train's controls ran last frame
     bool train_readback_ = false;   // ...with the game's train read back
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
