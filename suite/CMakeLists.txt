@@ -82,6 +82,7 @@ if(ANDROID)
   add_library(ph_main SHARED
     ${PH_DIR}/frontend/src/main.cpp ${PH_DIR}/frontend/src/ph_game.cpp ${PH_DIR}/frontend/src/ph_hooks.cpp
     ${PH_DIR}/frontend/src/ph_stick.cpp ${PH_DIR}/frontend/src/ph_temple.cpp ${PH_DIR}/frontend/src/ph_warp.cpp
+    ${PH_DIR}/frontend/src/ph_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp
     ${PH_DIR}/frontend/src/ph_text.cpp ${PH_DIR}/frontend/src/achievements.cpp ${PH_DIR}/frontend/src/ph_actions.cpp
     ${PH_DIR}/frontend/src/ph_pad_hooks.cpp
     ${PH_HD_FONT_SRC}
@@ -111,9 +112,9 @@ if(ANDROID)
     VERBATIM)
 
   add_library(st_main SHARED
-    ${ST_DIR}/frontend/src/main.cpp ${ST_DIR}/frontend/src/st_game.cpp ${ST_DIR}/frontend/src/st_hooks.cpp
+    ${ST_DIR}/frontend/src/main.cpp ${ST_DIR}/frontend/src/st_game.cpp ${ST_DIR}/frontend/src/st_hooks.cpp ${ST_DIR}/frontend/src/st_warp.cpp
     ${ST_DIR}/frontend/src/st_stick.cpp ${ST_DIR}/frontend/src/st_pad.cpp ${ST_DIR}/frontend/src/st_text.cpp
-    ${ST_DIR}/frontend/src/st_actions.cpp
+    ${ST_DIR}/frontend/src/st_actions.cpp ${ST_DIR}/frontend/src/st_dev.cpp ${ST_DIR}/frontend/src/st_scenes.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp
     ${ST_HD_FONT_SRC}
     ${NTR_ENGINE_SRC}/game_module.cpp ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp
     ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp

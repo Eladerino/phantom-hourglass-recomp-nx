@@ -51,7 +51,8 @@ public class OptimizeService extends Service {
     /** 0-100 over the whole build. */
     static int progress() {
         final int p = GameOptimizer.progress;
-        return stage.startsWith("Compiling") ? 5 + Math.max(0, p) * 95 / 100 : 2;
+        return stage.startsWith("Compiling") ? 18 + Math.max(0, p) * 82 / 100
+                : Math.max(2, Math.min(18, GameBuilder.progressSafe()));
     }
 
     @Override

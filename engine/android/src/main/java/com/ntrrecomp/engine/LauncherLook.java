@@ -2,15 +2,17 @@ package com.ntrrecomp.engine;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Matrix;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -29,10 +31,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -40,29 +41,87 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * The start screen's look, shared by the DS ports: the same style as the KH Birth by Sleep port's launcher. The
- * game's picture fills the screen behind a left-to-right dark shade; the menu is a column on the left (title, two wide
- * buttons, one row of small ones, a settings line). The picture: one the player picked (Settings > Choose background
- * image, kept as files/launcher_bg.img), else the screenshot of the last Continue point (files/states/resume.png, both
- * DS screens), else the plain title card in the app (res/drawable-nodpi/launcher_cover.png, shown as a case on a
- * blurred copy; no game art ships in the app). Gamepad: the D-pad moves the focus, A presses.
+ * Redesigned Phantom Tracks Android launcher UI: midnight slate + dynamic per-game accents,
+ * adaptive landscape sidebar rail / portrait bottom nav, Hero view, unified Settings with
+ * "Game < All games | PH | ST >" scope stepper, Advanced dev tools / test states, and 2-card About view.
  */
 final class LauncherLook {
     static final int REQUEST_BACKGROUND = 41;
     private static final String BG_FILE = "launcher_bg.img";
-    private static final int MENU_WIDTH_DP = 440;
+
+    static final int BG = 0xFF0B0F17;
+    static final int RAIL = 0xFF0E131D;
+    static final int CARD = 0xFF131A27;
+    static final int CARD_HOVER = 0xFF1A2334;
+    static final int BORDER = 0xFF222E42;
+    static final int TEXT = 0xFFF1F5F9;
+    static final int MUTED = 0xFF94A3B8;
+    static final int DIM = 0xFF475569;
+    static final int INK = 0xFF0B0F17;
+    static final int GOOD = 0xFF34D399;
+    static final int WARN = 0xFFFBBF24;
+    static final int ACCENT_ALL = 0xFF38BDF8;
+
+    static final int PAGE_HERO = 0, PAGE_SETTINGS = 1, PAGE_ABOUT = 2, PAGE_CONTROLLER_MAP = 3;
+    static final String[] CAT_NAMES = {"Display", "Graphics", "Controls", "Game", "Launcher", "Games", "Advanced"};
+
+    interface Host {
+        void onSelectGame(GameConfig g);
+        void onContinue();
+        void onStartGame();
+        void onBuildGame();
+        void onPickRom();
+        void onPickModule();
+        void onSaveFile();
+        void onGameRom();
+        void onMigrate();
+        void onUninstall();
+        void onMoveFromStandalone();
+        void onExportSuiteBundle();
+        void onAchievements();
+        void onInstallUpdate();
+        void onReportBug();
+        void onOpenGitHub();
+        void onViewLog();
+        void onImportTestState();
+        void onLaunchTestState(File stateFile);
+        void onRefresh();
+    }
+
+    static final class HeroState {
+        boolean hasRom;
+        boolean hasModule;
+        boolean hasResume;
+        String resumeTime;
+        String romSummary;
+        int foreignMigrateCount;
+        String updateAvailable;
+        boolean showMoveFromStandalone;
+        boolean showMoveToSuite;
+        List<File> testStates = new ArrayList<>();
+    }
 
     private final Activity a;
+    private final GameRegistry registry;
     private GameConfig cfg;
     final FrameLayout root;
+    int page = PAGE_HERO;
+    int settingsCategory = 0;
+    int settingsScope = 0;  // 0 = All games (shared), 1..N = games[i-1]
+    private int settingsScrollY = 0;
+    private int catScrollX = 0;
+    private int selectedDsBtn = -1;
+    private Host activeHost;
 
     LauncherLook(Activity a, GameConfig cfg) {
         this.a = a;
+        this.registry = GameRegistry.of(a);
         this.cfg = cfg;
-        root = new FrameLayout(a);
-        root.setBackgroundColor(Color.BLACK);
+        this.root = new FrameLayout(a);
+        this.root.setBackgroundColor(BG);
     }
 
     void setGameConfig(GameConfig cfg) { this.cfg = cfg; }
@@ -73,7 +132,6 @@ final class LauncherLook {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, a.getResources().getDisplayMetrics()));
     }
 
-    /** Full screen: call from onResume and onWindowFocusChanged. */
     @SuppressWarnings("deprecation")
     void hideSystemBars() {
         if (android.os.Build.VERSION.SDK_INT < 30) {
@@ -88,199 +146,991 @@ final class LauncherLook {
         }
     }
 
-    /** Gamepad A presses the focused button; returns true when it handled the key (call from dispatchKeyEvent). */
     boolean onKey(KeyEvent e) {
+        if (page == PAGE_CONTROLLER_MAP) {
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                if (e.getAction() == KeyEvent.ACTION_UP) handleBack();
+                return true;
+            }
+            if (selectedDsBtn >= 0 && e.getAction() == KeyEvent.ACTION_DOWN) {
+                final String padBtn = PadMap.fromKeyCode(e.getKeyCode());
+                if (padBtn != null) {
+                    final SharedPreferences sp = ScopedPrefs.prefsForScope(a, registry, settingsScope);
+                    final PadMap pm = PadMap.parse(sp.getString(PadMap.PREF, null));
+                    pm.bind(selectedDsBtn, padBtn);
+                    ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, pm.toString());
+                    selectedDsBtn = -1;
+                    if (activeHost != null) activeHost.onRefresh();
+                    return true;
+                }
+            }
+        }
         if (e.getKeyCode() != KeyEvent.KEYCODE_BUTTON_A) return false;
         View f = a.getCurrentFocus();
         if (f != null && e.getAction() == KeyEvent.ACTION_UP) f.performClick();
         return true;
     }
 
-    // ---- the screen ----
-
-    private boolean portrait() {
-        android.util.DisplayMetrics m = a.getResources().getDisplayMetrics();
-        return m.heightPixels > m.widthPixels;
+    boolean handleBack() {
+        if (page != PAGE_CONTROLLER_MAP) return false;
+        if (selectedDsBtn >= 0) {
+            selectedDsBtn = -1;
+        } else {
+            page = PAGE_SETTINGS;
+            settingsCategory = 2;
+        }
+        if (activeHost != null) activeHost.onRefresh();
+        return true;
     }
 
-    private boolean compact() {
+    private boolean isLandscape() {
         android.util.DisplayMetrics m = a.getResources().getDisplayMetrics();
-        return !portrait() || (m.heightPixels / m.density) < 560f;
+        return m.widthPixels > m.heightPixels;
     }
 
-    /** Clears the screen and draws the background; returns the menu column to fill. */
-    LinearLayout begin(String title, String subtitle, Drawable fallbackArt) {
+    private int activeAccent() {
+        if ((page == PAGE_SETTINGS || page == PAGE_CONTROLLER_MAP) && registry.isSuite() && settingsCategory <= 3) {
+            if (settingsScope == 0) return ACCENT_ALL;
+            return registry.games().get(Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).accentColor;
+        }
+        return cfg.accentColor;
+    }
+
+    void render(HeroState hs, Host host) {
+        this.activeHost = host;
         root.removeAllViews();
-        Bitmap pic = background();
-        if (pic != null && isCover(pic)) addCover(pic);
-        else if (pic != null) addPicture(pic, !hasCustomBackground());
-        else if (fallbackArt != null) {
-            View art = new View(a);
-            art.setBackground(fallbackArt);
-            root.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        final int accent = activeAccent();
+        final boolean landscape = isLandscape();
+
+        final LinearLayout shell = new LinearLayout(a);
+        shell.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        shell.setBackgroundColor(BG);
+
+        if (landscape) {
+            shell.addView(buildSidebar(accent, host), new LinearLayout.LayoutParams(dp(206), -1));
+            final FrameLayout content = new FrameLayout(a);
+            content.addView(buildMainPane(hs, accent, host, true), new FrameLayout.LayoutParams(-1, -1));
+            shell.addView(content, new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            shell.addView(buildPortraitTopBar(accent, host), new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+            final FrameLayout content = new FrameLayout(a);
+            content.addView(buildMainPane(hs, accent, host, false), new FrameLayout.LayoutParams(-1, -1));
+            shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+            shell.addView(buildPortraitBottomNav(accent, host), new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        // Sideways: shade from the left, menu column on the left. Upright: shade from the bottom, menu at the bottom.
-        final boolean upright = portrait();
-        final boolean tight = compact();
-        View scrim = new View(a);
-        scrim.setBackground(new GradientDrawable(upright ? GradientDrawable.Orientation.BOTTOM_TOP
-                : GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xF0000000, 0xB0000000, 0x30000000}));
-        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout column = new LinearLayout(a);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(upright ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL);
-        if (upright) column.setPadding(dp(20), dp(16), dp(20), dp(24));
-        else column.setPadding(dp(32), dp(10), dp(16), dp(10));
-        ScrollView scroll = new ScrollView(a);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(column);
-        android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
-        int width = upright ? -1 : Math.min(dp(520), Math.round(dm.widthPixels * 0.64f));
-        root.addView(scroll, new FrameLayout.LayoutParams(width, -1, Gravity.START));
-
-        // The version, bottom right on every start screen ("v0.2.0 (4527a78)").
-        TextView version = text("v" + cfg.versionName + " (" + cfg.commit + ")", 11, 0x99FFFFFF, false);
-        FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        vlp.setMargins(0, 0, dp(16), dp(10));
-        root.addView(version, vlp);
-
-        TextView head = text(title, tight ? 20f : 26f, Color.WHITE, true);
-        head.setLineSpacing(0f, 0.92f);
-        column.addView(head);
-        TextView sub = text(subtitle, tight ? 12f : 14f, 0xFFB8C7E0, false);
-        sub.setPadding(0, dp(2), 0, dp(tight ? 6 : 12));
-        column.addView(sub);
-        return column;
+        root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    TextView text(String s, float sp, int color, boolean bold) {
-        TextView t = new TextView(a);
-        t.setText(s);
-        t.setTextSize(sp);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return t;
-    }
+    // ---- Navigation Chrome ------------------------------------------------------------------------------------------
 
-    /** A small grey line (the settings summary, a hint). */
-    TextView note(LinearLayout column, String s) {
-        TextView t = text(s, 12, 0xFF9FB0CC, false);
-        column.addView(t);
-        return t;
-    }
+    private View buildSidebar(int accent, Host host) {
+        final LinearLayout rail = new LinearLayout(a);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        rail.setBackgroundColor(RAIL);
+        rail.setPadding(dp(12), dp(14), dp(12), dp(12));
 
-    /** A full-width rounded button with a bold label and an optional detail line. */
-    View button(LinearLayout parent, String label, String detail, Runnable click) {
-        final boolean tight = compact();
-        LinearLayout b = new LinearLayout(a);
-        b.setOrientation(LinearLayout.VERTICAL);
-        b.setPadding(dp(tight ? 14 : 18), dp(tight ? 6 : 9), dp(tight ? 14 : 18), dp(tight ? 6 : 9));
-        b.addView(text(label, tight ? 16f : 18f, Color.WHITE, true));
-        if (detail != null) {
-            TextView d = text(detail, tight ? 11.5f : 12.5f, 0xFFC8D2E6, false);
-            d.setMaxLines(2);
-            b.addView(d);
+        final TextView brand = text("Phantom Tracks", 15, TEXT, true);
+        brand.setPadding(dp(6), dp(2), dp(6), dp(12));
+        rail.addView(brand);
+
+        if (registry.isSuite()) {
+            final TextView hdr = text("GAMES", 10, DIM, true);
+            hdr.setPadding(dp(6), dp(4), dp(6), dp(6));
+            rail.addView(hdr);
+            for (GameConfig g : registry.games()) {
+                final File gf = GameRegistry.filesDir(a, g);
+                final boolean hasRom = new File(gf, g.romRelPath).isFile();
+                final boolean hasMod = !g.shell || new File(gf, "game/" + g.moduleLibName).isFile();
+                final boolean active = (page == PAGE_HERO && g == cfg);
+                final String status = (hasRom && hasMod) ? "Ready" : hasRom ? "Needs build" : "ROM required";
+                final int dotColor = (hasRom && hasMod) ? GOOD : hasRom ? WARN : DIM;
+                rail.addView(navItem(g.shortTitle, status, active, g.accentColor, dotColor, () -> {
+                    page = PAGE_HERO;
+                    host.onSelectGame(g);
+                }));
+            }
+        } else {
+            rail.addView(navItem(cfg.shortTitle, null, page == PAGE_HERO, cfg.accentColor, 0, () -> {
+                page = PAGE_HERO;
+                host.onRefresh();
+            }));
         }
-        b.setBackground(states());
-        b.setFocusable(true);
-        b.setClickable(true);
-        b.setOnClickListener(v -> click.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(tight ? 5 : 7);
-        parent.addView(b, lp);
-        return b;
+
+        final View spacer = new View(a);
+        rail.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        rail.addView(navItem("Settings", null, page == PAGE_SETTINGS || page == PAGE_CONTROLLER_MAP, accent, 0, () -> {
+            selectedDsBtn = -1;
+            page = PAGE_SETTINGS;
+            host.onRefresh();
+        }));
+        rail.addView(navItem("About", null, page == PAGE_ABOUT, accent, 0, () -> {
+            page = PAGE_ABOUT;
+            host.onRefresh();
+        }));
+
+        final LinearLayout foot = new LinearLayout(a);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setPadding(0, dp(8), 0, 0);
+        foot.addView(footerLink("GitHub", host::onOpenGitHub), new LinearLayout.LayoutParams(0, -2, 1));
+        foot.addView(footerLink("Report Bug", host::onReportBug), new LinearLayout.LayoutParams(0, -2, 1));
+        rail.addView(foot);
+        return rail;
     }
 
-    /** A row for the small buttons, so the less used actions share one line. */
-    LinearLayout row(LinearLayout column) {
-        LinearLayout row = new LinearLayout(a);
+    private View buildPortraitTopBar(int accent, Host host) {
+        final LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setBackgroundColor(RAIL);
+        bar.setPadding(dp(14), dp(12), dp(14), dp(8));
+
+        final TextView brand = text("Phantom Tracks", 16, TEXT, true);
+        bar.addView(brand);
+
+        if (registry.isSuite()) {
+            final LinearLayout pills = new LinearLayout(a);
+            pills.setOrientation(LinearLayout.HORIZONTAL);
+            pills.setPadding(0, dp(8), 0, 0);
+            for (GameConfig g : registry.games()) {
+                final boolean sel = (g == cfg && page == PAGE_HERO);
+                final TextView p = chipView(g.shortTitle, sel, g.accentColor, () -> {
+                    page = PAGE_HERO;
+                    host.onSelectGame(g);
+                });
+                final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(34), 1);
+                lp.setMargins(0, 0, dp(6), 0);
+                pills.addView(p, lp);
+            }
+            bar.addView(pills);
+        }
+        return bar;
+    }
+
+    private View buildPortraitBottomNav(int accent, Host host) {
+        final LinearLayout nav = new LinearLayout(a);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(RAIL);
+        nav.setPadding(dp(8), dp(6), dp(8), dp(8));
+
+        final String[] labels = {"Games", "Settings", "About"};
+        for (int i = 0; i < 3; i++) {
+            final int pIdx = i;
+            final boolean sel = (page == pIdx) || (pIdx == PAGE_SETTINGS && page == PAGE_CONTROLLER_MAP);
+            final TextView btn = chipView(labels[i], sel, accent, () -> {
+                selectedDsBtn = -1;
+                page = pIdx;
+                host.onRefresh();
+            });
+            final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1);
+            lp.setMargins(dp(4), 0, dp(4), 0);
+            nav.addView(btn, lp);
+        }
+        return nav;
+    }
+
+    private View navItem(String title, String sub, boolean active, int accent, int dotColor, Runnable onClick) {
+        final LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        column.addView(row, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setPadding(dp(8), dp(8), dp(10), dp(8));
+        row.setBackground(pillDrawable(active ? CARD : Color.TRANSPARENT, active ? BORDER : Color.TRANSPARENT, 8));
+        final LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(0, 0, 0, dp(4));
+        row.setLayoutParams(rlp);
+
+        final View bar = new View(a);
+        bar.setBackgroundColor(active ? accent : Color.TRANSPARENT);
+        row.addView(bar, new LinearLayout.LayoutParams(dp(3), dp(24)));
+
+        final LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(8), 0, dp(4), 0);
+        col.addView(text(title, 13, active ? TEXT : MUTED, active));
+        if (sub != null) {
+            final TextView s = text(sub, 10, dotColor != 0 ? dotColor : DIM, false);
+            col.addView(s);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        row.setOnClickListener(v -> onClick.run());
         return row;
     }
 
-    View small(LinearLayout row, String label, Runnable click) {
-        final boolean tight = compact();
-        TextView t = text(label, tight ? 13f : 14f, Color.WHITE, true);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    private View footerLink(String label, Runnable onClick) {
+        final TextView t = text(label, 11, MUTED, false);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(6), dp(tight ? 7 : 9), dp(6), dp(tight ? 7 : 9));
-        t.setBackground(states());
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
         t.setFocusable(true);
         t.setClickable(true);
-        t.setOnClickListener(v -> click.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.bottomMargin = dp(tight ? 5 : 7);
-        if (row.getChildCount() > 0) lp.leftMargin = dp(6);
-        row.addView(t, lp);
+        t.setOnClickListener(v -> onClick.run());
         return t;
     }
 
-    View tab(LinearLayout row, String label, boolean selected, Runnable click) {
-        TextView t = text(label, 13f, Color.WHITE, true);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(8), dp(6), dp(8), dp(6));
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed}, rounded(0xCC3D6FD6, 0xFFFFFFFF));
-        bg.addState(new int[]{android.R.attr.state_focused}, rounded(0xB0284C9C, 0xFFFFFFFF));
-        bg.addState(new int[]{}, rounded(selected ? 0xCC284C9C : 0x70101828, selected ? 0xFFFFFFFF : 0x50FFFFFF));
-        t.setBackground(bg);
-        t.setFocusable(true);
-        t.setClickable(true);
-        t.setOnClickListener(v -> click.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.bottomMargin = dp(6);
-        if (row.getChildCount() > 0) lp.leftMargin = dp(6);
-        row.addView(t, lp);
-        return t;
+    // ---- Main Pane Router -------------------------------------------------------------------------------------------
+
+    private View buildMainPane(HeroState hs, int accent, Host host, boolean landscape) {
+        if (page == PAGE_HERO) return buildHero(hs, accent, host, landscape);
+        if (page == PAGE_SETTINGS) return buildSettings(hs, accent, host, landscape);
+        if (page == PAGE_CONTROLLER_MAP) return buildControllerMap(accent, host, landscape);
+        return buildAbout(accent, host, landscape);
     }
 
-    AlertDialog.Builder dialog() {
-        return new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+    // ---- Hero View --------------------------------------------------------------------------------------------------
+
+    private View buildHero(HeroState hs, int accent, Host host, boolean landscape) {
+        final FrameLayout hero = new FrameLayout(a);
+        final GradientDrawable bgGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {blendAlpha(accent, BG, 0x26), BG, BG});
+        hero.setBackground(bgGrad);
+
+        final ScrollView scroll = new ScrollView(a);
+        final LinearLayout body = new LinearLayout(a);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(22), dp(18), dp(22), dp(20));
+
+        if (hs.updateAvailable != null) {
+            final TextView upd = chipView("Update " + hs.updateAvailable + " available — Tap to install", true, accent,
+                    host::onInstallUpdate);
+            upd.setPadding(dp(12), dp(8), dp(12), dp(8));
+            final LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(-2, -2);
+            ulp.gravity = Gravity.END;
+            ulp.setMargins(0, 0, 0, dp(10));
+            body.addView(upd, ulp);
+        }
+
+        // Cover art
+        final Bitmap cover = loadCoverOrBackground();
+        if (cover != null) {
+            final ImageView iv = new ImageView(a);
+            iv.setImageBitmap(cover);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            final LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, dp(landscape ? 210 : 220));
+            ilp.setMargins(0, dp(4), 0, dp(14));
+            body.addView(iv, ilp);
+        }
+
+        // Status pill
+        final String statusTxt = (hs.hasRom && hs.hasModule) ? "Ready"
+                : hs.hasRom ? "Needs build" : "ROM required";
+        final int statusCol = (hs.hasRom && hs.hasModule) ? GOOD : hs.hasRom ? WARN : MUTED;
+        final TextView pill = text("  \u2022  " + statusTxt + "  ", 11, statusCol, true);
+        pill.setPadding(dp(8), dp(4), dp(8), dp(4));
+        pill.setBackground(pillDrawable(CARD, BORDER, 12));
+        final LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+        plp.setMargins(0, 0, 0, dp(8));
+        body.addView(pill, plp);
+
+        body.addView(text(cfg.shortTitle, 24, TEXT, true));
+        if (cfg.subtitle != null && !cfg.subtitle.isEmpty()) {
+            final TextView sub = text(cfg.subtitle, 13, MUTED, false);
+            sub.setPadding(0, dp(4), 0, dp(10));
+            body.addView(sub);
+        }
+        final String foot = hs.hasResume ? ("Last played " + hs.resumeTime)
+                : (hs.romSummary != null ? hs.romSummary : "Choose your own .nds ROM to get started.");
+        final TextView footTv = text(foot, 11.5f, DIM, false);
+        footTv.setPadding(0, 0, 0, dp(16));
+        body.addView(footTv);
+
+        // Action buttons
+        final LinearLayout actions = new LinearLayout(a);
+        actions.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        if (!hs.hasRom) {
+            addCta(actions, "Choose ROM (.nds)\u2026", true, accent, landscape, host::onPickRom);
+            if (hs.showMoveFromStandalone) {
+                addCta(actions, "Move from standalone", false, accent, landscape, host::onMoveFromStandalone);
+            }
+        } else if (cfg.shell && !hs.hasModule) {
+            addCta(actions, "Build the game", true, accent, landscape, host::onBuildGame);
+            addCta(actions, "Use PC module\u2026", false, accent, landscape, host::onPickModule);
+        } else if (hs.hasResume) {
+            addCta(actions, "Continue", true, accent, landscape, host::onContinue);
+            addCta(actions, "New / Start", false, accent, landscape, host::onStartGame);
+        } else {
+            addCta(actions, "Play", true, accent, landscape, host::onStartGame);
+            addCta(actions, "Change ROM", false, accent, landscape, host::onGameRom);
+        }
+        body.addView(actions);
+
+        if (hs.foreignMigrateCount > 0) {
+            final TextView mig = chipView("Migrate " + hs.foreignMigrateCount + " state(s) from another ROM", false,
+                    accent, host::onMigrate);
+            final LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, dp(40));
+            mlp.setMargins(0, dp(10), 0, 0);
+            body.addView(mig, mlp);
+        }
+
+        scroll.addView(body);
+        hero.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        return hero;
     }
 
-    private StateListDrawable states() {
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed}, rounded(0xCC3D6FD6, 0xFFFFFFFF));
-        bg.addState(new int[]{android.R.attr.state_focused}, rounded(0xB0284C9C, 0xFFFFFFFF));
-        bg.addState(new int[]{}, rounded(0x80101828, 0x60FFFFFF));
-        return bg;
+    private void addCta(LinearLayout parent, String label, boolean primary, int accent, boolean landscape, Runnable onClick) {
+        final TextView btn = text(label, 14, primary ? INK : TEXT, true);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(18), dp(12), dp(18), dp(12));
+        btn.setBackground(pillDrawable(primary ? accent : CARD, primary ? accent : BORDER, 10));
+        btn.setFocusable(true);
+        btn.setClickable(true);
+        btn.setOnClickListener(v -> onClick.run());
+        final LinearLayout.LayoutParams lp = landscape
+                ? new LinearLayout.LayoutParams(0, dp(46), 1)
+                : new LinearLayout.LayoutParams(-1, dp(46));
+        lp.setMargins(0, 0, landscape ? dp(10) : 0, landscape ? 0 : dp(8));
+        parent.addView(btn, lp);
     }
 
-    private GradientDrawable rounded(int fill, int stroke) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setCornerRadius(dp(14));
-        d.setStroke(dp(1), stroke);
-        return d;
+    // ---- Unified Settings View --------------------------------------------------------------------------------------
+
+    private View buildSettings(HeroState hs, int accent, Host host, boolean landscape) {
+        final LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(18), dp(14), dp(18), dp(12));
+
+        wrap.addView(text("Settings", 20, TEXT, true));
+        final String scopeName = scopeLabel();
+        final TextView sub = text("Applies to " + scopeName + ". Changes save automatically.", 12, MUTED, false);
+        sub.setPadding(0, dp(2), 0, dp(10));
+        wrap.addView(sub);
+
+        // Category selector row
+        final android.widget.HorizontalScrollView catScroll = new android.widget.HorizontalScrollView(a);
+        catScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout catRow = new LinearLayout(a);
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < CAT_NAMES.length; i++) {
+            final int ci = i;
+            final TextView chip = chipView(CAT_NAMES[i], settingsCategory == ci, accent, () -> {
+                if (settingsCategory != ci) settingsScrollY = 0;
+                settingsCategory = ci;
+                host.onRefresh();
+            });
+            final LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, dp(34));
+            clp.setMargins(0, 0, dp(6), 0);
+            catRow.addView(chip, clp);
+        }
+        catScroll.addView(catRow);
+        if (catScrollX > 0) {
+            final int targetX = catScrollX;
+            catScroll.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    catScroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                    catScroll.scrollTo(targetX, 0);
+                    catScroll.getViewTreeObserver().addOnScrollChangedListener(() -> catScrollX = catScroll.getScrollX());
+                    return true;
+                }
+            });
+        } else {
+            catScroll.getViewTreeObserver().addOnScrollChangedListener(() -> catScrollX = catScroll.getScrollX());
+        }
+        wrap.addView(catScroll, new LinearLayout.LayoutParams(-1, -2));
+
+        // Rounded settings card
+        final LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(pillDrawable(CARD, BORDER, 12));
+        card.setPadding(dp(14), dp(12), dp(14), dp(10));
+        final LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        cardLp.setMargins(0, dp(10), 0, 0);
+
+        final ScrollView sv = new ScrollView(a);
+        final LinearLayout rows = new LinearLayout(a);
+        rows.setOrientation(LinearLayout.VERTICAL);
+
+        final SharedPreferences sp = ScopedPrefs.prefsForScope(a, registry, settingsScope);
+        final SharedPreferences gamePrefs = a.getSharedPreferences(cfg.prefsName, Context.MODE_PRIVATE);
+
+        if (registry.isSuite() && settingsCategory <= 3) {
+            final int count = registry.games().size() + 1;
+            stepperRow(rows, "Game", scopeName, accent, () -> {
+                settingsScope = (settingsScope + count - 1) % count;
+                host.onRefresh();
+            }, () -> {
+                settingsScope = (settingsScope + 1) % count;
+                host.onRefresh();
+            });
+        }
+
+        if (settingsCategory == 0) { // Display
+            final String[] scr = {"Touch", "Top", "Both"};
+            final int sIdx = Math.max(0, Math.min(2, sp.getInt("screen", 0)));
+            stepperRow(rows, "Screen layout", scr[sIdx], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 2) % 3);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 1) % 3);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Portrait (stacked screens)", sp.getBoolean("portrait", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "portrait", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "FPS counter", sp.getBoolean("fps", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "fps", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Subtitles on touch screen", sp.getBoolean("subtitles", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "subtitles", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "HD dialogue text", sp.getBoolean("hd_text", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "hd_text", v);
+                host.onRefresh();
+            });
+        } else if (settingsCategory == 1) { // Graphics
+            final boolean gpu = sp.getBoolean("gpu", cfg.gpuDefault);
+            final boolean compute = sp.getBoolean("compute", true);
+            final int ren = !gpu ? 0 : compute ? 2 : 1;
+            final String[] rens = {"Software", "OpenGL", "Compute"};
+            stepperRow(rows, "Renderer", rens[ren], accent, () -> {
+                final int nr = (ren + 2) % 3;
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "gpu", nr > 0);
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "compute", nr == 2);
+                host.onRefresh();
+            }, () -> {
+                final int nr = (ren + 1) % 3;
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "gpu", nr > 0);
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "compute", nr == 2);
+                host.onRefresh();
+            });
+            final int sc = sp.getInt("scale", 2) >= 4 ? 4 : 2;
+            stepperRow(rows, "Resolution", gpu ? (sc + "\u00d7") : "1\u00d7 (SW)", accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "scale", sc == 4 ? 2 : 4);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "scale", sc == 4 ? 2 : 4);
+                host.onRefresh();
+            });
+            final int tex = Math.max(0, Math.min(3, sp.getInt("textures", 0)));
+            final String[] texs = {"Pixels", "Smooth", "Sharp", "xBR"};
+            stepperRow(rows, "3D textures (OpenGL)", texs[tex], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "textures", (tex + 3) % 4);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "textures", (tex + 1) % 4);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Smooth picture filter", sp.getBoolean("smooth", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "smooth", v);
+                host.onRefresh();
+            });
+            final int fixes = Math.max(0, Math.min(3, sp.getInt("fixes", 0)));
+            final String[] fixNames = {"Off", "Seams", "Warp", "Both"};
+            stepperRow(rows, "3D fixes", fixNames[fixes], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "fixes", (fixes + 3) % 4);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "fixes", (fixes + 1) % 4);
+                host.onRefresh();
+            });
+            final int[] wideModes = {0, 3, 1, 2};
+            final String[] wideNames = {"4:3", "16:10", "16:9", "21:9"};
+            final int curWm = sp.getBoolean("wide", false) ? Math.max(1, Math.min(3, sp.getInt("wide_mode", 1))) : 0;
+            int wi = 0;
+            for (int k = 0; k < wideModes.length; k++) if (wideModes[k] == curWm) wi = k;
+            final int wideIdx = wi;
+            stepperRow(rows, "Widescreen", wideNames[wideIdx], accent, () -> {
+                final int nw = wideModes[(wideIdx + 3) % 4];
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "wide", nw != 0);
+                if (nw != 0) ScopedPrefs.putInt(a, registry, settingsScope, "wide_mode", nw);
+                host.onRefresh();
+            }, () -> {
+                final int nw = wideModes[(wideIdx + 1) % 4];
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "wide", nw != 0);
+                if (nw != 0) ScopedPrefs.putInt(a, registry, settingsScope, "wide_mode", nw);
+                host.onRefresh();
+            });
+            toggleRow(rows, "3D at 60 fps (test)", sp.getBoolean("interpolate", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "interpolate", v);
+                host.onRefresh();
+            });
+        } else if (settingsCategory == 2) { // Controls
+            final int pm = Math.max(0, Math.min(2, sp.getInt("pad_mode", 0)));
+            final String[] pms = {"Auto", "Controller", "Touch"};
+            stepperRow(rows, "Input mode", pms[pm], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "pad_mode", (pm + 2) % 3);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "pad_mode", (pm + 1) % 3);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Button actions", sp.getBoolean("pad_play", true), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "pad_play", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Analog stick movement", sp.getBoolean("stick_mode", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "stick_mode", v);
+                host.onRefresh();
+            });
+            final PadMap pmCur = PadMap.parse(sp.getString(PadMap.PREF, null));
+            final String[] layoutNames = {"Nintendo layout", "Xbox layout", "Custom layout"};
+            actionRow(rows, "Controller button mapping", layoutNames[pmCur.layout()], "Configure", accent, () -> {
+                page = PAGE_CONTROLLER_MAP;
+                selectedDsBtn = -1;
+                host.onRefresh();
+            });
+        } else if (settingsCategory == 3) { // Game
+            final boolean eur = isEuropeRom(filesDir(), cfg.romRelPath, cfg.europeGameCode);
+            final String[] langValues = eur ? EUR_LANG_VALUES : USA_LANG_VALUES;
+            final String[] langLabels = eur ? EUR_LANG_LABELS : USA_LANG_LABELS;
+            final int li = langIndex(langValues, sp.getString("language", "auto"));
+            stepperRow(rows, "Firmware language", langLabels[li], accent, () -> {
+                ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + langValues.length - 1) % langValues.length]);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + 1) % langValues.length]);
+                host.onRefresh();
+            });
+            if (cfg.achievementsHandler != null) {
+                final File achFile = new File(filesDir(), "saves/achievements.txt");
+                actionRow(rows, "Achievements", cfg.achievementsHandler.menuLabel(achFile, false), "View", accent,
+                        host::onAchievements);
+            }
+        } else if (settingsCategory == 4) { // Launcher
+            if (UpdateCheck.supported(cfg)) {
+                toggleRow(rows, "Check GitHub for updates", UpdateCheck.enabled(cfg, gamePrefs), accent, v -> {
+                    gamePrefs.edit().putBoolean(UpdateCheck.PREF_ON, v).apply();
+                    host.onRefresh();
+                });
+            }
+            actionRow(rows, "App version", cfg.versionLabel(), hs.updateAvailable != null ? "Update" : "OK", accent,
+                    () -> { if (hs.updateAvailable != null) host.onInstallUpdate(); });
+            actionRow(rows, "Launcher background", hasCustomBackground() ? "Custom image active" : "Game cover art",
+                    "Choose", accent, this::pickBackground);
+            if (hasCustomBackground()) {
+                actionRow(rows, "Reset background", "Restore game cover art", "Reset", accent, () -> {
+                    clearBackground();
+                    host.onRefresh();
+                });
+            }
+        } else if (settingsCategory == 5) { // Games
+            actionRow(rows, "Game ROM", hs.romSummary != null ? hs.romSummary : "Not installed", "Choose", accent,
+                    host::onPickRom);
+            actionRow(rows, "Save file (.sav)", "Import or export battery save", "Manage", accent, host::onSaveFile);
+            if (cfg.shell && hs.hasRom) {
+                actionRow(rows, "Compiled game binary", hs.hasModule ? "Built" : "Not built", "Rebuild", accent,
+                        host::onBuildGame);
+            }
+            if (registry.isSuite() && hs.hasRom) {
+                actionRow(rows, "Uninstall " + cfg.shortTitle, "Keeps saves and save states", "Uninstall", accent,
+                        host::onUninstall);
+            }
+            if (hs.showMoveFromStandalone) {
+                actionRow(rows, "Import standalone data", "Copy saves & settings from standalone app", "Import", accent,
+                        host::onMoveFromStandalone);
+            }
+            if (hs.showMoveToSuite) {
+                actionRow(rows, "Export to Phantom Tracks", "Move saves to the unified app", "Export", accent,
+                        host::onExportSuiteBundle);
+            }
+        } else if (settingsCategory == 6) { // Advanced (Dev tools + Test States + Logs)
+            toggleRow(rows, "Dev menu (in-game)", gamePrefs.getBoolean("dev", false), accent, v -> {
+                gamePrefs.edit().putBoolean("dev", v).apply();
+                host.onRefresh();
+            });
+            toggleRow(rows, "Performance log", gamePrefs.getBoolean("perf_log", false), accent, v -> {
+                gamePrefs.edit().putBoolean("perf_log", v).apply();
+                host.onRefresh();
+            });
+            actionRow(rows, "View / share log.txt", "Inspect runtime diagnostics", "Open", accent, host::onViewLog);
+            actionRow(rows, "Report a bug", "Attach log and open GitHub Issues", "Report", accent, host::onReportBug);
+            actionRow(rows, "Import test state (.state)", "Add state to teststates/ for quick launch", "Import", accent,
+                    host::onImportTestState);
+            for (File st : hs.testStates) {
+                actionRow(rows, st.getName(), "Launch directly with --dev --load-state", "Launch", accent,
+                        () -> host.onLaunchTestState(st));
+            }
+        }
+
+        sv.addView(rows);
+        if (settingsScrollY > 0) {
+            final int targetY = settingsScrollY;
+            sv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    sv.getViewTreeObserver().removeOnPreDrawListener(this);
+                    sv.scrollTo(0, targetY);
+                    sv.getViewTreeObserver().addOnScrollChangedListener(() -> settingsScrollY = sv.getScrollY());
+                    return true;
+                }
+            });
+        } else {
+            sv.getViewTreeObserver().addOnScrollChangedListener(() -> settingsScrollY = sv.getScrollY());
+        }
+        card.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        // Card footer with Restore defaults
+        final LinearLayout foot = new LinearLayout(a);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        foot.setPadding(0, dp(8), 0, 0);
+        final TextView restore = chipView("Restore defaults", false, accent, () -> {
+            ScopedPrefs.restoreCategoryDefaults(a, registry, settingsScope, settingsCategory, cfg.gpuDefault);
+            host.onRefresh();
+        });
+        foot.addView(restore, new LinearLayout.LayoutParams(dp(150), dp(34)));
+        card.addView(foot);
+
+        wrap.addView(card, cardLp);
+        return wrap;
     }
 
-    // ---- settings (the ones every DS port reads at start; the in-game menu has the rest) ----
+    // ---- Visual Controller Mapping View -----------------------------------------------------------------------------
+
+    private View buildControllerMap(int accent, Host host, boolean landscape) {
+        final SharedPreferences sp = ScopedPrefs.prefsForScope(a, registry, settingsScope);
+        final PadMap pm = PadMap.parse(sp.getString(PadMap.PREF, null));
+        final int layout = pm.layout();
+
+        final LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(18), dp(14), dp(18), dp(12));
+
+        // Header row: Back button + Title + Presets
+        final LinearLayout header = new LinearLayout(a);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        final TextView backBtn = chipView("\u2190 Back", false, accent, () -> {
+            selectedDsBtn = -1;
+            page = PAGE_SETTINGS;
+            settingsCategory = 2;
+            host.onRefresh();
+        });
+        final LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(84), dp(34));
+        blp.setMargins(0, 0, dp(12), 0);
+        header.addView(backBtn, blp);
+
+        final LinearLayout titleCol = new LinearLayout(a);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.addView(text("Controller Mapping", 19, TEXT, true));
+        final String hintText = selectedDsBtn >= 0
+                ? "Selected DS \"" + PadMap.DS_NAMES[selectedDsBtn] + "\" — press a gamepad button or tap a target"
+                : "Applies to " + scopeLabel() + " • Tap a button to swap";
+        titleCol.addView(text(hintText, 11.5f, selectedDsBtn >= 0 ? accent : MUTED, selectedDsBtn >= 0));
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1));
+
+        // Preset chips (Nintendo / Xbox)
+        final TextView nintendoChip = chipView("Nintendo", layout == 0, accent, () -> {
+            final PadMap n = PadMap.parse(null);
+            // PadMap.parse(null) defaults to XBOX, so pass NINTENDO explicitly
+            ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF,
+                    String.join(",", PadMap.NINTENDO));
+            selectedDsBtn = -1;
+            host.onRefresh();
+        });
+        final LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(92), dp(34));
+        nlp.setMargins(dp(6), 0, dp(6), 0);
+        header.addView(nintendoChip, nlp);
+
+        final TextView xboxChip = chipView("Xbox", layout == 1, accent, () -> {
+            ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF,
+                    String.join(",", PadMap.XBOX));
+            selectedDsBtn = -1;
+            host.onRefresh();
+        });
+        header.addView(xboxChip, new LinearLayout.LayoutParams(dp(74), dp(34)));
+        wrap.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        // Main card containing visual controller + bindings list
+        final LinearLayout body = new LinearLayout(a);
+        body.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        final LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        bodyLp.setMargins(0, dp(10), 0, 0);
+
+        // Visual controller card
+        final LinearLayout diagramCard = new LinearLayout(a);
+        diagramCard.setOrientation(LinearLayout.VERTICAL);
+        diagramCard.setBackground(pillDrawable(CARD, BORDER, 12));
+        diagramCard.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        final ControllerDiagramView diagram = new ControllerDiagramView(a);
+        diagram.bind(pm, accent, selectedDsBtn, padId -> {
+            if (selectedDsBtn >= 0) {
+                pm.bind(selectedDsBtn, padId);
+                ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, pm.toString());
+                selectedDsBtn = -1;
+            } else {
+                for (int i = 0; i < pm.pad.length; i++) {
+                    if (padId.equals(pm.pad[i])) {
+                        selectedDsBtn = i;
+                        break;
+                    }
+                }
+            }
+            host.onRefresh();
+        });
+        diagramCard.addView(diagram, new LinearLayout.LayoutParams(-1, -1));
+
+        // Bindings list card
+        final LinearLayout listCard = new LinearLayout(a);
+        listCard.setOrientation(LinearLayout.VERTICAL);
+        listCard.setBackground(pillDrawable(CARD, BORDER, 12));
+        listCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        final ScrollView listScroll = new ScrollView(a);
+        final LinearLayout listRows = new LinearLayout(a);
+        listRows.setOrientation(LinearLayout.VERTICAL);
+
+        for (int i = 0; i < PadMap.DS_NAMES.length; i++) {
+            final int idx = i;
+            final boolean sel = (selectedDsBtn == i);
+            final LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(pillDrawable(sel ? blendAlpha(accent, CARD, 0x33) : BG, sel ? accent : BORDER, 8));
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setOnClickListener(v -> {
+                selectedDsBtn = (selectedDsBtn == idx) ? -1 : idx;
+                host.onRefresh();
+            });
+
+            final TextView dsBadge = text(PadMap.DS_NAMES[i], 12, sel ? INK : TEXT, true);
+            dsBadge.setGravity(Gravity.CENTER);
+            dsBadge.setBackground(pillDrawable(sel ? accent : CARD_HOVER, sel ? accent : BORDER, 6));
+            dsBadge.setPadding(dp(6), dp(4), dp(6), dp(4));
+            final LinearLayout.LayoutParams dblp = new LinearLayout.LayoutParams(dp(58), -2);
+            dblp.setMargins(0, 0, dp(10), 0);
+            row.addView(dsBadge, dblp);
+
+            final TextView physTv = text(PadMap.label(pm.pad[i]), 12.5f, sel ? TEXT : MUTED, sel);
+            row.addView(physTv, new LinearLayout.LayoutParams(0, -2, 1));
+
+            final TextView stateTv = text(sel ? "Listening\u2026" : "Swap", 11, sel ? accent : DIM, sel);
+            row.addView(stateTv);
+
+            final LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.setMargins(0, 0, 0, dp(6));
+            listRows.addView(row, rlp);
+        }
+        listScroll.addView(listRows);
+        listCard.addView(listScroll, new LinearLayout.LayoutParams(-1, -1));
+
+        if (landscape) {
+            final LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, -1, 1.35f);
+            dlp.setMargins(0, 0, dp(10), 0);
+            body.addView(diagramCard, dlp);
+            body.addView(listCard, new LinearLayout.LayoutParams(0, -1, 1f));
+        } else {
+            final LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(230));
+            dlp.setMargins(0, 0, 0, dp(10));
+            body.addView(diagramCard, dlp);
+            body.addView(listCard, new LinearLayout.LayoutParams(-1, 0, 1));
+        }
+
+        wrap.addView(body, bodyLp);
+        return wrap;
+    }
+
+    private String gamesSummary() {
+        final List<GameConfig> games = registry.games();
+        if (games.isEmpty()) return "supported DS titles";
+        if (games.size() == 1) return games.get(0).shortTitle;
+        final StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < games.size(); i++) {
+            if (i > 0) sb.append(i == games.size() - 1 ? " and " : ", ");
+            sb.append(games.get(i).shortTitle);
+        }
+        return sb.toString();
+    }
+
+    // ---- About View -------------------------------------------------------------------------------------------------
+
+    private View buildAbout(int accent, Host host, boolean landscape) {
+        final ScrollView sv = new ScrollView(a);
+        final LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(20), dp(16), dp(20), dp(20));
+
+        wrap.addView(text("About", 20, TEXT, true));
+        final TextView sub = text("Phantom Tracks unified DS static recompilation suite.", 12, MUTED, false);
+        sub.setPadding(0, dp(2), 0, dp(12));
+        wrap.addView(sub);
+
+        final LinearLayout grid = new LinearLayout(a);
+        grid.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        final LinearLayout left = new LinearLayout(a);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setBackground(pillDrawable(CARD, BORDER, 12));
+        left.setPadding(dp(16), dp(16), dp(16), dp(16));
+        left.addView(text("Phantom Tracks", 18, TEXT, true));
+        final TextView ver = text("Build " + cfg.versionLabel(), 12, accent, true);
+        ver.setPadding(0, dp(2), 0, dp(10));
+        left.addView(ver);
+        left.addView(text("Native Android & PC port suite for " + gamesSummary() + ".\n\n"
+                + "Includes no original Nintendo game data. Plays exclusively from your own dumped .nds ROMs.",
+                12, MUTED, false));
+        final TextView gh = chipView("Open GitHub Repository", false, accent, host::onOpenGitHub);
+        final LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(38));
+        blp.setMargins(0, dp(12), 0, 0);
+        left.addView(gh, blp);
+        final TextView rb = chipView("Report a Bug / Issue", false, accent, host::onReportBug);
+        final LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, dp(38));
+        rlp.setMargins(0, dp(8), 0, 0);
+        left.addView(rb, rlp);
+
+        final LinearLayout right = new LinearLayout(a);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setBackground(pillDrawable(CARD, BORDER, 12));
+        right.setPadding(dp(16), dp(16), dp(16), dp(16));
+        right.addView(text("Credits & Open Source", 15, TEXT, true));
+        final String[][] credits = {
+                {"melonDS (GPLv3)", "ARM7, GPU, and audio core emulation"},
+                {"SDL3", "Cross-platform windowing, rendering, and input"},
+                {"TinyCC", "Embedded runtime C compiler for ROM modules"},
+                {"Inter Font", "UI and HD dialogue typography"},
+                {"stb_truetype", "Single-header TrueType font rasterizer"},
+        };
+        for (String[] c : credits) {
+            final LinearLayout cr = new LinearLayout(a);
+            cr.setOrientation(LinearLayout.VERTICAL);
+            cr.setBackground(pillDrawable(BG, BORDER, 8));
+            cr.setPadding(dp(10), dp(8), dp(10), dp(8));
+            final LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(-1, -2);
+            crlp.setMargins(0, dp(8), 0, 0);
+            cr.addView(text(c[0], 13, TEXT, true));
+            cr.addView(text(c[1], 11, MUTED, false));
+            right.addView(cr, crlp);
+        }
+
+        if (landscape) {
+            final LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, -2, 1);
+            llp.setMargins(0, 0, dp(12), 0);
+            grid.addView(left, llp);
+            grid.addView(right, new LinearLayout.LayoutParams(0, -2, 1));
+        } else {
+            final LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
+            llp.setMargins(0, 0, 0, dp(12));
+            grid.addView(left, llp);
+            grid.addView(right, new LinearLayout.LayoutParams(-1, -2));
+        }
+        wrap.addView(grid);
+        sv.addView(wrap);
+        return sv;
+    }
+
+    // ---- Settings Row Helpers ---------------------------------------------------------------------------------------
+
+    private String scopeLabel() {
+        if (!registry.isSuite() || settingsScope == 0) {
+            return registry.isSuite() ? "All games (shared)" : cfg.shortTitle;
+        }
+        return registry.games().get(Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).shortTitle;
+    }
+
+    private void stepperRow(LinearLayout parent, String label, String value, int accent,
+                            Runnable onPrev, Runnable onNext) {
+        final LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+        row.addView(text(label, 13, TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
+
+        final TextView prev = chipView("<", false, accent, onPrev);
+        row.addView(prev, new LinearLayout.LayoutParams(dp(34), dp(32)));
+        final TextView val = text(value, 13, TEXT, true);
+        val.setGravity(Gravity.CENTER);
+        row.addView(val, new LinearLayout.LayoutParams(dp(116), -2));
+        final TextView next = chipView(">", false, accent, onNext);
+        row.addView(next, new LinearLayout.LayoutParams(dp(34), dp(32)));
+        parent.addView(row);
+    }
+
+    private interface BoolCb { void onChanged(boolean v); }
+
+    private void toggleRow(LinearLayout parent, String label, boolean on, int accent, BoolCb cb) {
+        final LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+        row.addView(text(label, 13, TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView pill = chipView(on ? "On" : "Off", on, accent, () -> cb.onChanged(!on));
+        row.addView(pill, new LinearLayout.LayoutParams(dp(64), dp(30)));
+        parent.addView(row);
+    }
+
+    private void actionRow(LinearLayout parent, String label, String sub, String btnText, int accent, Runnable onClick) {
+        final LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(7), 0, dp(7));
+
+        final LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(text(label, 13, TEXT, false));
+        if (sub != null && !sub.isEmpty()) col.addView(text(sub, 11, MUTED, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+
+        final TextView btn = chipView(btnText, false, accent, onClick);
+        row.addView(btn, new LinearLayout.LayoutParams(dp(96), dp(32)));
+        parent.addView(row);
+    }
+
+    // ---- Controller Mapping Dialog (Single source of truth: SharedPreferences PadMap.PREF) --------------------------
+
+    void controls(SharedPreferences p, Runnable back) {
+        final PadMap pm = PadMap.parse(p.getString(PadMap.PREF, null));
+        final String[] names = {"A", "B", "X", "Y", "L", "R", "Start", "Select", "Up", "Down", "Left", "Right"};
+        final String[] items = new String[names.length + 2];
+        items[0] = "Preset: Nintendo layout";
+        items[1] = "Preset: Xbox layout";
+        for (int i = 0; i < names.length; i++) {
+            items[i + 2] = names[i] + ": " + PadMap.label(pm.pad[i]);
+        }
+        dialog().setTitle("Controller mapping").setItems(items, (d, w) -> {
+            if (w == 0) {
+                final PadMap n = PadMap.parse(null);
+                ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, n.toString());
+                controls(p, back);
+            } else if (w == 1) {
+                final PadMap x = PadMap.parse("south,east,west,north,lb,rb,start,back,up,down,left,right");
+                ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, x.toString());
+                controls(p, back);
+            } else {
+                final int ds = w - 2;
+                final AlertDialog wait = dialog().setTitle("Bind " + names[ds])
+                        .setMessage("Press the controller button to bind to " + names[ds] + ".")
+                        .setNegativeButton("Cancel", (dd, ww) -> controls(p, back))
+                        .create();
+                wait.setOnKeyListener((dd, keyCode, ev) -> {
+                    if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    final String padBtn = PadMap.fromKeyCode(keyCode);
+                    if (padBtn == null) return false;
+                    pm.bind(ds, padBtn);
+                    ScopedPrefs.putString(a, registry, settingsScope, PadMap.PREF, pm.toString());
+                    wait.dismiss();
+                    controls(p, back);
+                    return true;
+                });
+                wait.show();
+            }
+        }).setPositiveButton("Done", (d, w) -> back.run()).setOnCancelListener(d -> back.run()).show();
+    }
+
+    // ---- Shared Utilities (used by GameMenu & NtrLauncherActivity) --------------------------------------------------
 
     private static final String[] USA_LANG_VALUES = {"auto", "en", "fr", "es"};
     private static final String[] USA_LANG_LABELS = {"Auto (system)", "English", "Fran\u00e7ais", "Espa\u00f1ol"};
     private static final String[] EUR_LANG_VALUES = {"auto", "en", "fr", "de", "it", "es"};
     private static final String[] EUR_LANG_LABELS = {"Auto (system)", "English", "Fran\u00e7ais", "Deutsch", "Italiano", "Espa\u00f1ol"};
 
-    /** True when the installed ROM's header carries the European game code (e.g. AZEP or BKIP). */
     static boolean isEuropeRom(File filesDir, String romRelPath, String europeGameCode) {
-        if (europeGameCode == null || europeGameCode.length() != 4) return false;
-        final File f = new File(filesDir, romRelPath);
-        if (!f.isFile() || f.length() < 16) return false;
-        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
-            final byte[] hdr = new byte[16];
-            if (in.read(hdr) == 16) {
-                return hdr[12] == europeGameCode.charAt(0) && hdr[13] == europeGameCode.charAt(1)
-                        && hdr[14] == europeGameCode.charAt(2) && hdr[15] == europeGameCode.charAt(3);
-            }
-        } catch (java.io.IOException ignored) {
+        if (europeGameCode == null || europeGameCode.length() < 4) return false;
+        final File rom = new File(filesDir, romRelPath);
+        if (!rom.isFile() || rom.length() < 16) return false;
+        try (FileInputStream in = new FileInputStream(rom)) {
+            final byte[] head = new byte[16];
+            if (in.read(head) < 16) return false;
+            return new String(head, 12, 4, StandardCharsets.US_ASCII).equals(europeGameCode);
+        } catch (IOException e) {
+            return false;
         }
-        return false;
     }
 
     private static int langIndex(String[] values, String code) {
@@ -288,559 +1138,341 @@ final class LauncherLook {
         return 0;
     }
 
-    /** "GPU \u00b7 2\u00d7 \u00b7 smooth" from the game's settings. */
     static String summary(SharedPreferences p, boolean gpuDefault) {
-        boolean gpu = p.getBoolean("gpu", gpuDefault);
-        StringBuilder b = new StringBuilder(gpu ? "GPU" : "Software");
-        if (gpu) b.append(" \u00b7 ").append(Math.max(1, Math.min(4, p.getInt("scale", 2)))).append("\u00d7");
-        if (p.getBoolean("smooth", false)) b.append(" \u00b7 smooth");
-        if (p.getBoolean("hd_text", false)) b.append(" \u00b7 HD text");
-        if (p.getBoolean("stretch", false)) b.append(" \u00b7 stretched");
-        b.append(p.getBoolean("portrait", false) ? " \u00b7 upright" : " \u00b7 sideways");
-        String lang = p.getString("language", "auto");
-        if (!"auto".equals(lang)) b.append(" \u00b7 ").append(lang.toUpperCase(java.util.Locale.US));
-        return b.toString();
-    }
-
-    private static final String[] DS_BTN_NAMES = {
-            "DS A", "DS B", "DS X", "DS Y", "DS L", "DS R",
-            "DS Start", "DS Select", "DS Up", "DS Down", "DS Left", "DS Right"
-    };
-    private static final String[] PAD_IDS = {
-            "south", "east", "west", "north", "lb", "rb",
-            "start", "back", "up", "down", "left", "right"
-    };
-    private static final String[] PAD_LABELS = {
-            "Bottom (A on Xbox / B on Nintendo)", "Right (B on Xbox / A on Nintendo)",
-            "Left (X on Xbox / Y on Nintendo)", "Top (Y on Xbox / X on Nintendo)",
-            "LB / L1", "RB / R1",
-            "Start / Menu", "Select / Back",
-            "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right"
-    };
-    private static final String[] PAD_XBOX = {
-            "south", "east", "west", "north", "lb", "rb", "start", "back", "up", "down", "left", "right"
-    };
-    private static final String[] PAD_NINTENDO = {
-            "east", "south", "north", "west", "lb", "rb", "start", "back", "up", "down", "left", "right"
-    };
-
-    private static int padIndexOf(String id) {
-        for (int i = 0; i < PAD_IDS.length; i++) if (PAD_IDS[i].equals(id)) return i;
-        return -1;
-    }
-
-    private String[] loadPadMap() {
-        final String[] map = Arrays.copyOf(PAD_XBOX, PAD_XBOX.length);
-        final File ini = new File(filesDir(), "settings.ini");
-        if (!ini.isFile()) return map;
-        try (BufferedReader r = new BufferedReader(new FileReader(ini))) {
-            String line;
-            while ((line = r.readLine()) != null) {
-                if (!line.startsWith("pad_map=")) continue;
-                final String[] parts = line.substring(8).trim().split(",");
-                for (int i = 0; i < Math.min(parts.length, map.length); i++) {
-                    if (padIndexOf(parts[i].trim()) >= 0) map[i] = parts[i].trim();
-                }
-                break;
-            }
-        } catch (IOException ignored) {}
-        return map;
-    }
-
-    private void savePadMap(String[] map) {
-        final File ini = new File(filesDir(), "settings.ini");
-        final File parent = ini.getParentFile();
-        if (parent != null) parent.mkdirs();
-        final List<String> lines = new ArrayList<>();
-        boolean wrote = false;
-        final StringBuilder sb = new StringBuilder("pad_map=");
-        for (int i = 0; i < map.length; i++) {
-            if (i > 0) sb.append(',');
-            sb.append(map[i]);
-        }
-        final String padLine = sb.toString();
-        if (ini.isFile()) {
-            try (BufferedReader r = new BufferedReader(new FileReader(ini))) {
-                String line;
-                while ((line = r.readLine()) != null) {
-                    if (line.startsWith("pad_map=")) {
-                        lines.add(padLine);
-                        wrote = true;
-                    } else {
-                        lines.add(line);
-                    }
-                }
-            } catch (IOException ignored) {}
-        }
-        if (!wrote) lines.add(padLine);
-        try (FileOutputStream out = new FileOutputStream(ini)) {
-            for (String l : lines) {
-                out.write((l + "\n").getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (IOException ignored) {}
-    }
-
-    private final class ControllerDiagramView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        String activePad = "south";
-
-        ControllerDiagramView() { super(a); }
-
-        @Override protected void onMeasure(int wSpec, int hSpec) {
-            setMeasuredDimension(MeasureSpec.getSize(wSpec), dp(156));
-        }
-
-        private void drawPart(Canvas c, float cx, float cy, float s, float rx, float ry, float rw, float rh,
-                              float rad, String id) {
-            final boolean hi = id.equals(activePad);
-            final RectF r = new RectF(cx + rx * s, cy + ry * s, cx + (rx + rw) * s, cy + (ry + rh) * s);
-            paint.setColor(hi ? cfg.accentColor : 0xFF263144);
-            c.drawRoundRect(r, rad * s, rad * s, paint);
-        }
-
-        @Override protected void onDraw(Canvas c) {
-            final float w = getWidth(), h = getHeight();
-            final float cx = w * 0.5f, cy = h * 0.52f;
-            final float s = Math.min(w / 320f, h / 210f);
-
-            // Shoulder bumpers
-            drawPart(c, cx, cy, s, -116, -92, 64, 18, 7, "lb");
-            drawPart(c, cx, cy, s, 52, -92, 64, 18, 7, "rb");
-
-            // Body + grips
-            paint.setColor(0xFF374151);
-            c.drawRoundRect(new RectF(cx - 122 * s, cy - 76 * s, cx + 122 * s, cy + 38 * s), 42 * s, 42 * s, paint);
-            c.drawRoundRect(new RectF(cx - 128 * s, cy - 28 * s, cx - 60 * s, cy + 98 * s), 30 * s, 30 * s, paint);
-            c.drawRoundRect(new RectF(cx + 60 * s, cy - 28 * s, cx + 128 * s, cy + 98 * s), 30 * s, 30 * s, paint);
-
-            paint.setColor(0xFF161E2E);
-            c.drawRoundRect(new RectF(cx - 120 * s, cy - 74 * s, cx + 120 * s, cy + 36 * s), 40 * s, 40 * s, paint);
-            c.drawRoundRect(new RectF(cx - 126 * s, cy - 26 * s, cx - 62 * s, cy + 96 * s), 28 * s, 28 * s, paint);
-            c.drawRoundRect(new RectF(cx + 62 * s, cy - 26 * s, cx + 126 * s, cy + 96 * s), 28 * s, 28 * s, paint);
-
-            // Touchpad accent
-            paint.setColor(0xFF1E293B);
-            c.drawRoundRect(new RectF(cx - 42 * s, cy - 66 * s, cx + 42 * s, cy - 26 * s), 8 * s, 8 * s, paint);
-
-            // Select / Start
-            drawPart(c, cx, cy, s, -64, -56, 14, 20, 6, "back");
-            drawPart(c, cx, cy, s, 50, -56, 14, 20, 6, "start");
-
-            // D-pad
-            paint.setColor(0xFF263144);
-            c.drawRoundRect(new RectF(cx - 88 * s, cy - 34 * s, cx - 68 * s, cy - 14 * s), 4 * s, 4 * s, paint);
-            drawPart(c, cx, cy, s, -87, -52, 18, 20, 4, "up");
-            drawPart(c, cx, cy, s, -87, -16, 18, 20, 4, "down");
-            drawPart(c, cx, cy, s, -106, -33, 20, 18, 4, "left");
-            drawPart(c, cx, cy, s, -70, -33, 20, 18, 4, "right");
-
-            // Face buttons
-            drawPart(c, cx, cy, s, 68, -54, 20, 20, 10, "north");
-            drawPart(c, cx, cy, s, 48, -34, 20, 20, 10, "west");
-            drawPart(c, cx, cy, s, 88, -34, 20, 20, 10, "east");
-            drawPart(c, cx, cy, s, 68, -14, 20, 20, 10, "south");
-
-            // Thumbsticks
-            for (float sx : new float[]{-38f, 38f}) {
-                paint.setColor(0xFF0F1520);
-                c.drawCircle(cx + sx * s, cy + 22 * s, 20 * s, paint);
-                paint.setColor(0xFF2B3548);
-                c.drawCircle(cx + sx * s, cy + 22 * s, 16 * s, paint);
-                paint.setColor(0xFF1B2333);
-                c.drawCircle(cx + sx * s, cy + 22 * s, 11 * s, paint);
-            }
-        }
-    }
-
-    /** Visual controller layout viewer and customizer (writes pad_map in settings.ini). */
-    void controls(Runnable back) {
-        final String[] map = loadPadMap();
-        final ScrollView scroll = new ScrollView(a);
-        final LinearLayout root = new LinearLayout(a);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(8), dp(16), dp(8));
-
-        final ControllerDiagramView diagram = new ControllerDiagramView();
-        diagram.activePad = map[0];
-        root.addView(diagram);
-
-        final TextView[] rowLabels = new TextView[DS_BTN_NAMES.length];
-        final Runnable refresh = () -> {
-            for (int i = 0; i < DS_BTN_NAMES.length; i++) {
-                final int pIdx = padIndexOf(map[i]);
-                final String lbl = pIdx >= 0 ? PAD_LABELS[pIdx] : map[i];
-                rowLabels[i].setText(DS_BTN_NAMES[i] + "  \u2192  " + lbl);
-            }
-        };
-
-        final LinearLayout presets = new LinearLayout(a);
-        presets.setOrientation(LinearLayout.HORIZONTAL);
-        presets.setPadding(0, dp(8), 0, dp(10));
-        final String[] pNames = {"Xbox", "Nintendo", "Reset"};
-        for (int p = 0; p < 3; p++) {
-            final int preset = p;
-            final TextView btn = new TextView(a);
-            btn.setText(pNames[p]);
-            btn.setTextColor(Color.WHITE);
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            btn.setPadding(dp(14), dp(8), dp(14), dp(8));
-            btn.setBackground(states());
-            btn.setFocusable(true);
-            btn.setOnClickListener(v -> {
-                final String[] src = preset == 1 ? PAD_NINTENDO : PAD_XBOX;
-                System.arraycopy(src, 0, map, 0, map.length);
-                savePadMap(map);
-                diagram.activePad = map[0];
-                diagram.invalidate();
-                refresh.run();
-            });
-            final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(8);
-            presets.addView(btn, lp);
-        }
-        root.addView(presets);
-
-        for (int i = 0; i < DS_BTN_NAMES.length; i++) {
-            final int dsIdx = i;
-            final TextView row = new TextView(a);
-            row.setTextColor(0xFFE5E7EB);
-            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(states());
-            row.setFocusable(true);
-            row.setOnFocusChangeListener((v, has) -> {
-                if (has) {
-                    diagram.activePad = map[dsIdx];
-                    diagram.invalidate();
-                }
-            });
-            row.setOnClickListener(v -> {
-                diagram.activePad = map[dsIdx];
-                diagram.invalidate();
-                final int cur = Math.max(0, padIndexOf(map[dsIdx]));
-                dialog().setTitle("Bind " + DS_BTN_NAMES[dsIdx])
-                        .setSingleChoiceItems(PAD_LABELS, cur, (d, which) -> {
-                            d.dismiss();
-                            final String chosen = PAD_IDS[which];
-                            for (int j = 0; j < map.length; j++) {
-                                if (j != dsIdx && map[j].equals(chosen)) map[j] = map[dsIdx];
-                            }
-                            map[dsIdx] = chosen;
-                            savePadMap(map);
-                            diagram.activePad = chosen;
-                            diagram.invalidate();
-                            refresh.run();
-                        })
-                        .setNegativeButton("Cancel", null)
-                        .show();
-            });
-            final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(6);
-            rowLabels[i] = row;
-            root.addView(row, lp);
-        }
-        refresh.run();
-
-        final TextView legend = new TextView(a);
-        legend.setText("Left Stick: Move \u00b7 L3: Swap Screen  |  Right Stick: Stylus \u00b7 R3: Blow  |  Select+Start: Menu");
-        legend.setTextColor(0xFF9CA3AF);
-        legend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        legend.setPadding(0, dp(6), 0, dp(4));
-        root.addView(legend);
-
-        scroll.addView(root);
-        dialog().setTitle("Controls")
-                .setView(scroll)
-                .setPositiveButton("Done", (x, w) -> back.run())
-                .setOnCancelListener(x -> back.run())
-                .show();
-    }
-
-    /** Developer options (testing only): Performance log and Dev menu. */
-    void developer(SharedPreferences p, Runnable back) {
-        final String[] items = {
-                "Performance log (frame timing in the log, for slowdown reports)",
-                "Dev menu (test state library and warp menu)",
-        };
-        final boolean[] on = {
-                p.getBoolean("perf_log", false),
-                p.getBoolean("dev", false),
-        };
-        dialog().setTitle("Developer (testing only)")
-                .setMultiChoiceItems(items, on, (x, which, checked) -> {
-                    final String key = which == 0 ? "perf_log" : "dev";
-                    p.edit().putBoolean(key, checked).apply();
-                })
-                .setPositiveButton("Done", (x, w) -> back.run())
-                .setOnCancelListener(x -> back.run()).show();
-    }
-
-    void settings(SharedPreferences p, boolean gpuDefault, Runnable changed) {
         final boolean gpu = p.getBoolean("gpu", gpuDefault);
-        final int scale = Math.max(1, Math.min(4, p.getInt("scale", 2)));
-        final boolean eur = isEuropeRom(filesDir(), cfg.romRelPath, cfg.europeGameCode);
-        final String[] langValues = eur ? EUR_LANG_VALUES : USA_LANG_VALUES;
-        final String[] langLabels = eur ? EUR_LANG_LABELS : USA_LANG_LABELS;
-        final int lang = langIndex(langValues, p.getString("language", "auto"));
-        String[] items = {
-                "Renderer: " + (gpu ? "GPU" : "Software"),
-                "Resolution: " + scale + "\u00d7" + (gpu ? "" : " (GPU only)"),
-                "Language: " + langLabels[lang],
-                (p.getBoolean("smooth", false) ? "\u2713 " : "   ") + "Smooth picture",
-                (p.getBoolean("hd_text", false) ? "\u2713 " : "   ") + "HD dialogue text",
-                (p.getBoolean("stretch", false) ? "\u2713 " : "   ") + "Stretch to fill the screen",
-                (p.getBoolean("portrait", false) ? "\u2713 " : "   ") + "Hold the phone upright (both screens stacked)",
-                UpdateCheck.supported(cfg) ? (UpdateCheck.enabled(cfg, p) ? "\u2713 " : "   ") + "Check GitHub for app updates"
-                        : "   App updates: not for this build (made on a PC)",
-                "Choose background image\u2026",
-                hasCustomBackground() ? "Use the game's cover again" : null,
-        };
-        int n = items[9] == null ? 9 : 10;
-        String[] shown = java.util.Arrays.copyOf(items, n);
-        // Dual-screen handhelds (DualDisplay): only with a second display.
-        final String secondFound = DualDisplay.found(a);
-        final int dualItem = secondFound != null ? shown.length : -1;
-        if (secondFound != null) {
-            shown = java.util.Arrays.copyOf(shown, shown.length + 1);
-            shown[dualItem] = "Dual screen: " + (!DualDisplay.enabled(p) ? "off"
-                    : DualDisplay.shows(p) == DualDisplay.SHOWS_TOP ? "top screen on the second display"
-                    : "touch screen on the second display");
-        }
-        // Controls + Developer options, last (for controller layout & bug reports).
-        final int controlsItem = shown.length;
-        final int devItem = shown.length + 1;
-        shown = java.util.Arrays.copyOf(shown, shown.length + 2);
-        shown[controlsItem] = "Controls\u2026";
-        shown[devItem] = "Developer options\u2026";
-        dialog().setTitle("Settings").setItems(shown, (d, w) -> {
-            if (w == controlsItem) {
-                controls(() -> settings(p, gpuDefault, changed));
-                return;
-            }
-            if (w == devItem) {
-                developer(p, () -> settings(p, gpuDefault, changed));
-                return;
-            }
-            if (w == dualItem) {
-                final String[] choices = {"Off (one screen)", "Touch screen on the second display (AYN Thor)",
-                        "Top screen on the second display"};
-                final int current = !DualDisplay.enabled(p) ? 0 : DualDisplay.shows(p) == DualDisplay.SHOWS_TOP ? 2 : 1;
-                dialog().setTitle("Dual screen (" + secondFound + ")").setSingleChoiceItems(choices, current, (x, which) -> {
-                    x.dismiss();
-                    final SharedPreferences.Editor e = p.edit().putBoolean(DualDisplay.PREF_ON, which != 0);
-                    if (which != 0) e.putInt(DualDisplay.PREF_SHOWS, which == 2 ? DualDisplay.SHOWS_TOP : DualDisplay.SHOWS_TOUCH);
-                    e.apply();
-                    changed.run();
-                    settings(p, gpuDefault, changed);
-                }).setNegativeButton("Back", null).show();
-                return;
-            }
-            switch (w) {
-                case 0: p.edit().putBoolean("gpu", !gpu).apply(); break;
-                case 1: {
-                    String[] choices = {"1\u00d7 (DS original)", "2\u00d7", "3\u00d7", "4\u00d7"};
-                    dialog().setTitle("Resolution").setSingleChoiceItems(choices, scale - 1, (x, which) -> {
-                        x.dismiss();
-                        p.edit().putInt("scale", which + 1).apply();
-                        changed.run();
-                        settings(p, gpuDefault, changed);
-                    }).setNegativeButton("Back", null).show();
-                    return;
-                }
-                case 2: {
-                    dialog().setTitle("Language").setSingleChoiceItems(langLabels, lang, (x, which) -> {
-                        x.dismiss();
-                        p.edit().putString("language", langValues[which]).apply();
-                        changed.run();
-                        settings(p, gpuDefault, changed);
-                    }).setNegativeButton("Back", null).show();
-                    return;
-                }
-                case 3: p.edit().putBoolean("smooth", !p.getBoolean("smooth", false)).apply(); break;
-                case 4: p.edit().putBoolean("hd_text", !p.getBoolean("hd_text", false)).apply(); break;
-                case 5: p.edit().putBoolean("stretch", !p.getBoolean("stretch", false)).apply(); break;
-                case 6: p.edit().putBoolean("portrait", !p.getBoolean("portrait", false)).apply(); break;
-                case 7:
-                    if (!UpdateCheck.supported(cfg)) return;
-                    p.edit().putBoolean(UpdateCheck.PREF_ON, !UpdateCheck.enabled(cfg, p)).apply();
-                    break;
-                case 8: pickBackground(); return;
-                case 9: clearBackground(); changed.run(); return;
-                default: return;
-            }
-            changed.run();
-            settings(p, gpuDefault, changed);
-        }).setNegativeButton("Done", null).show();
+        final boolean compute = gpu && p.getBoolean("compute", true);
+        final int scale = p.getInt("scale", 2) >= 4 ? 4 : 2;
+        return (compute ? "Compute " + scale + "\u00d7" : gpu ? "OpenGL " + scale + "\u00d7" : "Software")
+                + (p.getBoolean("smooth", false) ? ", smooth" : "")
+                + (p.getBoolean("wide", false) && gpu ? ", wide" : "");
     }
-
-    // ---- background picture ----
 
     boolean hasCustomBackground() { return new File(filesDir(), BG_FILE).isFile(); }
 
-    void clearBackground() {
-        //noinspection ResultOfMethodCallIgnored
-        new File(filesDir(), BG_FILE).delete();
-    }
+    void clearBackground() { new File(filesDir(), BG_FILE).delete(); }
 
     void pickBackground() {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        final Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("image/*");
-        try {
-            a.startActivityForResult(i, REQUEST_BACKGROUND);
-        } catch (Exception e) {
-            dialog().setMessage("No file picker available").setPositiveButton("OK", null).show();
+        a.startActivityForResult(i, REQUEST_BACKGROUND);
+    }
+
+    String importBackground(Uri uri) {
+        final File dst = new File(filesDir(), BG_FILE), tmp = new File(filesDir(), BG_FILE + ".tmp");
+        try (InputStream in = a.getContentResolver().openInputStream(uri)) {
+            if (in == null) return "Could not open that file.";
+            final File parent = dst.getParentFile();
+            if (parent != null) parent.mkdirs();
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                final byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            if (BitmapFactory.decodeFile(tmp.getAbsolutePath()) == null) {
+                tmp.delete();
+                return "That file is not a picture the phone can read.";
+            }
+            if (!tmp.renameTo(dst)) {
+                tmp.delete();
+                return "Could not save the background.";
+            }
+            return null;
+        } catch (IOException e) {
+            tmp.delete();
+            return "Could not read that file: " + e.getMessage();
         }
     }
 
-    /** Copies the picked picture into app storage if it decodes; returns an error message or null. */
-    String importBackground(Uri uri) {
-        final File dir = filesDir();
-        //noinspection ResultOfMethodCallIgnored
-        dir.mkdirs();
-        File tmp = new File(dir, BG_FILE + ".tmp");
-        try (InputStream in = a.getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(tmp)) {
-            if (in == null) throw new IOException("can't open the file");
-            byte[] buf = new byte[1 << 16];
-            long total = 0;
-            for (int n; (n = in.read(buf)) > 0; ) {
-                out.write(buf, 0, n);
-                if ((total += n) > 40L << 20) throw new IOException("the picture is too big (over 40 MB)");
-            }
-        } catch (IOException e) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            return "Could not use that picture: " + e.getMessage();
+    private Bitmap loadCoverOrBackground() {
+        final File bg = new File(filesDir(), BG_FILE);
+        if (bg.isFile()) {
+            Bitmap b = BitmapFactory.decodeFile(bg.getAbsolutePath());
+            if (b != null) return b;
         }
-        if (decode(tmp) == null) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            return "That file isn't a picture this phone can read.";
+        int id = a.getResources().getIdentifier("cover_" + cfg.gameId, "drawable", a.getPackageName());
+        if (id == 0) id = a.getResources().getIdentifier("launcher_cover", "drawable", a.getPackageName());
+        if (id != 0) {
+            final Bitmap b = BitmapFactory.decodeResource(a.getResources(), id);
+            if (b != null) return b;
         }
-        //noinspection ResultOfMethodCallIgnored
-        tmp.renameTo(new File(filesDir(), BG_FILE));
+        final File res = new File(filesDir(), "states/resume.png");
+        if (res.isFile()) return BitmapFactory.decodeFile(res.getAbsolutePath());
         return null;
     }
 
-    private Bitmap decode(File f) {
-        if (!f.isFile()) return null;
-        BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(f.getAbsolutePath(), o);
-        if (o.outWidth <= 0 || o.outHeight <= 0) return null;
-        int max = Math.max(a.getResources().getDisplayMetrics().widthPixels, a.getResources().getDisplayMetrics().heightPixels);
-        int sample = 1;
-        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= max) sample *= 2;
-        o = new BitmapFactory.Options();
-        o.inSampleSize = sample;
-        return BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+    AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert);
     }
 
-    /** Picked picture, else the Continue screenshot, else the title card in the app (res/drawable-nodpi/launcher_cover). */
-    private Bitmap background() {
-        final File dir = filesDir();
-        Bitmap b = decode(new File(dir, BG_FILE));
-        if (b != null) return b;
-        if ((b = decode(new File(dir, "states/resume.png"))) != null) return b;
-        int id = a.getResources().getIdentifier("launcher_cover", "drawable", a.getPackageName());
-        return id != 0 ? BitmapFactory.decodeResource(a.getResources(), id) : null;
+    TextView text(String s, float sp, int color, boolean bold) {
+        final TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextColor(color);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
     }
 
-    private boolean isCover(Bitmap pic) {
-        if (hasCustomBackground()) return pic.getWidth() < pic.getHeight() * 1.2f;
-        return !new File(filesDir(), "states/resume.png").isFile()
-                && a.getResources().getIdentifier("launcher_cover", "drawable", a.getPackageName()) != 0;
+    private TextView chipView(String label, boolean active, int accent, Runnable onClick) {
+        final TextView t = text(label, 12, active ? INK : TEXT, active);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        t.setBackground(pillDrawable(active ? accent : BG, active ? accent : BORDER, 8));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setOnClickListener(v -> onClick.run());
+        return t;
     }
 
-    /**
-     * Box art: a blurred, enlarged copy fills the screen and the cover stands as a case with rounded corners and a
-     * shadow in the free area (right of the menu sideways, above it upright).
-     */
-    private void addCover(final Bitmap pic) {
-        ImageView back = new ImageView(a);
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            back.setImageBitmap(Bitmap.createScaledBitmap(pic, 256, Math.max(1, 256 * pic.getHeight() / pic.getWidth()), true));
-            back.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(18), dp(18),
-                    android.graphics.Shader.TileMode.CLAMP));
-        } else {
-            Bitmap b = Bitmap.createScaledBitmap(pic, 40, Math.max(1, 40 * pic.getHeight() / pic.getWidth()), true);
-            for (int i = 0; i < 4; i++) b = Bitmap.createScaledBitmap(b, b.getWidth() * 2, b.getHeight() * 2, true);
-            back.setImageBitmap(b);
+    private Drawable pillDrawable(int fill, int stroke, float radiusDp) {
+        final GradientDrawable normal = new GradientDrawable();
+        normal.setColor(fill);
+        normal.setStroke(dp(1), stroke);
+        normal.setCornerRadius(dp(radiusDp));
+
+        final GradientDrawable focused = new GradientDrawable();
+        focused.setColor(fill == Color.TRANSPARENT ? CARD_HOVER : fill);
+        focused.setStroke(dp(2), TEXT);
+        focused.setCornerRadius(dp(radiusDp));
+
+        final StateListDrawable sld = new StateListDrawable();
+        sld.addState(new int[] {android.R.attr.state_focused}, focused);
+        sld.addState(new int[0], normal);
+        return sld;
+    }
+
+    private static int blendAlpha(int fg, int bg, int alpha) {
+        final int a = alpha & 0xFF;
+        final int r = ((Color.red(fg) * a) + (Color.red(bg) * (255 - a))) / 255;
+        final int g = ((Color.green(fg) * a) + (Color.green(bg) * (255 - a))) / 255;
+        final int b = ((Color.blue(fg) * a) + (Color.blue(bg) * (255 - a))) / 255;
+        return Color.rgb(r, g, b);
+    }
+
+    // ---- Styled Build Progress Dialog --------------------------------------------------------------------------------
+
+    static final class BuildDialog {
+        final AlertDialog dialog;
+        private final TextView stageView;
+        private final TextView pctView;
+        private final TextView timeView;
+        private final BuildProgressView bar;
+        private final LinearLayout[] stagePills;
+        private final View[] stageDots;
+        private final TextView[] stageLabels;
+        private final int accent;
+        private final LauncherLook look;
+
+        BuildDialog(AlertDialog dialog, TextView stageView, TextView pctView, TextView timeView,
+                    BuildProgressView bar, LinearLayout[] stagePills, View[] stageDots,
+                    TextView[] stageLabels, int accent, LauncherLook look) {
+            this.dialog = dialog;
+            this.stageView = stageView;
+            this.pctView = pctView;
+            this.timeView = timeView;
+            this.bar = bar;
+            this.stagePills = stagePills;
+            this.stageDots = stageDots;
+            this.stageLabels = stageLabels;
+            this.accent = accent;
+            this.look = look;
         }
-        back.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        root.addView(back, new FrameLayout.LayoutParams(-1, -1));
 
-        final boolean upright = portrait();
-        final int menuWidth = dp(MENU_WIDTH_DP);
-        final ImageView card = new ImageView(a);
-        card.setImageBitmap(pic);
-        card.setScaleType(ImageView.ScaleType.FIT_XY);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setCornerRadius(dp(10));
-        shape.setColor(Color.BLACK);
-        card.setBackground(shape);
-        card.setClipToOutline(true);
-        card.setElevation(dp(24));
-        root.addView(card, new FrameLayout.LayoutParams(0, 0));
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int w = r - l, h = b - t;
-            if (w == 0) return;
-            // The free area: right of the menu (sideways) or the top 45% of the screen (upright).
-            float fx = upright ? 0 : menuWidth, fw = upright ? w : Math.max(1, w - menuWidth);
-            float fh = upright ? h * 0.45f : h;
-            int ch = Math.round(Math.min(fh * (upright ? 0.8f : 0.74f), fw * 0.8f * pic.getHeight() / pic.getWidth()));
-            int cw = ch * pic.getWidth() / pic.getHeight();
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
-            int left = Math.round(fx + (fw - cw) / 2f), top = Math.round((fh - ch) / 2f);
-            if (lp.width == cw && lp.height == ch && lp.leftMargin == left && lp.topMargin == top) return;
-            lp.width = cw; lp.height = ch; lp.leftMargin = left; lp.topMargin = top;
-            card.post(() -> card.setLayoutParams(lp));
-        });
-    }
+        boolean isShowing() { return dialog.isShowing(); }
 
-    /**
-     * Places the picture in the area right of the menu, centred. A picked picture covers that area; the DS
-     * screenshot (two screens, taller than wide) is shown whole at full height, with soft dark edges.
-     */
-    private void addPicture(final Bitmap pic, final boolean screenshot) {
-        final int menuWidth = portrait() ? 0 : dp(MENU_WIDTH_DP);
-        final View left = new View(a), right = new View(a);
-        left.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFF000000, 0x00000000}));
-        right.setBackground(new GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, new int[]{0xFF000000, 0x00000000}));
-        ImageView bg = new ImageView(a) {
-            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-                super.onLayout(changed, l, t, r, b);
-                final int w = r - l, h = b - t;
-                float free = Math.max(1, w - menuWidth);
-                float scale = screenshot ? h / (float) pic.getHeight()
-                        : Math.max(free / pic.getWidth(), h / (float) pic.getHeight());
-                float targetX = menuWidth + free / 2f;
-                Matrix m = new Matrix();
-                m.setScale(scale, scale);
-                final float x0 = targetX - pic.getWidth() * scale / 2f;
-                m.postTranslate(x0, (h - pic.getHeight() * scale) / 2f);
-                setImageMatrix(m);
-                final int edgeL = Math.round(x0), edgeR = Math.round(x0 + pic.getWidth() * scale);
-                post(() -> {
-                    place(left, edgeL > 0 ? edgeL : 0, edgeL > 0 ? dp(64) : 0);
-                    place(right, edgeR - dp(64), edgeR < w ? dp(64) : 0);
-                });
+        void dismiss() { dialog.dismiss(); }
+
+        void update(int stageIndex, String stageLabel, int percent, long elapsedSec) {
+            final int p = Math.max(0, Math.min(100, percent));
+            stageView.setText(stageLabel);
+            pctView.setText(p + "%");
+            timeView.setText(String.format(Locale.US, "%d:%02d", elapsedSec / 60, elapsedSec % 60));
+            bar.setTargetProgress(p);
+            for (int i = 0; i < stagePills.length; i++) {
+                final boolean isDone = i < stageIndex;
+                final boolean isActive = i == stageIndex;
+                final GradientDrawable bg = new GradientDrawable();
+                bg.setColor(isActive ? blendAlpha(accent, CARD, 36) : RAIL);
+                bg.setStroke(look.dp(1), isActive ? blendAlpha(accent, CARD, 150) : BORDER);
+                bg.setCornerRadius(look.dp(8));
+                stagePills[i].setBackground(bg);
+
+                final GradientDrawable dot = new GradientDrawable();
+                dot.setShape(GradientDrawable.OVAL);
+                dot.setColor(isDone ? GOOD : isActive ? accent : DIM);
+                stageDots[i].setBackground(dot);
+                stageLabels[i].setTextColor(isDone || isActive ? TEXT : DIM);
             }
-        };
-        bg.setImageBitmap(pic);
-        bg.setScaleType(ImageView.ScaleType.MATRIX);
-        root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
-        root.addView(left, new FrameLayout.LayoutParams(0, -1, Gravity.START));
-        root.addView(right, new FrameLayout.LayoutParams(0, -1, Gravity.START));
+        }
     }
 
-    private static void place(View v, int left, int width) {
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-        if (lp.leftMargin == left && lp.width == width) return;
-        lp.leftMargin = left;
-        lp.width = width;
-        v.setLayoutParams(lp);
+    BuildDialog showBuildDialog(String title, String compilerTag, String footerNote, int accent) {
+        final LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        final GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(CARD);
+        cardBg.setStroke(dp(1), BORDER);
+        cardBg.setCornerRadius(dp(14));
+        card.setBackground(cardBg);
+
+        // Header: title + compiler tag pill
+        final LinearLayout hdr = new LinearLayout(a);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView titleV = text(title, 16, TEXT, true);
+        hdr.addView(titleV, new LinearLayout.LayoutParams(0, -2, 1));
+        if (compilerTag != null && !compilerTag.isEmpty()) {
+            final TextView tag = text(compilerTag, 11, accent, true);
+            tag.setPadding(dp(10), dp(4), dp(10), dp(4));
+            final GradientDrawable tagBg = new GradientDrawable();
+            tagBg.setColor(RAIL);
+            tagBg.setStroke(dp(1), blendAlpha(accent, CARD, 130));
+            tagBg.setCornerRadius(dp(12));
+            tag.setBackground(tagBg);
+            hdr.addView(tag);
+        }
+        card.addView(hdr);
+
+        // 3-stage pills: Recompile -> Compile -> Link
+        final String[] names = {"Recompile", "Compile", "Link"};
+        final LinearLayout stageRow = new LinearLayout(a);
+        stageRow.setOrientation(LinearLayout.HORIZONTAL);
+        final LinearLayout[] pills = new LinearLayout[3];
+        final View[] dots = new View[3];
+        final TextView[] labels = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final LinearLayout pill = new LinearLayout(a);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(dp(10), dp(6), dp(10), dp(6));
+
+            final View dot = new View(a);
+            final LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(7), dp(7));
+            dlp.setMargins(0, 0, dp(6), 0);
+            pill.addView(dot, dlp);
+
+            final TextView lbl = text(names[i], 11, DIM, true);
+            pill.addView(lbl);
+
+            pills[i] = pill;
+            dots[i] = dot;
+            labels[i] = lbl;
+
+            final LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i < 2) plp.setMargins(0, 0, dp(6), 0);
+            stageRow.addView(pill, plp);
+        }
+        final LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(-1, -2);
+        srlp.setMargins(0, dp(14), 0, dp(14));
+        card.addView(stageRow, srlp);
+
+        // Stage label + percentage + elapsed timer
+        final LinearLayout info = new LinearLayout(a);
+        info.setOrientation(LinearLayout.HORIZONTAL);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView stageV = text("Recompiling your ROM\u2026", 13, TEXT, false);
+        final TextView pctV = text("0%", 14, accent, true);
+        final TextView timeV = text("0:00", 12, MUTED, false);
+        pctV.setPadding(dp(8), 0, dp(8), 0);
+        info.addView(stageV, new LinearLayout.LayoutParams(0, -2, 1));
+        info.addView(pctV);
+        info.addView(timeV);
+        card.addView(info);
+
+        // Animated progress bar
+        final BuildProgressView bar = new BuildProgressView(a, accent, dp(1));
+        final LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(12));
+        blp.setMargins(0, dp(10), 0, 0);
+        card.addView(bar, blp);
+
+        if (footerNote != null && !footerNote.isEmpty()) {
+            final TextView noteV = text(footerNote, 11, MUTED, false);
+            noteV.setPadding(0, dp(12), 0, 0);
+            card.addView(noteV);
+        }
+
+        final AlertDialog dlg = dialog().setView(card).setCancelable(false).create();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+        dlg.show();
+        final BuildDialog bd = new BuildDialog(dlg, stageV, pctV, timeV, bar, pills, dots, labels, accent, this);
+        bd.update(0, "Recompiling your ROM\u2026", 0, 0);
+        return bd;
+    }
+
+    private static final class BuildProgressView extends View {
+        private final int accent;
+        private final float densityPx;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final RectF fillRect = new RectF();
+        private float targetPct = 0f;
+        private float smoothPct = 0f;
+
+        BuildProgressView(Context ctx, int accent, float densityPx) {
+            super(ctx);
+            this.accent = accent;
+            this.densityPx = Math.max(1f, densityPx);
+        }
+
+        void setTargetProgress(int pct) {
+            final float clamped = Math.max(0f, Math.min(100f, pct));
+            if (clamped < smoothPct - 5f) smoothPct = clamped;
+            targetPct = clamped;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            final float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            final float r = h * 0.5f;
+
+            // Smooth interpolation
+            final float diff = targetPct - smoothPct;
+            if (Math.abs(diff) <= 0.15f) smoothPct = targetPct;
+            else smoothPct += diff * 0.18f;
+
+            // Track
+            rect.set(0, 0, w, h);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(BG);
+            canvas.drawRoundRect(rect, r, r, paint);
+
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(densityPx);
+            paint.setColor(BORDER);
+            canvas.drawRoundRect(rect, r, r, paint);
+            paint.setStyle(Paint.Style.FILL);
+
+            final long now = System.currentTimeMillis();
+            if (smoothPct < 1.5f) {
+                final float segW = w * 0.28f;
+                final float t = (float) (0.5 - 0.5 * Math.cos(now * 0.0042));
+                final float sx = t * (w - segW);
+                fillRect.set(sx, densityPx, sx + segW, h - densityPx);
+                paint.setColor(accent);
+                canvas.drawRoundRect(fillRect, r, r, paint);
+            } else {
+                final float fw = Math.min(w, Math.max(h, w * smoothPct / 100f));
+                fillRect.set(0, 0, fw, h);
+                paint.setColor(accent);
+                canvas.drawRoundRect(fillRect, r, r, paint);
+
+                // Sliding shimmer highlight
+                final float phase = (now % 1600L) / 1600f;
+                final float sheenW = 64f * densityPx;
+                final float sx = -sheenW + phase * (fw + sheenW * 2f);
+                paint.setShader(new LinearGradient(sx, 0, sx + sheenW, 0,
+                        new int[] {0x00FFFFFF, 0x44FFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+                canvas.drawRoundRect(fillRect, r, r, paint);
+                paint.setShader(null);
+            }
+            postInvalidateOnAnimation();
+        }
     }
 }
