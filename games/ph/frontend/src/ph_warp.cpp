@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr uint32_t kMapManager = 0x027E0E60u;
+using ph::kMapManager;
 
 struct CourseInfo {
     const char* name;

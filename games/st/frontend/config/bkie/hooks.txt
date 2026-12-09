@@ -75,3 +75,7 @@ ov012 020b7eb4 before st_flute_update
 ov012 020b7768 before st_flute_screen        # the flute screen's update: r2 = the pipe played (the songs hear it)
 ov063 0215ea54 before st_duet_update
 ov063 0215e860 before st_duet_judge
+
+# Developer inspector (st_dev.cpp, --dev only): logs the scene changes the game asks for (scene, room, spawn), read
+# only. func_ov000_02070a9c(EntranceInfo*): the request a door or exit makes (plan G1: its argument, live).
+ov000 02070a7c before st_dev_warp_request    # func_ov000_02070a9c

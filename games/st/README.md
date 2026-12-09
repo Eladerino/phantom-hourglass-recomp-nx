@@ -49,7 +49,7 @@ For anyone who wants to join.
   (from Phantom Hourglass Recomp, by chouette-cc)
 - 3D textures (OpenGL renderer): the DS's pixels, smooth, sharp, or xBR (the texels' edges redrawn as smooth lines,
   like an emulator's xBRZ texture filter)
-- Sharp or smooth filtering; the DS's shape or stretched
+- Sharp or smooth filtering
 
 **Play**
 - D-pad controls and an analog stick (on-screen or a gamepad's left stick: walk with a light push, run at the rim),

@@ -157,13 +157,6 @@ final class GameMenu {
                         prefs.edit().putBoolean("subtitles", on).apply();
                         NativeInput.nativeSetSubtitles(on);
                     });
-            list.addView(label("Picture size", "Fit keeps the DS's shape; Stretch fills the whole screen (the controls sit "
-                    + "over the picture)."));
-            chips(list, new String[] {"Fit", "Stretch"}, prefs.getBoolean("stretch", false) ? 1 : 0, i -> {
-                prefs.edit().putBoolean("stretch", i == 1).apply();
-                NativeInput.nativeSetStretch(i == 1);
-                refresh();
-            }, null);
             toggle(list, "FPS counter", "The game's frames per second. Drag it anywhere on the screen.",
                     prefs.getBoolean("fps", false), on -> {
                         prefs.edit().putBoolean("fps", on).apply();
@@ -199,7 +192,7 @@ final class GameMenu {
             // back to OpenGL automatically; if graphics cannot start at all, it falls back to software.
             final boolean graphicsFailed = NativeInput.nativeGpuFailed();
             final boolean computeFailed = !graphicsFailed && NativeInput.nativeComputeFailed();
-            final boolean hardware = prefs.getBoolean("gpu", true) && !graphicsFailed;
+            final boolean hardware = prefs.getBoolean("gpu", cfg.gpuDefault) && !graphicsFailed;
             final boolean software = !hardware;
             final boolean opengl = hardware && (computeFailed || !prefs.getBoolean("compute", true));
             final int scale = Math.min(4, prefs.getInt("scale", 2));
@@ -253,6 +246,13 @@ final class GameMenu {
                     refresh();
                 }, new boolean[] {true, true, true, true});
             }
+            list.addView(label("3D fixes", "Seams: reduce polygon gaps in upscaled 3D. Warp: stabilize textures."));
+            final int fixes = Math.max(0, Math.min(3, prefs.getInt("fixes", 0)));
+            chips(list, new String[] {"Off", "Seams", "Warp", "Both"}, hardware ? fixes : (fixes & 2), i -> {
+                prefs.edit().putInt("fixes", i).apply();
+                NativeInput.nativeSetFixes(i);
+                refresh();
+            }, new boolean[] {true, hardware, true, hardware});
             // The 3D at 60 fps (a test, off by default): the game draws its 3D at 30 fps; each new scene is first shown
             // blended with the one before. Each blended scene is built a second time, which weak phones feel.
             toggle(list, "3D at 60 fps (test)", "Smoother 3D motion: the game's 30 fps 3D is blended up to 60. Adds one "
@@ -261,7 +261,7 @@ final class GameMenu {
                         prefs.edit().putBoolean("interpolate", on).apply();
                         NativeInput.nativeSetInterpolate(on);
                     });
-            final boolean wideAvailable = prefs.getBoolean("gpu", true) && !NativeInput.nativeGpuFailed();
+            final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();
             final int wideMode = prefs.getBoolean("wide", false) ? Math.max(1, Math.min(3, prefs.getInt("wide_mode", 1))) : 0;
             final int[] wideModes = {0, 3, 1, 2};  // the chips: 4:3 (off), 16:10, 16:9, 21:9
             int wideChosen = 0;
@@ -338,12 +338,90 @@ final class GameMenu {
                 NativeInput.unpacedOn = on;
                 NativeInput.nativeSetUnpaced(on);
             });
+            if (prefs.getBoolean("dev", false) || NativeInput.nativeIsDevEnabled()) {
+                devSection(list);
+            }
         }
 
         final TextView about = text("The game's own code runs natively (recompiled for this phone); melonDS provides "
                 + "the DS hardware. Touch the picture: it is the stylus.", 12, HINT);
         about.setPadding(0, px(20), 0, 0);
         list.addView(about);
+    }
+
+    private int devTestIdx = 0;
+    private int devWarpCourse = 0;
+    private int devWarpMap = 0;
+
+    private void devSection(LinearLayout list) {
+        section(list, "Dev Menu");
+        toggle(list, "Debug overlay", "Show renderer, timing, and position info on screen.",
+                NativeInput.nativeDebugOverlay(), on -> {
+                    NativeInput.nativeSetDebugOverlay(on);
+                    refresh();
+                });
+        list.addView(label("Game speed", "Run the game at 1x, 2x, 4x, or unthrottled Max speed."));
+        chips(list, new String[] {"1x", "2x", "4x", "Max"}, NativeInput.nativeDebugSpeed(), i -> {
+            NativeInput.nativeSetDebugSpeed(i);
+            refresh();
+        }, null);
+        final boolean held = NativeInput.nativeDebugHold();
+        toggle(list, "Pause / Hold", "Pause emulation to inspect or frame-step.", held, on -> {
+            NativeInput.nativeSetDebugHold(on);
+            refresh();
+        });
+        if (held) {
+            row(list, "Frame step (+1 frame)", () -> NativeInput.nativeDebugStep());
+        }
+        chips(list, new String[] {"Debug save", "Debug load"}, -1, i -> {
+            if (i == 0) NativeInput.nativeDebugSave();
+            else NativeInput.nativeDebugLoad();
+            close();
+        }, new boolean[] {true, true});
+
+        final String[] states = NativeInput.nativeTestStates();
+        if (states != null && states.length > 0) {
+            if (devTestIdx >= states.length) devTestIdx = 0;
+            list.addView(label("Test states", states[devTestIdx] + " (" + (devTestIdx + 1) + "/" + states.length + ")"));
+            chips(list, new String[] {"<", "Load state", ">"}, -1, i -> {
+                if (i == 0) {
+                    devTestIdx = (devTestIdx + states.length - 1) % states.length;
+                    refresh();
+                } else if (i == 2) {
+                    devTestIdx = (devTestIdx + 1) % states.length;
+                    refresh();
+                } else {
+                    NativeInput.nativeLoadTestState(states[devTestIdx]);
+                    close();
+                }
+            }, new boolean[] {states.length > 1, true, states.length > 1});
+        }
+
+        final String[] courses = NativeInput.nativeWarpCourses();
+        if (courses != null && courses.length > 0) {
+            if (devWarpCourse >= courses.length) devWarpCourse = 0;
+            final String where = NativeInput.nativeWarpWhere();
+            final String armed = NativeInput.nativeWarpArmed();
+            list.addView(label("Warp" + (armed != null && !armed.isEmpty() ? " (" + armed + ")" : ""),
+                    (where != null && !where.isEmpty() ? where + " — " : "")
+                            + devWarpCourse + ": " + courses[devWarpCourse] + " (Map " + devWarpMap + ")"));
+            chips(list, new String[] {"<", "Map -", "Map +", ">"}, -1, i -> {
+                if (i == 0) devWarpCourse = (devWarpCourse + courses.length - 1) % courses.length;
+                else if (i == 3) devWarpCourse = (devWarpCourse + 1) % courses.length;
+                else if (i == 1) devWarpMap = Math.max(0, devWarpMap - 1);
+                else if (i == 2) devWarpMap = Math.min(255, devWarpMap + 1);
+                refresh();
+            }, null);
+            final boolean isArmed = armed != null && !armed.isEmpty();
+            chips(list, new String[] {isArmed ? "Cancel warp" : "Arm warp"}, -1, i -> {
+                if (isArmed) NativeInput.nativeWarpCancel();
+                else {
+                    NativeInput.nativeWarpArm(devWarpCourse, devWarpMap << 8);
+                    close();
+                }
+                refresh();
+            }, null);
+        }
     }
 
     // ---- save states ------------------------------------------------------------------------------------------------

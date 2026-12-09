@@ -30,6 +30,7 @@ int main() {
         CHECK(std::string(ph->save_filename) == "azee.sav");
         CHECK(!ph->known_roms.empty());
         CHECK(ph->recompiler_config != nullptr);
+        CHECK(ph->has_dev_tools);
         ntr::KnownRom azee{"", "", 0, "AZEE", "USA", "", true, 0};
         ntr::KnownRom azep{"", "", 0, "AZEP", "Europe", "", true, 0};
         CHECK(ph->recompiler_config(azee) == "azee");
@@ -42,6 +43,7 @@ int main() {
         CHECK(std::string(st->save_filename) == "bkie.sav");
         CHECK(!st->known_roms.empty());
         CHECK(st->recompiler_config != nullptr);
+        CHECK(st->has_dev_tools);
         ntr::KnownRom bkie{"", "", 0, "BKIE", "USA", "", true, 0};
         ntr::KnownRom bkip0{"", "", 0, "BKIP", "Europe", "", true, 0};
         ntr::KnownRom bkip1{"", "", 0, "BKIP", "Europe (Rev 1)", "", true, 1};

@@ -11,6 +11,7 @@
 
 #include "gl_present.hpp"
 #include "ntr/runtime.hpp"
+#include "ph_warp.hpp"  // (ph::kMapManager)
 
 namespace ph {
 namespace {
@@ -18,7 +19,7 @@ namespace {
 // ---- Phantom Hourglass (USA / AZEE) verified RAM & DTCM layout ----
 // DTCM singleton pointers (zeldaret/ph config/usa/arm9/dtcm/symbols.txt):
 constexpr uint32_t kGameModeId       = 0x027E0618u;  // Game::mModeId (2 = Adventure)
-constexpr uint32_t kPtrMapManager    = 0x027E0E60u;  // MapManager*
+constexpr uint32_t kPtrMapManager    = ph::kMapManager;  // MapManager*
 constexpr uint32_t kPtrAdvFlags      = 0x027E0F74u;  // AdventureFlags*
 constexpr uint32_t kPtrPlayer        = 0x027E0F90u;  // PlayerBase*
 constexpr uint32_t kPtrItemManager   = 0x027E0FB4u;  // ItemManager*

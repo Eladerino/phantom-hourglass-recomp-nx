@@ -15,7 +15,7 @@ namespace {
 
 constexpr int32_t kTempleCourse = 37;  // dngn_main: the temple's floors (one map each)
 constexpr int32_t kLobbyCourse = 38;   // dngn_main_f: the lobby
-constexpr uint32_t kMapManager = 0x027E0E60u;
+using ph::kMapManager;
 
 std::mutex g_mutex;
 std::map<int, int> g_floors;  // map -> the entrance Link first arrived at (from the stairs above)

@@ -19,7 +19,8 @@ struct VehicleAction {
     uint32_t bit;
     const char* id;
     const char* label;
-    int default_ds;  // a DsButton
+    const char* short_label;  // on the controller drawing's button
+    int default_ds;           // a DsButton
 };
 
 constexpr int kMaxVehicleActions = 8;

@@ -47,6 +47,25 @@ add_custom_command(
   COMMENT "Embedding HD font (Inter-Bold.ttf) for Phantom Tracks"
   VERBATIM)
 
+# Embedded PNG assets (suite icon + PH/ST cover art)
+function(suite_embed_png out_var input_file sym_name)
+  set(out_cpp ${CMAKE_CURRENT_BINARY_DIR}/${sym_name}_data.cpp)
+  add_custom_command(
+    OUTPUT ${out_cpp}
+    COMMAND ${CMAKE_COMMAND}
+            -D INPUT=${input_file}
+            -D OUTPUT=${out_cpp} -D NS=suite -D SYM=${sym_name}
+            -P ${NTR_ENGINE_DIR}/cmake/EmbedBinary.cmake
+    DEPENDS ${input_file} ${NTR_ENGINE_DIR}/cmake/EmbedBinary.cmake
+    COMMENT "Embedding ${sym_name} for Phantom Tracks"
+    VERBATIM)
+  set(${out_var} ${out_cpp} PARENT_SCOPE)
+endfunction()
+
+suite_embed_png(SUITE_ICON_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/icon.png kSuiteIconData)
+suite_embed_png(SUITE_PH_COVER_SRC ${NTR_REPO_DIR}/games/ph/android/app/src/main/res/drawable-nodpi/launcher_cover.png kPhCoverData)
+suite_embed_png(SUITE_ST_COVER_SRC ${NTR_REPO_DIR}/games/st/android/app/src/main/res/drawable-nodpi/launcher_cover.png kStCoverData)
+
 # Embedded TinyCC + runtime headers + both PH and ST recompiler configs
 set(TCC_DIR ${NTR_ENGINE_DIR}/third_party/tinycc)
 set(SUITE_TOOLCHAIN_CPP ${CMAKE_CURRENT_BINARY_DIR}/embedded_toolchain_data.cpp)
@@ -68,6 +87,7 @@ add_custom_command(
 add_executable(PhantomTracks
   ${NTR_ENGINE_DIR}/launcher/pc_suite_main.cpp
   ${NTR_ENGINE_SRC}/pc_launcher.cpp
+  ${NTR_ENGINE_SRC}/pc_updater.cpp
   ${NTR_ENGINE_SRC}/button_map.cpp
   ${NTR_ENGINE_SRC}/vehicle_binds.cpp
   ${NTR_ENGINE_SRC}/bug_report.cpp
@@ -77,6 +97,9 @@ add_executable(PhantomTracks
   ${NTR_ENGINE_SRC}/embedded_toolchain.cpp
   ${SUITE_TOOLCHAIN_CPP}
   ${SUITE_HD_FONT_SRC}
+  ${SUITE_ICON_SRC}
+  ${SUITE_PH_COVER_SRC}
+  ${SUITE_ST_COVER_SRC}
   ${TCC_DIR}/libtcc.c
 )
 target_compile_definitions(PhantomTracks PRIVATE
@@ -100,9 +123,11 @@ if(WIN32)
     OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/app.ico
     INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR})
   target_include_directories(PhantomTracks PRIVATE ${TCC_DIR}/config/windows)
-  target_link_libraries(PhantomTracks PRIVATE comdlg32 shell32 user32)
+  target_link_libraries(PhantomTracks PRIVATE comdlg32 shell32 user32 winhttp)
   if(MSVC)
     target_link_options(PhantomTracks PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+  elseif(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+    target_link_options(PhantomTracks PRIVATE -Wl,/SUBSYSTEM:WINDOWS -Wl,/ENTRY:mainCRTStartup)
   else()
     target_link_options(PhantomTracks PRIVATE -mwindows)
   endif()

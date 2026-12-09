@@ -13,17 +13,17 @@ namespace {
 // The train (st_train.hpp): the lever's notches, the next junction, the whistle. (The triggers move the lever too,
 // the right stick looks around, the pointer and A tap: fixed, not here.)
 const VehicleAction kTrain[] = {
-    {kVbGearUp, "gear_up", "Speed up", kDsUp},
-    {kVbGearDown, "gear_down", "Slow down / reverse", kDsDown},
-    {kVbSwitchLeft, "switch_left", "Switch track left", kDsLeft},
-    {kVbSwitchRight, "switch_right", "Switch track right", kDsRight},
-    {kVbWhistle, "whistle", "Whistle", kDsX},
+    {kVbGearUp, "gear_up", "Speed up", "Fast", kDsUp},
+    {kVbGearDown, "gear_down", "Slow down / reverse", "Slow", kDsDown},
+    {kVbSwitchLeft, "switch_left", "Switch track left", "Sw<", kDsLeft},
+    {kVbSwitchRight, "switch_right", "Switch track right", "Sw>", kDsRight},
+    {kVbWhistle, "whistle", "Whistle", "Toot", kDsX},
 };
 // The ship (the boat controls to come): go, stop, jump.
 const VehicleAction kBoat[] = {
-    {kVbGearUp, "go", "Go", kDsUp},
-    {kVbGearDown, "stop", "Stop", kDsDown},
-    {kVbJump, "jump", "Jump", kDsB},
+    {kVbGearUp, "go", "Go", "Go", kDsUp},
+    {kVbGearDown, "stop", "Stop", "Stop", kDsDown},
+    {kVbJump, "jump", "Jump", "Jump", kDsB},
 };
 
 bool ds_ok(int ds) { return ds >= 0 && ds < kDsButtons; }

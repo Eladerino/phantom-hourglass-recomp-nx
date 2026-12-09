@@ -1,14 +1,10 @@
-// The PC launcher: a window shown before the game starts (PC builds that build the game from the player's ROM,
-// PH_PC_SETUP), laid out like the OpenGOAL launcher: a header with the version, an icon rail (the game, settings,
-// quit), the game's page (a drawn background, the title, PLAY / CONTINUE) and a settings page with two tabs (Display:
-// the main settings; Game files: Change ROM, Rebuild game, Open data folder, Report a bug). Mouse, keyboard (arrows, Enter, Esc) and
-// gamepad (D-pad, A, B, shoulder buttons). Text: the embedded Inter font (stb_truetype).
-// It only shows what main.cpp gives it (View) and says what was chosen (Action); main.cpp does the work.
+// The PC launcher (Phantom Tracks & standalone PH/ST): SDL3 2D renderer + embedded Inter font (stb_truetype) +
+// embedded PNG cover art (SDL_LoadPNG_IO). Sidebar rail + Hero view + Unified Settings + About view.
 #pragma once
 
 #include <SDL3/SDL.h>
 
-#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -35,7 +31,27 @@ enum class Action {
     SelectGame,
     Install,
     Uninstall,
-    ImportLegacy
+    ImportLegacy,
+    ChangeScope,
+    RestoreDefaults,
+    CheckUpdates,
+    DownloadUpdate,
+    ApplyUpdate,
+    LaunchTestState,
+    OpenGitHub,
+    OpenControllerMap,
+    CloseControllerMap,
+};
+
+enum class Category {
+    Display = 0,
+    Graphics = 1,
+    Controls = 2,
+    Game = 3,
+    Launcher = 4,
+    Games = 5,
+    Advanced = 6,
+    Count = 7,
 };
 
 struct GameEntry {
@@ -43,8 +59,9 @@ struct GameEntry {
     std::string short_name;
     std::string series;
     std::string title;
+    std::string subtitle;
     int art = 0;
-    uint32_t accent = 0xF5A524;
+    uint32_t accent = 0x22B8CF;
     bool installed = false;
     bool can_play = false;
     std::string rom_line;
@@ -54,43 +71,85 @@ struct GameEntry {
     bool can_migrate = false;
     std::string legacy_import_line;
     bool can_import_legacy = false;
+    const unsigned char* cover_png = nullptr;
+    size_t cover_png_size = 0;
 };
 
-// A setting: its label and a line of choices (a disabled choice is greyed out and cannot be chosen).
 struct Option {
+    enum class Kind { Stepper, Toggle, Action };
+
     std::string label;
     std::vector<std::string> choices;
     int chosen = 0;
     std::vector<bool> enabled;
+    Kind kind = Kind::Stepper;
+    int category = 0;  // Category index (for unified Settings)
+    std::string sublabel;
+    std::string key;   // optional identifier for main.cpp
 };
 
 struct View {
-    std::string app_name;     // the header: "Phantom Hourglass Recomp"
-    std::string short_name;   // the rail's game tile: "PH"
-    std::string series;       // over the title: "The Legend of Zelda"
+    std::string app_name;     // "Phantom Tracks"
+    std::string short_name;   // "PH" / "ST"
+    std::string series;       // "The Legend of Zelda"
     std::string title;        // "Phantom Hourglass"
+    std::string subtitle;     // hero description
     std::string version;      // "v0.1.0 (abc1234)"
-    int art = 0;              // the background: 0 the sea, 1 railway tracks
-    uint32_t accent = 0xF5A524;
-    std::string rom_line;     // "azee.nds (USA), 64 MB" ("" = none kept)
-    std::string game_line;    // "Built for this version, 41 MB"
+    int art = 0;              // 0 = sea, 1 = railway
+    uint32_t accent = 0x22B8CF;
+    std::string rom_line;
+    std::string game_line;
     std::string data_dir;
-    std::string resume_time;  // when the resume state was written ("" = none: no Continue)
-    bool can_play = false;    // the game is built (else the big button builds it)
-    std::string migrate_line; // save states made with another ROM of this game ("" = none)
-    bool can_migrate = false; // there are some: Migrate opens one with its ROM
+    std::string resume_time;
+    bool can_play = false;
+    std::string migrate_line;
+    bool can_migrate = false;
     std::vector<Option> options;
     bool has_controls = false;
     ntr::ButtonMap buttons = ntr::default_button_map();
-    // The Controls tab's second page beside On foot: the game's vehicle (0 the train, 1 the ship: ntr::VehicleSet; -1
-    // none), its actions' DS buttons, and whether the game drives it yet (false: the page notes they are still to come).
-    int vehicle_set = -1;
-    ntr::VehicleBinds vehicle_binds;
-    bool vehicle_live = true;
-    // Universal suite mode: when non-empty, renders SafeHouse-style multi-game rail + per-game Install/Uninstall.
+    // The Controller Mapping page's vehicle pages beside On foot (vehicle_binds.hpp): the train's and the ship's
+    // buttons (index: ntr::VehicleSet), each kept in its own game's settings.ini. Shown when vehicle_pages is set.
+    bool vehicle_pages = false;
+    std::array<ntr::VehicleBinds, 2> vehicle_binds{ntr::default_vehicle_binds(ntr::VehicleSet::Train),
+                                                   ntr::default_vehicle_binds(ntr::VehicleSet::Boat)};
+
+    // Suite mode fields
     std::vector<GameEntry> games;
     int selected_game = 0;
+    int settings_scope = 0;  // 0 = All games (shared), 1..N = games[i-1]
+    bool suite_settings = false;  // true when using 7-category unified Settings
+    const unsigned char* suite_icon_png = nullptr;
+    size_t suite_icon_png_size = 0;
     std::string dropped_rom_path;
+
+    // Updater UI state
+    std::string update_banner;
+    std::string launcher_update_status;
+    bool update_available = false;
+    bool update_downloading = false;
+    bool update_ready = false;
+    float update_progress = 0.0f;
+
+    // Advanced dev test states (for active game when dev=1)
+    bool dev_enabled = false;
+    std::vector<std::string> test_states;
+    int selected_test_state = -1;
+
+    // Optional feedback toast
+    std::string toast;
+};
+
+struct BuildProgress {
+    std::string title;         // e.g. "Building Phantom Hourglass"
+    std::string stage_label;   // e.g. "Recompiling ROM to C..."
+    std::string compiler_tag;  // e.g. "Clang -O2" or "TinyCC"
+    std::string footer_note;   // e.g. "Built once on this device. Saves and settings are preserved."
+    int stage_index = 0;       // 0=Unpack, 1=Recompile, 2=Compile, 3=Link
+    int percent = 0;           // 0..100
+    uint64_t elapsed_sec = 0;
+    uint32_t accent = 0x22B8CF;
+    const unsigned char* cover_png = nullptr;
+    size_t cover_png_size = 0;
 };
 
 class Window {
@@ -101,71 +160,97 @@ public:
     Window& operator=(const Window&) = delete;
 
     bool ok() const { return renderer_ != nullptr; }
-    // Shows `view` until the player picks something. Action::Changed: view.options[changed_option].chosen was changed.
     Action run(View& view);
+    void render_build_progress(const View& view, const BuildProgress& bp);
+    void on_resize_event() { fit_window(); }
     int changed_option = -1;
+    int active_category() const { return category_; }
     void hide();
     void show();
 
 private:
     struct Fonts;
-    struct Stop {  // something the focus can be on
+    struct CoverTex {
+        const unsigned char* ptr = nullptr;
+        SDL_Texture* tex = nullptr;
+        int w = 0, h = 0;
+    };
+    struct Stop {
         SDL_FRect at{};
         Action action = Action::None;
-        int rail_page = -1;  // a rail item: the page it shows
-        int rail_game = -1;  // a rail item: game index when suite mode is active
-        int tab = -1;        // a settings tab
-        int option = -1;     // a setting's row
-        int control_ds = -1;      // 0..11 (DsButton) for Controls tab callout rows
-        int control_preset = -1;  // 0=Xbox, 1=Nintendo, 2=Reset, 3=the vehicle's defaults
-        int control_mode = -1;    // the Controls tab's page chips: 0 On foot, 1 the vehicle
-        int control_action = -1;  // a vehicle action's row (vehicle_binds.hpp)
+        int rail_page = -1;     // 0 = Hero, 1 = Settings, 2 = About
+        int rail_game = -1;     // game index in sidebar
+        int category = -1;      // settings category index
+        int scope_delta = 0;    // -1 / +1 on Game scope stepper
+        int option = -1;        // index into view.options
+        int option_delta = 0;   // -1 / +1 for stepper or toggle
+        int control_ds = -1;    // 0..11 DsButton
+        int control_extra = -1; // 0 = blow_key, 1 = lid_key
+        int control_preset = -1; // 0=Nintendo, 1=Xbox, 2=DefaultKeys, 3=WasdKeys, 4=the vehicle's defaults
+        int test_state = -1;    // index into view.test_states
         std::string text;
-        bool enabled = true, primary = false, rail = false;
-        std::vector<SDL_FRect> chips;
+        bool enabled = true;
+        bool primary = false;
+        // (after the rest: some stops are built with the fields in order)
+        int control_mode = -1;   // the mapping page's chips: 0 On foot, 1 Train, 2 Boat
+        int control_action = -1; // a vehicle action's row (vehicle_binds.hpp)
     };
+
     std::vector<Stop> layout(const View& view) const;
-    // The Game files rows' card bounds: up to six rows between the tabs and the panel's note line.
-    SDL_FRect files_card(int row, int rows) const;
     void draw(const View& view, const std::vector<Stop>& stops);
     void draw_background(const View& view);
-    void draw_controller(const SDL_FRect& area, const View& view, int active_ds);
+    void draw_sidebar(const View& view, const std::vector<Stop>& stops, uint32_t accent);
+    void draw_hero(const View& view, const std::vector<Stop>& stops, uint32_t accent);
+    void draw_settings(const View& view, const std::vector<Stop>& stops, uint32_t accent);
+    void draw_about(const View& view, const std::vector<Stop>& stops, uint32_t accent);
+    void draw_controller_map(const View& view, const std::vector<Stop>& stops, uint32_t accent);
+    void draw_controls_extra(const View& view, const std::vector<Stop>& stops, const SDL_FRect& card,
+                             float y, uint32_t accent);
+
+    SDL_Texture* ensure_png_texture(const unsigned char* data, size_t size, int* w_out = nullptr, int* h_out = nullptr);
     void round_rect(const SDL_FRect& r, float radius, uint32_t rgb, int alpha = 255);
+    void round_border(const SDL_FRect& r, float radius, uint32_t rgb, int alpha = 255);
     void gradient(const SDL_FRect& r, uint32_t top, int top_alpha, uint32_t bottom, int bottom_alpha);
     void glow(float cx, float cy, float radius, uint32_t rgb, int alpha);
     float text(float x, float y, const std::string& s, int size, uint32_t rgb, int alpha = 255);
     float text_width(const std::string& s, int size) const;
+    std::string fit(const std::string& s, int size, float max_w) const;
     Action activate(View& view, const std::vector<Stop>& stops, int index);
     Action move(View& view, const std::vector<Stop>& stops, int dy, int dx);
     void focus_default(const std::vector<Stop>& stops);
-    // `s` shortened with an ellipsis to fit `max_w` layout units.
-    std::string fit(const std::string& s, int size, float max_w) const;
-    // The layout's size follows the window's shape (no bars), and the font is packed again at the window's pixel scale
-    // when that changes (sharp text after a resize or fullscreen).
     void fit_window();
     void pack_font(float scale);
+    uint32_t active_accent(const View& view) const;
 
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
-    SDL_Texture* disc_ = nullptr;  // an anti-aliased white disc (round corners)
-    SDL_Texture* soft_ = nullptr;  // a soft white spot (glows)
+    SDL_Texture* disc_ = nullptr;
+    SDL_Texture* soft_ = nullptr;
+    std::vector<CoverTex> png_cache_;
     std::unique_ptr<Fonts> fonts_;
-    const unsigned char* font_ = nullptr;  // the embedded font (pack_font)
+    const unsigned char* font_ = nullptr;
     size_t font_size_ = 0;
-    float w_ = 960, h_ = 600;  // the layout's size: at least 960 x 600, the window's shape
+    float w_ = 960, h_ = 600;
     std::vector<SDL_Gamepad*> pads_;
-    int page_ = 0, tab_ = 0, focus_ = -1, hover_ = -1, listening_ds_ = -1;
-    int controls_mode_ = 0;        // the Controls tab's page: 0 On foot, 1 the vehicle
-    int listening_action_ = -1;    // a vehicle action waiting for its button
-    std::string listen_note_;      // why the last button pressed for it was not taken
-    void stop_listening() { listening_ds_ = listening_action_ = -1, listen_note_.clear(); }
+    int page_ = 0;       // 0 = Hero, 1 = Settings, 2 = About, 3 = Controller Mapping
+    int category_ = 0;   // Category 0..6
+    float scroll_y_ = 0; // Settings card scroll offset
+    float max_scroll_ = 0;
+    int focus_ = -1, hover_ = -1;
+    int listening_ds_ = -1;
+    int listening_extra_ = -1;  // 0 = blow_key, 1 = lid_key
+    bool listening_key_ = false;
+    int controls_mode_ = 0;      // the mapping page shown: 0 On foot, 1 Train, 2 Boat (vehicle set + 1)
+    int listening_action_ = -1;  // a vehicle action waiting for its button
+    std::string listen_note_;    // why the last button pressed for it was not taken
     // A vehicle action takes the DS button a pad button / key is; false (and a note) for one that is no DS button.
-    bool bind_action_pad(View& v, int pad);
-    bool bind_action_key(View& v, int scancode);
+    bool bind_action_pad(View& view, int pad);
+    bool bind_action_key(View& view, int scancode);
     int stick_dx_ = 0, stick_dy_ = 0;
     uint64_t stick_next_ms_ = 0;
-    bool keys_ = false;  // the focus ring shows (keyboard or gamepad in use)
+    bool keys_ = false;
     uint64_t start_ = 0;
+    float smooth_build_pct_ = 0.0f;
 };
 
 }  // namespace ntr::launcher
