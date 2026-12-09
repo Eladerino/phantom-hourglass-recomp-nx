@@ -2710,6 +2710,8 @@ int main(int argc, char** argv) {
             shared.pointer_stick_y = menu_open ? 0 : int(std::clamp(py, -1.0f, 1.0f) * 1000.0f);
         }
         shared.fast_forward = !menu_open && keys[SDL_SCANCODE_GRAVE];
+        // The microphone: the Blow key (M by default), or the right stick's click, is generated noise; N plays the
+        // bundled blow sample.
         bool pad_blow = false;
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) { pad_blow = true; break; }
