@@ -72,13 +72,14 @@
 #include "st_stick.hpp"
 #include "st_hooks.hpp"
 #include "st_text.hpp"
+#include "st_warp.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
 #include "st_actions.hpp"
+#include "menu.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
-#include "menu.hpp"
 #ifdef ST_PC_SETUP
 #include <thread>
 
@@ -126,6 +127,8 @@ constexpr int kBothWide1610Extra = 179;  // stacked dual-screen 16:10: 256 + 2 x
 // Spirit Tracks's Menu button on the touch screen (DS pixels, the HUD's bottom band, at the right): a gamepad's
 // Start taps it, since the game opens its menu only by touch (issue #24).
 constexpr int kMenuButtonX = 236, kMenuButtonY = 182;
+constexpr int kDebugSlot = 97;  // the developer debug state (debug.state: the menu's Debug save / load)
+constexpr int kTestSlot = 98;   // (load_slot_ while a developer test state loads: not a file slot)
 constexpr int kResumeSlot = 99;  // the state written at quit, for Continue (resume.*)
 // Migrate (PC launcher): a save state made with another ROM of this game, opened with that ROM (migrate\).
 struct Migration {
@@ -138,6 +141,7 @@ constexpr uint64_t kResumeStaleFrames = 1800;  // a cartridge save after this mu
 fs::path slot_file(const fs::path& dir, int slot, const char* ext) {
     char name[32];
     if (slot == kResumeSlot) std::snprintf(name, sizeof name, "resume.%s", ext);
+    else if (slot == kDebugSlot) std::snprintf(name, sizeof name, "debug.%s", ext);
     else std::snprintf(name, sizeof name, "slot-%02d.%s", slot, ext);
     return dir / name;
 }
@@ -264,6 +268,32 @@ uint8_t resolve_language(int lang, bool europe) {
 }
 
 // ---- settings.ini: a few key=value lines --------------------------------------------------------------------------
+struct TestState {
+    fs::path file;
+    std::string label;
+};
+
+std::vector<TestState> list_test_states(const fs::path& data_dir) {
+    std::vector<TestState> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(data_dir / "teststates", ec)) {
+        if (!e.is_regular_file(ec) || e.path().extension() != ".state") continue;
+        TestState t{e.path(), e.path().stem().string()};
+        fs::path txt = e.path();
+        txt.replace_extension(".txt");
+        if (std::ifstream f(txt); f) {
+            std::string line;
+            if (std::getline(f, line) && !line.empty()) {
+                if (line.back() == '\r') line.pop_back();
+                if (!line.empty()) t.label = line;
+            }
+        }
+        out.push_back(std::move(t));
+    }
+    std::sort(out.begin(), out.end(), [](const TestState& a, const TestState& b) { return a.file < b.file; });
+    return out;
+}
+
 struct Settings {
     Layout layout = Layout::Bottom;
     bool fullscreen = false;
@@ -275,7 +305,6 @@ struct Settings {
     int scale = 4;        // its internal resolution
     int slot = 1;         // the save state slot chosen (1-12)
     int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    bool stretch = false; // the picture stretched over the whole window (else the DS's shape, with bars)
     bool stick = false;   // the analog stick moves Link (a gamepad's left stick, the phone's on-screen stick)
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
@@ -289,6 +318,7 @@ struct Settings {
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
+    bool dev = false;       // developer only, by hand (dev=1): the test state library on the menu (--dev for one run)
 };
 
 Settings load_settings(const fs::path& p) {
@@ -307,7 +337,6 @@ Settings load_settings(const fs::path& p) {
         else if (k == "scale") s.scale = std::atoi(v.c_str());
         else if (k == "slot") s.slot = std::clamp(std::atoi(v.c_str()), 1, kSlots);
         else if (k == "fps_corner") s.fps_corner = std::clamp(std::atoi(v.c_str()), 0, 3);
-        else if (k == "stretch") s.stretch = v == "1";
         else if (k == "stick") s.stick = v == "1";
         else if (k == "wide") s.wide = v == "1";
         else if (k == "wide_mode") s.wide_mode = std::clamp(std::atoi(v.c_str()), 1, 3);
@@ -321,6 +350,13 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
+        else if (k == "blow_key") {
+            const int sc = std::atoi(v.c_str());
+            if (sc >= 0 && sc < 512) s.buttons.blow_key = sc;
+        } else if (k == "lid_key") {
+            const int sc = std::atoi(v.c_str());
+            if (sc >= 0 && sc < 512) s.buttons.lid_key = sc;
+        } else if (k == "dev") s.dev = v == "1";
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -343,7 +379,6 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "scale=" << s.scale << "\n";
     f << "slot=" << s.slot << "\n";
     f << "fps_corner=" << s.fps_corner << "\n";
-    f << "stretch=" << (s.stretch ? 1 : 0) << "\n";
     f << "stick=" << (s.stick ? 1 : 0) << "\n";
     f << "wide=" << (s.wide ? 1 : 0) << "\n";
     f << "wide_mode=" << s.wide_mode << "\n";
@@ -357,7 +392,10 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
+    f << "blow_key=" << s.buttons.blow_key << "\n";
+    f << "lid_key=" << s.buttons.lid_key << "\n";
     f << "language=" << language_name(s.language) << "\n";
+    if (s.dev) f << "dev=1\n";
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -516,7 +554,14 @@ struct Shared {
     // Save states: a slot to save to or load (1-12, 0 none), asked for by the main thread or the phone's menu; a line
     // of text shown over the game for a moment ("Saved to slot 3"); a count of changes to the slots' files.
     std::atomic<int> state_save{0}, state_load{0};
+    std::mutex test_state_mutex;
+    fs::path test_state_load;
     fs::path state_dir;
+    std::atomic<bool> debug_overlay{false}, debug_hold{false}, debug_step{false};
+    std::atomic<int> debug_speed{0};
+    std::string debug_about;
+    std::mutex dev_menu_mutex;
+    ntr::MenuState dev_menu;
     std::mutex note_mutex;
     std::string note;
     uint64_t note_until = 0;
@@ -719,6 +764,14 @@ public:
         }
         if (const int slot = s_.state_save.exchange(0)) start_save(slot);
         if (const int slot = s_.state_load.exchange(0)) start_load(slot);
+        {
+            fs::path test;
+            {
+                std::lock_guard<std::mutex> lock(s_.test_state_mutex);
+                if (!load_slot_) test.swap(s_.test_state_load);
+            }
+            if (!test.empty()) start_load_test(test);
+        }
         if (blow != last_blow_ && st::pad_debug()) std::fprintf(stderr, "pad: blow %s\n", blow ? "on" : "off");
         last_blow_ = blow;
         ntr::set_mic_blow(blow);
@@ -839,6 +892,8 @@ public:
             why += ". Migrate in the launcher (Settings, Game files) brings its progress over";
 #endif
         if (slot == kResumeSlot) return s_.say(ok ? "Continued from where you left off" : "Could not continue: " + why);
+        if (slot == kDebugSlot) return s_.say(ok ? "Debug state loaded" : "Debug state not loaded: " + why);
+        if (slot == kTestSlot) return s_.say(ok ? "Test state " + test_name_ : "Test state " + test_name_ + " not loaded: " + why);
         s_.say(ok ? "Loaded slot " + std::to_string(slot) : "Slot " + std::to_string(slot) + " not loaded: " + why);
     }
 
@@ -891,6 +946,15 @@ private:
         load_slot_ = slot;
         load_hd_text_ = read_file(slot_file(s_.state_dir, slot, "hdtext"));  // (none for a state from before HD text)
         std::fprintf(stderr, "state: loading slot %d (%zu KB)\n", slot, data.size() / 1024);
+        rt_->request_load_state(std::move(data));
+    }
+
+    void start_load_test(const fs::path& file) {
+        std::vector<uint8_t> data = read_file(file);
+        if (data.empty()) return s_.say("Test state not loaded: cannot read " + file.filename().string());
+        load_slot_ = kTestSlot;
+        test_name_ = file.stem().string();
+        std::fprintf(stderr, "state: loading test state %s (%zu KB)\n", file.string().c_str(), data.size() / 1024);
         rt_->request_load_state(std::move(data));
     }
 
@@ -998,7 +1062,7 @@ private:
         bool flute_single = false;
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
-                                                           ntr::second::layer(), view.stretch, extra,
+                                                           ntr::second::layer(), false, extra,
                                                            dual_3d_ ? 2 : frame.wide_layer);
             v = d.views;
             const int sl = d.second_layer;
@@ -1014,9 +1078,9 @@ private:
             flute_single = s_.flute_active.load() && (ntr::pad::flute_single.load() != 0) && shown != Layout::Both &&
                            !dual_3d_;
             if (flute_single)
-                v = ntr::compute_flute_views(float(w), float(h), view.stretch, extra, frame.wide_layer);
+                v = ntr::compute_flute_views(float(w), float(h), false, extra, frame.wide_layer);
             else
-                v = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
+                v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         gl_->begin(w, h);
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
@@ -1123,6 +1187,28 @@ private:
             gl_->fill({x - 8 * ui, float(h) - size - 28 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
             gl_->text(x, float(h) - size - 20 * ui, size, note, 0xFFFFFFFF);
         }
+        if (s_.debug_overlay.load()) {
+            const char* const renderers[] = {"Software", "OpenGL", "Compute"};
+            const char* const wides[] = {"", "16:9", "21:9", "16:10"};
+            const char* const speeds[] = {"1x", "2x", "4x", "max"};
+            char line[160];
+            std::vector<std::string> lines;
+            std::snprintf(line, sizeof line, "%s %dx  wide %s  layer %s", renderers[!view.gpu ? 0 : view.compute ? 2 : 1],
+                          view.gpu ? view.scale : 1, extra > 0 ? wides[std::clamp(view.wide_mode, 1, 3)] : "off",
+                          !extra ? "-" : frame.wide_layer == 0 ? "top" : "bottom");
+            lines.push_back(line);
+            std::snprintf(line, sizeof line, "%d.%d fps  frame %.1f ms  game %.1f ms  speed %s%s", ntr::pad::game_fps10.load() / 10,
+                          ntr::pad::game_fps10.load() % 10, debug_total_ms_, debug_game_ms_,
+                          speeds[std::clamp(s_.debug_speed.load(), 0, 3)], s_.debug_hold.load() ? "  PAUSED" : "");
+            lines.push_back(line);
+            if (!s_.debug_about.empty()) lines.push_back(s_.debug_about);
+            const float size = 10 * ui;
+            size_t longest = 1;
+            for (const std::string& l : lines) longest = std::max(longest, l.size());
+            gl_->fill({4 * ui, 4 * ui, size * float(longest) + 8 * ui, (size + 4 * ui) * float(lines.size()) + 6 * ui}, 0xB0000000);
+            for (size_t i = 0; i < lines.size(); i++)
+                gl_->text(8 * ui, 8 * ui + float(i) * (size + 4 * ui), size, lines[i], 0xFFFFFF80);
+        }
 #ifndef __ANDROID__
         if (menu_open) {
             // The slots' pictures, read again when a slot changed.
@@ -1148,7 +1234,6 @@ private:
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),
                              view.slot, times_};
             ms.fps_corner = view.fps_corner;
-            ms.stretch = view.stretch;
             ms.resume_time = resume_time_;
             ms.stick = view.stick;
             ms.wide = view.wide;
@@ -1166,6 +1251,14 @@ private:
             ms.unpaced = ntr::pad::unpaced.load();
             ms.language = view.language;
             ms.europe = s_.europe;
+            {
+                std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
+                const ntr::MenuState& d = s_.dev_menu;
+                ms.dev = d.dev, ms.test_states = d.test_states, ms.test_state = d.test_state;
+                ms.debug_overlay = d.debug_overlay, ms.debug_speed = d.debug_speed, ms.debug_hold = d.debug_hold;
+                ms.warp_courses = d.warp_courses, ms.warp_course = d.warp_course, ms.warp_map = d.warp_map;
+                ms.warp_entrance = d.warp_entrance, ms.warp_armed = d.warp_armed;
+            }
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
             menu.draw(*gl_, ms, float(w), float(h), ui, float(ntr::pad::game_fps10.load()) / 10.0f,
                       [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); });
@@ -1186,13 +1279,14 @@ private:
         perf_hint_.start(int64_t(kFrameSeconds * 1e9));
         if (work_start_.time_since_epoch().count() != 0 && !s_.paused.load() && !s_.fast_forward.load())
             perf_hint_.report(std::chrono::duration_cast<std::chrono::nanoseconds>(now - work_start_).count());
-        if (unpaced_ || ntr::pad::unpaced.load() || s_.fast_forward.load()) {
+        if (unpaced_ || ntr::pad::unpaced.load() || s_.fast_forward.load() || s_.debug_speed.load() == 3) {
             next_ = now;
             work_start_ = clock::now();
             perf_end_ = {};
             return;
         }
-        const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kFrameSeconds));
+        const int speed = s_.debug_speed.load() == 2 ? 4 : s_.debug_speed.load() == 1 ? 2 : 1;
+        const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kFrameSeconds / speed));
         if (next_.time_since_epoch().count() == 0 || now - next_ > std::chrono::milliseconds(100)) next_ = now;
         next_ += period;
         const bool late = next_ <= now;
@@ -1204,11 +1298,17 @@ private:
             perf_.total = std::chrono::duration<double, std::milli>(work_start_ - perf_end_).count();
             perf_.late = late;
             ntr::perf::frame(perf_);
+            debug_total_ms_ = perf_.total, debug_game_ms_ = perf_.game;
         }
         perf_end_ = work_start_;
+        if (s_.debug_hold.load()) {
+            while (s_.debug_hold.load() && !s_.debug_step.exchange(false) && !s_.quit.load()) SDL_Delay(5);
+            next_ = {}, perf_end_ = {};
+        }
     }
 
     ntr::perf::Frame perf_;  // this frame's times so far (the frame timing log)
+    double debug_total_ms_ = 0, debug_game_ms_ = 0;
     bool perf_cutscene_ = false;
     std::string perf_renderer_;  // (the context last given to the log)
     bool perf_context_cutscene_ = false;
@@ -1223,6 +1323,7 @@ private:
     std::vector<ScriptStep> script_;
     uint64_t exit_after_;
     uint64_t bench_start_ns_ = 0;
+    std::string test_name_;
     bool unpaced_;
     ntr::Runtime* rt_ = nullptr;
     ntr::Frame last_{};  // (a copy: the runtime's goes when on_frame returns)
@@ -1862,10 +1963,10 @@ int run_launcher(const fs::path& base, const fs::path& data_dir, fs::path& rom_p
 
 int main(int argc, char** argv) {
     // ---- arguments ----
-    fs::path rom_path, save_path, data_dir, script_path, module_path = ntr::default_module_path();
+    fs::path rom_path, save_path, data_dir, script_path, load_state_arg, module_path = ntr::default_module_path();
     uint64_t exit_after = 0;
     int pad_mode_arg = -1;  // --pad-mode
-    bool fullscreen_arg = false, unpaced = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
+    bool fullscreen_arg = false, unpaced = false, dev_arg = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
     bool fps_probe_arg = false, hd_text_arg = false, setup_arg = false, no_launcher_arg = false;
     int migrate_arg = 0;
     Migration migration;
@@ -1886,6 +1987,8 @@ int main(int argc, char** argv) {
         else if (a == "--scale" && has) scale_arg = std::atoi(argv[++i]);
         else if (a == "--fullscreen") fullscreen_arg = true;
         else if (a == "--unpaced") unpaced = true;
+        else if (a == "--dev") dev_arg = true;
+        else if (a == "--load-state" && has) load_state_arg = argv[++i];
         else if (a == "--read-only-save") read_only_save = true;
         else if (a == "--continue") continue_arg = true;
         else if (a == "--start-slot" && has) migration.slot = std::atoi(argv[++i]);  // (Android Migrate: ROM, --module given)
@@ -2067,6 +2170,23 @@ int main(int argc, char** argv) {
                                       std::to_string(SDL_GetNumLogicalCPUCores()) + " CPU threads");
     }
     if (language_arg >= kLangAuto) settings.language = language_arg;
+    const bool dev = !testing && (settings.dev || dev_arg);
+    std::vector<TestState> test_states = dev ? list_test_states(data_dir) : std::vector<TestState>{};
+    int test_state_pick = 0, warp_pick = 0, warp_map_pick = 0, warp_entrance_pick = 0;
+    ntr::pad::dev_enabled.store(dev);
+    if (dev) {
+        std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+        ntr::pad::test_states_list.clear();
+        for (const TestState& t : test_states) ntr::pad::test_states_list.push_back(t.label);
+    }
+    fs::path resolved_load_state;
+    if (!load_state_arg.empty()) {
+        std::error_code ec;
+        fs::path f = load_state_arg;
+        if (!fs::exists(f, ec)) f = data_dir / "teststates" / load_state_arg;
+        if (!fs::exists(f, ec)) return error_box("--load-state: no such state: " + load_state_arg.string()), 2;
+        resolved_load_state = f;
+    }
     if (renderer_arg == "gpu" || renderer_arg == "compute") settings.gpu = settings.compute = true;
     else if (renderer_arg == "opengl") settings.gpu = true, settings.compute = false;
     else if (renderer_arg == "software") settings.gpu = false;
@@ -2103,6 +2223,7 @@ int main(int argc, char** argv) {
     // ---- the game, on its own thread with a large stack (the recompiled code nests deeply) ----
     const bool is_europe = std::strcmp(known->game_code, "BKIP") == 0;  // (German and Italian too)
     Shared shared;
+    if (!resolved_load_state.empty()) shared.test_state_load = resolved_load_state;
     shared.view = settings;
     shared.europe = is_europe;
     shared.rom_patched = rom_patched;
@@ -2232,7 +2353,6 @@ int main(int argc, char** argv) {
         ntr::MenuState ms{settings.layout, settings.gpu, settings.scale, settings.smooth, settings.fps,
                          settings.fullscreen, shared.gpu_failed.load(), settings.slot, slot_times(shared.state_dir)};
         ms.fps_corner = settings.fps_corner;
-        ms.stretch = settings.stretch;
         ms.resume_time = resume_time(shared.state_dir);
         ms.stick = settings.stick;
         ms.wide = settings.wide;
@@ -2250,6 +2370,20 @@ int main(int argc, char** argv) {
         ms.unpaced = ntr::pad::unpaced.load();
         ms.language = settings.language;
         ms.europe = is_europe;
+        ms.dev = dev;
+        if (dev) {
+            if (menu.category == 5) test_states = list_test_states(data_dir);
+            for (const TestState& t : test_states) ms.test_states.push_back(t.label);
+            ms.test_state = test_state_pick;
+            ms.debug_overlay = shared.debug_overlay.load();
+            ms.debug_speed = shared.debug_speed.load();
+            ms.debug_hold = shared.debug_hold.load();
+            for (int c = 0; c < st::warp::kCourseCount; c++) ms.warp_courses.push_back(st::warp::course_label(c));
+            ms.warp_course = warp_pick, ms.warp_map = warp_map_pick, ms.warp_entrance = warp_entrance_pick;
+            ms.warp_armed = st::warp::armed();
+            std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);
+            shared.dev_menu = ms;
+        }
         return ms;
     };
     auto menu_done = [&](const ntr::MenuState& ms, ntr::MenuResult r) {
@@ -2262,7 +2396,7 @@ int main(int argc, char** argv) {
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
         settings.smooth = ms.smooth, settings.fps = ms.fps, settings.slot = ms.slot;
-        settings.fps_corner = ms.fps_corner, settings.stretch = ms.stretch;
+        settings.fps_corner = ms.fps_corner;
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
@@ -2294,6 +2428,37 @@ int main(int argc, char** argv) {
         }
         if (r == ntr::MenuResult::Continue) {
             shared.state_load = kResumeSlot;
+            menu.open = false;
+        }
+        test_state_pick = ms.test_state;
+        if (dev) warp_pick = ms.warp_course, warp_map_pick = ms.warp_map, warp_entrance_pick = ms.warp_entrance;
+        if (r == ntr::MenuResult::WarpArm && dev) {
+            st::warp::arm(warp_pick, warp_map_pick, warp_entrance_pick);
+            menu.open = false;
+        }
+        if (r == ntr::MenuResult::WarpCancel && dev) st::warp::disarm();
+        if (dev) menu_state();
+        if (dev) {
+            shared.debug_overlay = ms.debug_overlay;
+            shared.debug_speed = ms.debug_speed;
+            if (ms.debug_hold && !shared.debug_hold.load()) menu.open = false;
+            shared.debug_hold = ms.debug_hold;
+        }
+        if (r == ntr::MenuResult::DebugSave && dev) shared.state_save = kDebugSlot;
+        if (r == ntr::MenuResult::DebugLoad && dev) {
+            shared.state_load = kDebugSlot;
+            menu.open = false;
+        }
+        if (r == ntr::MenuResult::OpenLog && dev) {
+            std::error_code ec;
+            const auto u8 = fs::absolute(data_dir / "log.txt", ec).generic_u8string();
+            const std::string url = "file:///" + std::string(u8.begin(), u8.end());
+            if (!SDL_OpenURL(url.c_str())) shared.say("Cannot open " + url);
+        }
+        if (r == ntr::MenuResult::LoadTestState && !test_states.empty()) {
+            const size_t at = size_t(std::clamp(ms.test_state, 0, int(test_states.size()) - 1));
+            std::lock_guard<std::mutex> lock(shared.test_state_mutex);
+            shared.test_state_load = test_states[at].file;
             menu.open = false;
         }
         if (r == ntr::MenuResult::ReportBug) {
@@ -2500,6 +2665,11 @@ int main(int argc, char** argv) {
                         shared.state_load = settings.slot;
                     } else if (k == SDL_SCANCODE_F9) {  // continue from where the game was quit
                         shared.state_load = kResumeSlot;
+                    } else if (k == SDL_SCANCODE_F10 && dev) {
+                        shared.debug_hold = !shared.debug_hold.load();
+                        shared.say(shared.debug_hold.load() ? "Paused (F7: one frame, F10: run)" : "Running");
+                    } else if (k == SDL_SCANCODE_F7 && dev && shared.debug_hold.load()) {
+                        shared.debug_step = true;
                     }
                     publish(layout_video);
                     break;
@@ -2544,12 +2714,17 @@ int main(int argc, char** argv) {
             shared.pointer_stick_y = menu_open ? 0 : int(std::clamp(py, -1.0f, 1.0f) * 1000.0f);
         }
         shared.fast_forward = !menu_open && keys[SDL_SCANCODE_GRAVE];
-        // The microphone: M, or the right stick's click, is generated noise (shouting); N plays the bundled blow sample.
+        // The microphone: the Blow key (M by default), or the right stick's click, is generated noise; N plays the
+        // bundled blow sample.
         bool pad_blow = false;
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) { pad_blow = true; break; }
-        shared.blow = (!menu_open && keys[SDL_SCANCODE_M]) || pad_blow || ntr::pad::blow.load();
-        shared.blow_sample = (!menu_open && keys[SDL_SCANCODE_N]) || ntr::pad::blow_sample.load();
+        const bool key_blow = !menu_open && settings.buttons.blow_key > 0 && keys[settings.buttons.blow_key];
+        const bool secondary_n_blow = !menu_open && settings.buttons.blow_key == SDL_SCANCODE_M &&
+                                      key_bit(settings.buttons, SDL_SCANCODE_N) == 0 &&
+                                      settings.buttons.lid_key != SDL_SCANCODE_N && keys[SDL_SCANCODE_N];
+        shared.blow = key_blow || pad_blow || ntr::pad::blow.load();
+        shared.blow_sample = secondary_n_blow || key_blow || ntr::pad::blow_sample.load();
         int pipe = ntr::pad::flute_pipe.load();
         if (pipe < 0 && shared.flute_active.load() && !menu_open) {
             constexpr SDL_Scancode kPipeKeys[6] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3,
@@ -2562,8 +2737,9 @@ int main(int argc, char** argv) {
             }
         }
         shared.flute_pipe = pipe;
-        // The lid: closed while C is held (or the pad's Lid button is on).
-        ntr::set_lid_closed((!menu_open && keys[SDL_SCANCODE_C]) || ntr::pad::lid.load());
+        // The lid: closed while Lid key is held (or the pad's Lid button is on).
+        ntr::set_lid_closed((!menu_open && settings.buttons.lid_key > 0 && keys[settings.buttons.lid_key]) ||
+                            ntr::pad::lid.load());
         // Choices from the Android app's on-screen pad and menu.
         bool changed = false;
         bool video = false;
@@ -2591,7 +2767,47 @@ int main(int argc, char** argv) {
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
             changed = true;
         }
-        if (const int want = ntr::pad::stretch.exchange(-1); want >= 0) settings.stretch = want != 0, changed = true;
+        if (ntr::pad::key_map_new.exchange(false)) {
+            std::lock_guard<std::mutex> lock(ntr::pad::key_map_mutex);
+            ntr::parse_key_map(ntr::pad::key_map_text, settings.buttons);
+            changed = true;
+        }
+        if (dev) {
+            ntr::pad::dev_enabled.store(true);
+            if (const int want = ntr::pad::debug_overlay_req.exchange(-1); want >= 0) shared.debug_overlay = (want != 0);
+            if (const int want = ntr::pad::debug_speed_req.exchange(-1); want >= 0 && want <= 3) shared.debug_speed = want;
+            if (const int want = ntr::pad::debug_hold_req.exchange(-1); want >= 0) shared.debug_hold = (want != 0);
+            if (ntr::pad::debug_step_req.exchange(0) > 0 && shared.debug_hold.load()) shared.debug_step = true;
+            if (ntr::pad::debug_save_req.exchange(false)) shared.state_save = kDebugSlot;
+            if (ntr::pad::debug_load_req.exchange(false)) shared.state_load = kDebugSlot;
+            if (ntr::pad::warp_cancel_req.exchange(false)) st::warp::disarm();
+            if (const int wc = ntr::pad::warp_arm_course_req.exchange(-1); wc >= 0) {
+                const int we = std::max(0, ntr::pad::warp_arm_exit_req.exchange(-1));
+                st::warp::arm(wc, we >> 8, we & 0xFF);
+            }
+            {
+                std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+                if (!ntr::pad::load_test_state_req.empty()) {
+                    const std::string req = std::move(ntr::pad::load_test_state_req);
+                    ntr::pad::load_test_state_req.clear();
+                    test_states = list_test_states(data_dir);
+                    for (const auto& t : test_states) {
+                        if (t.label == req || t.file.filename().string() == req) {
+                            std::lock_guard<std::mutex> sl(shared.test_state_mutex);
+                            shared.test_state_load = t.file;
+                            break;
+                        }
+                    }
+                }
+                if (ntr::pad::test_states_list.empty()) {
+                    for (const auto& t : test_states) ntr::pad::test_states_list.push_back(t.label);
+                }
+                ntr::pad::warp_armed_text = st::warp::armed() ? "Armed" : "";
+            }
+            ntr::pad::debug_overlay_state.store(shared.debug_overlay.load());
+            ntr::pad::debug_speed_state.store(shared.debug_speed.load());
+            ntr::pad::debug_hold_state.store(shared.debug_hold.load());
+        }
         if (const int want = ntr::pad::wide_mode.exchange(-1); want >= 0 && want <= 3) {
             const bool on = want != 0;
             const int mode = on ? want : settings.wide_mode;
@@ -2612,8 +2828,6 @@ int main(int argc, char** argv) {
             if (std::find(std::begin(kScales), std::end(kScales), want & 0xFF) != std::end(kScales)) settings.scale = want & 0xFF;
             changed = video = true;
         }
-        if (const int want = ntr::pad::compute.exchange(-1); want >= 0 && (want != 0) != settings.compute)
-            settings.compute = want != 0, changed = video = true;
         ntr::pad::gpu_failed = shared.gpu_failed.load();
         if (ntr::pad::resume_request.exchange(false)) {  // (the phone's Quit, before it ends the app)
             shared.resume_done = false;
@@ -2641,16 +2855,16 @@ int main(int argc, char** argv) {
             int sw = 0, sh = 0;
             ntr::second::size(sw, sh);
             const ntr::DualViews d = ntr::compute_views_dual(float(win_pw), float(win_ph), float(sw), float(sh),
-                                                           ntr::second::layer(), settings.stretch, wide_extra, wide_layer);
+                                                           ntr::second::layer(), false, wide_extra, wide_layer);
             views = d.views;
             float sx = 0, sy = 0;  // a finger on the second display, when it shows the touch screen (the AYN Thor)
             if (d.second_layer == 1 && !menu_open && ntr::second::finger(sx, sy) && d.second.w > 0 && d.second.contains(sx, sy))
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
         } else if (flute_single) {
-            views = ntr::compute_flute_views(float(win_pw), float(win_ph), settings.stretch, wide_extra, wide_layer);
+            views = ntr::compute_flute_views(float(win_pw), float(win_ph), false, wide_extra, wide_layer);
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            views = ntr::compute_views(float(win_pw), float(win_ph), shown, settings.stretch, wide_extra, wide_layer);
+            views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
         }
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
             on_touch = true, touch_rect = views.bottom;
