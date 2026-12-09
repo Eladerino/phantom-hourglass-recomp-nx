@@ -121,6 +121,7 @@ private:
     float dir_x_ = 0, dir_y_ = -1;
     bool dir_kept_ = false;  // turned by the stick or the mouse during this hold (kept when the stick springs back)
     int blow_left_ = 0;
+    bool hold_cancelled_ = false;  // B during this hold: nothing more until the use button is let go
     // Path, Reticle, Brush
     float want_x_ = 128, want_y_ = 96;
     bool drawing_ = false, walking_back_ = false;

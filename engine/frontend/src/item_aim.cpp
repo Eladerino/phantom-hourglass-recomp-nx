@@ -23,8 +23,8 @@ float aim_speed_px(int step) {
 
 bool ItemAim::supports(AimProfile p) {
     switch (p) {
+        case AimProfile::Radial: return true;
         case AimProfile::None:
-        case AimProfile::Radial:
         case AimProfile::Path:
         case AimProfile::Reticle:
         case AimProfile::Brush: return false;
@@ -102,8 +102,63 @@ AimOut ItemAim::step(const AimCtx& ctx, const AimRaw& raw, const AimTuning& tune
     return out;
 }
 
-// The profiles (M2-M5 of the plan): none yet, so supports() sends every item to the Classic pointer.
-void ItemAim::radial(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
+namespace {
+float clamp_x(float x) { return std::clamp(x, 0.0f, 255.0f); }
+float clamp_y(float y) { return std::clamp(y, 0.0f, 191.0f); }
+}  // namespace
+
+// Radial (the Bow, the Whirlwind; Bombs with `throws`): the aim turns around the origin - the stick's way (kept for
+// the rest of a hold once turned, so a stick springing back as the trigger is let go does not swing the shot), the
+// mouse's from the origin, else the way Link faces. RT held: the pen down there, following the aim; let go: it lifts
+// (the shot). The Whirlwind keeps the pen down and blows blow_frames first. Bombs: RT taps where the aim is, as far as
+// the stick is pushed (the mouse: where it is, up to the reach); LT drops one at Link's feet.
+void ItemAim::radial(const AimCtx& c, const In& in, const AimTuning& t, AimOut& out) {
+    const float ox = c.throws ? c.anchor_x : c.origin_x, oy = c.throws ? c.anchor_y : c.origin_y;
+    float mouse_d = 0;
+    if (in.mouse) {
+        const float dx = in.mx - ox, dy = in.my - oy;
+        mouse_d = std::hypot(dx, dy);
+        if (mouse_d > 2.0f) dir_x_ = dx / mouse_d, dir_y_ = dy / mouse_d, dir_kept_ = true;
+    } else if (in.am > 0) {
+        dir_x_ = in.ax, dir_y_ = in.ay, dir_kept_ = true;
+    } else if (!dir_kept_) {
+        dir_x_ = c.facing_x, dir_y_ = c.facing_y;
+    }
+    float dist = c.radius_px;
+    if (c.throws) {
+        if (in.mouse) dist = std::clamp(mouse_d, 0.0f, c.range_px);
+        else if (in.am > 0) dist = c.radius_px + (c.range_px - c.radius_px) * in.am;
+    }
+    const float ax = clamp_x(ox + dir_x_ * dist), ay = clamp_y(oy + dir_y_ * dist);
+
+    if (in.cancel && (in.use || !pen_.idle())) {  // B: the pen up where it is, the blow stopped
+        pen_.cancel();
+        blow_left_ = 0, hold_cancelled_ = in.use;
+    }
+    if (!in.use) hold_cancelled_ = false;
+    bool want = false;
+    if (c.throws) {
+        if (in.use_pressed && !hold_cancelled_) pen_.tap(int(std::lround(ax)), int(std::lround(ay)));
+        if (in.quick_pressed)  // (a drop: just under Link, where he stands)
+            pen_.tap(int(std::lround(c.anchor_x)), int(std::lround(clamp_y(c.anchor_y + 4.0f))));
+    } else {
+        if (c.needs_mic && in.use_released && pen_.pen_down() && !hold_cancelled_) blow_left_ = t.blow_frames;
+        want = (in.use && !hold_cancelled_) || blow_left_ > 0;
+    }
+    out.touch = pen_.step(want, ax, ay);
+    out.blow = blow_left_ > 0 && out.touch.on;
+    if (blow_left_ > 0) blow_left_--;
+    if (!in.use && pen_.idle() && blow_left_ == 0) dir_kept_ = in.mouse;  // (the next hold starts from the facing)
+
+    AimHud& h = out.hud;
+    h.shown = true;
+    h.down = out.touch.on;
+    h.x = h.down ? float(out.touch.x) : ax, h.y = h.down ? float(out.touch.y) : ay;
+    h.line = true, h.line_x = c.anchor_x, h.line_y = c.anchor_y;
+    if (h.down && std::hypot(pen_.pen_x() - ax, pen_.pen_y() - ay) > 1.5f) h.lag = true, h.lag_x = ax, h.lag_y = ay;
+    if (c.throws) h.ring = true, h.ring_x = c.anchor_x, h.ring_y = c.anchor_y, h.ring_r = c.range_px;
+}
+
 void ItemAim::path(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
 void ItemAim::reticle(const AimCtx&, const In&, const AimTuning&, AimOut&) {}
 void ItemAim::brush(const AimCtx&, const In&, const AimTuning&, AimOut&) {}

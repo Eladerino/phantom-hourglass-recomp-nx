@@ -88,12 +88,166 @@ void test_mouse_mapping_every_aspect() {
                 }
 }
 
+// A test rig: one context, frames stepped with the input given.
+struct Rig {
+    ItemAim aim;
+    AimCtx ctx;
+    AimTuning tune;
+    AimOut run(const AimRaw& r) { return aim.step(ctx, r, tune); }
+    std::vector<AimOut> run(const AimRaw& r, int frames) {
+        std::vector<AimOut> out;
+        for (int i = 0; i < frames; i++) out.push_back(run(r));
+        return out;
+    }
+};
+
+AimCtx radial_ctx() {
+    AimCtx c;
+    c.profile = AimProfile::Radial;
+    c.item_out = true;
+    c.anchor_x = 128, c.anchor_y = 100, c.anchor_valid = true;
+    c.origin_x = 128, c.origin_y = 96;
+    c.facing_x = 0, c.facing_y = 1;  // (down the screen)
+    c.radius_px = 40, c.range_px = 72;
+    return c;
+}
+
+// The last frame touched in `f`, and whether the touch was unbroken until then.
+int last_on(const std::vector<AimOut>& f) {
+    int last = -1;
+    for (int i = 0; i < int(f.size()); i++)
+        if (f[i].touch.on) last = i;
+    return last;
+}
+
+void test_radial_facing_and_release() {
+    CHECK(ItemAim::supports(AimProfile::Radial));
+    Rig r;
+    r.ctx = radial_ctx();
+    AimRaw raw;
+    CHECK(!r.run(raw).touch.on);  // (RT not pulled: nothing, the reticle only)
+    raw.rt = 1.0f;
+    const AimOut o = r.run(raw);
+    CHECK(o.touch == (TouchPoint{true, 128, 136}));  // the origin + the facing * the radius
+    CHECK(o.suppress_move && o.hud.shown && o.hud.down);
+    raw.rt = 0.0f;
+    const auto f = r.run(raw, 6);
+    CHECK(last_on(f) <= 1);  // (let go: up within the press's 2 frames)
+    CHECK(!f.back().touch.on && !f.back().suppress_move);
+}
+
+void test_radial_stick_turns_and_is_kept() {
+    Rig r;
+    r.ctx = radial_ctx();
+    AimRaw raw;
+    raw.rt = 1.0f, raw.rx = 1.0f;
+    CHECK(r.run(raw).touch == (TouchPoint{true, 168, 96}));  // (aimed right before the press)
+    raw.rx = 0.0f, raw.ry = -1.0f;                           // turned up: the pen goes round, capped
+    auto f = r.run(raw, 30);
+    for (size_t i = 1; i < f.size(); i++) {
+        CHECK(f[i].touch.on);
+        CHECK(std::hypot(float(f[i].touch.x - f[i - 1].touch.x), float(f[i].touch.y - f[i - 1].touch.y)) <= 7.5f);
+    }
+    CHECK(f.back().touch == (TouchPoint{true, 128, 56}));
+    raw.ry = 0.0f;  // the stick springs back, RT still held: the aim stays
+    f = r.run(raw, 5);
+    CHECK(f.back().touch == (TouchPoint{true, 128, 56}));
+    raw.rt = 0.0f;  // (held there long enough for the game to see it: up at once - the shot where it was aimed)
+    f = r.run(raw, 6);
+    CHECK(last_on(f) == -1);
+    // the next hold, the stick idle: the facing again
+    raw.rt = 1.0f;
+    r.run(raw, 2);
+    CHECK(r.run(raw).touch == (TouchPoint{true, 128, 136}));
+}
+
+void test_radial_mouse_and_a() {
+    Rig r;
+    r.ctx = radial_ctx();
+    AimRaw raw;
+    raw.mouse_valid = true, raw.mouse_x = 128 + 30, raw.mouse_y = 96 - 40;  // (3, -4): 5 apart
+    CHECK(!r.run(raw).touch.on);
+    raw.mouse_left = true;
+    CHECK(r.run(raw).touch == (TouchPoint{true, 152, 64}));  // the radius the mouse's way
+    raw.mouse_left = false;
+    r.run(raw, 6);
+    // A as the use button; with the right stick idle, the left one aims
+    Rig a;
+    a.ctx = radial_ctx();
+    AimRaw ra;
+    ra.a_held = true, ra.lx = -1.0f;
+    CHECK(a.run(ra).touch == (TouchPoint{true, 88, 96}));
+}
+
+void test_radial_whirlwind_blows() {
+    Rig r;
+    r.ctx = radial_ctx();
+    r.ctx.needs_mic = true;
+    r.tune.blow_frames = 30;
+    AimRaw raw;
+    raw.rt = 1.0f;
+    r.run(raw, 5);
+    raw.rt = 0.0f;
+    const auto f = r.run(raw, 40);
+    int blows = 0, i = 0;
+    while (i < int(f.size()) && f[i].blow) {
+        CHECK(f[i].touch.on);  // the pen down while it blows
+        blows++, i++;
+    }
+    CHECK(blows == 30);
+    CHECK(!f[i + 1].touch.on);
+    for (const AimOut& o : f) CHECK(!o.blow || o.touch.on);
+}
+
+void test_radial_bombs_throw_and_drop() {
+    Rig r;
+    r.ctx = radial_ctx();
+    r.ctx.throws = true;
+    r.ctx.anchor_x = 100, r.ctx.anchor_y = 100;
+    AimRaw raw;
+    raw.rt = 1.0f, raw.rx = 1.0f;  // all the way: the reach
+    auto f = r.run(raw, 12);
+    for (int i = 0; i < ntr::StrokeEmitter::kTap; i++) CHECK(f[i].touch == (TouchPoint{true, 172, 100}));
+    for (int i = ntr::StrokeEmitter::kTap; i < 12; i++) CHECK(!f[i].touch.on);  // (one tap a pull)
+    CHECK(f[0].hud.ring && f[0].hud.ring_r == 72.0f);
+    raw.rt = 0.0f, raw.rx = 0.0f, raw.lt = 1.0f;  // LT: a drop at his feet
+    f = r.run(raw, 8);
+    int on = 0;
+    for (const AimOut& o : f)
+        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 100, 104})), on++;
+    CHECK(on == ntr::StrokeEmitter::kTap);
+}
+
+void test_radial_b_cancels() {
+    Rig r;
+    r.ctx = radial_ctx();
+    AimRaw raw;
+    raw.rt = 1.0f;
+    r.run(raw, 4);
+    raw.b_pressed = true;
+    r.run(raw);
+    raw.b_pressed = false;
+    const auto f = r.run(raw, 8);  // RT still held: nothing until it is let go
+    CHECK(last_on(f) <= 1);
+    CHECK(!f.back().touch.on);
+    raw.rt = 0.0f;
+    r.run(raw, 3);
+    raw.rt = 1.0f;
+    CHECK(r.run(raw).touch.on);
+}
+
 }  // namespace
 
 int main() {
     test_names_and_speeds();
     test_none_passes_through();
     test_mouse_mapping_every_aspect();
+    test_radial_facing_and_release();
+    test_radial_stick_turns_and_is_kept();
+    test_radial_mouse_and_a();
+    test_radial_whirlwind_blows();
+    test_radial_bombs_throw_and_drop();
+    test_radial_b_cancels();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
