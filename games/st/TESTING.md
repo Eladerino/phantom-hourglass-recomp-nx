@@ -105,6 +105,25 @@ app caps the resolution at 4x. 1% low = the frame rate of the slowest 1% of fram
 the V30, 4x runs faster than 2x: the heavier load makes the phone raise its CPU and GPU clocks (fast cores ~1.9 GHz and
 the GPU at ~670 MHz at 4x, against ~1.2 GHz and 257 MHz at 2x).
 
+## PC minimap (to check by hand)
+
+The corner minimap on PC (`engine/frontend/src/minimap.hpp`, `test_minimap`). Scripted runs ignore live input, so these
+are by hand, in both games, on a CI build:
+
+- **First run:** it shows bottom left with a thin white frame; Tab or L3 swaps what it shows; it hides with both
+  screens (F2), in cutscenes and on the single-screen flute; it moves above dialogue boxes; F6 turns it off and on.
+- **Mouse:** a click on it swaps the screens; a drag moves it and stops at the window's edges; a drag from a corner and
+  the wheel over it size it (0.5x to 2.5x); a click on it over the touch screen does not move Link or the train; a
+  stylus drag that starts on the touch screen passes under it normally.
+- **Window:** resizing the window and toggling fullscreen keep it in its place and on screen.
+- **Controller:** Select + Start → Display → Move and resize minimap. The frame turns blue with corner grips and a hint
+  line; the left stick, D-pad or arrows move it, L / R, the triggers, the right stick or `-` / `=` size it; B, Start or
+  Esc put it back; Y or R reset it; A or Enter keep it. The game reacts to none of these presses, the closing A
+  included; it stays shown during a cutscene while editing.
+- **Restart:** its place, size and on / off are kept (`minimap=` and `minimap_place=` in `settings.ini`).
+- **Widescreen on:** the frame matches the picture exactly. **Software renderer:** it shows, but does not hide in
+  cutscenes (as on the phone).
+
 ## Known issues
 
 - **Continue with a dialogue box open (widescreen):** the train lever and the Menu button stay in the 4:3 middle until

@@ -26,6 +26,11 @@ add_executable(test_button_map ${NTR_ENGINE_DIR}/tests/test_button_map.cpp ${NTR
 target_include_directories(test_button_map PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME button_map COMMAND test_button_map)
 
+# The PC minimap's place and mouse (frontend/src/minimap.hpp, header only): placement, clamp, settings text, drag/resize.
+add_executable(test_minimap ${NTR_ENGINE_DIR}/tests/test_minimap.cpp)
+target_include_directories(test_minimap PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME minimap COMMAND test_minimap)
+
 # Button actions: what the game still sees of the buttons, and the pointer on the game's screens (no game needed).
 add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/ph_actions.cpp)
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)

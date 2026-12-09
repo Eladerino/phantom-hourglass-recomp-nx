@@ -27,7 +27,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kStick, kLanguage,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage,
              kPadPlay, kPadMode, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -46,7 +46,7 @@ constexpr int kCaptureBlow = ntr::kDsButtons, kCaptureLid = ntr::kDsButtons + 1,
 // The category a Settings row is in (-1: on every one).
 int row_category(int row) {
     switch (row) {
-        case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: return 0;
+        case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
         case kStick: case kLanguage: return 2;
         case kPadPlay: case kPadMode: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
@@ -132,6 +132,10 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kFps] = {"FPS counter", {"Off", "Top L", "Top R", "Bot L", "Bot R"}, s.fps ? s.fps_corner + 1 : 0,
                {true, true, true, true, true}, {}, {}};
     r[kFullscreen] = {"Fullscreen", {"Off", "On"}, s.fullscreen ? 1 : 0, {true, true}, {}, {}};
+    // The minimap (minimap.hpp; F6): the screen not shown, small in a corner. The mouse moves it anytime; the button
+    // closes the menu into its edit mode for a controller (not with both screens shown: no minimap then).
+    r[kMinimap] = {"Minimap (F6)", {"Off", "On"}, s.minimap ? 1 : 0, {true, true}, {}, {}};
+    r[kMinimapEdit] = {"", {"Move and resize minimap"}, -1, {s.minimap && s.layout != ntr::Layout::Both}, {}, {}};
     r[kStick] = {"Gamepad's left stick", {"D-pad", "Analog"}, s.stick ? 1 : 0, {true, true}, {}, {}};
     {
         const int* codes = s.europe ? kEurLanguages : kUsaLanguages;
@@ -322,6 +326,10 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             if (choice) s.fps_corner = choice - 1;
             break;
         case kFullscreen: s.fullscreen = choice == 1; break;
+        case kMinimap: s.minimap = choice == 1; break;
+        case kMinimapEdit:
+            if (!s.minimap || s.layout == ntr::Layout::Both) return MenuResult::None;
+            return MenuResult::MinimapEdit;
         case kStick: s.stick = choice == 1; break;
         case kLanguage: s.language = (s.europe ? kEurLanguages : kUsaLanguages)[choice]; break;
         case kPadPlay:
@@ -429,7 +437,8 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
     if (key == SDL_SCANCODE_LEFT) return step(-1);
     if (key == SDL_SCANCODE_RIGHT) return step(1);
     if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_SPACE) {
-        if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset || selected == kKeyReset)
+        if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset || selected == kKeyReset ||
+            selected == kMinimapEdit)
             return choose(selected, 0, s);  // (buttons)
         return step(1);
     }
