@@ -47,6 +47,7 @@ struct MenuState {
     bool hd_text = false;      // HD vector dialogue text (Inter Bold TrueType font)
     bool unpaced = false;      // developer option (testing only): no frame limit; not saved
     bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
+    bool minimap = true;       // the screen not shown, small in a corner (minimap.hpp); its row also opens its edit mode
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (Buttons category)
     int pad_mode = 0;          // the controls: 0 Auto (a controller in use: the pointer, no on-screen buttons), 1 Controller, 2 Touch
     int pointer_speed = 1;     // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
@@ -59,7 +60,8 @@ struct MenuState {
     ntr::dev::State dev;
 };
 
-enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev };
+enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,
+                        MinimapEdit };  // (MinimapEdit: "Move and resize minimap", the menu closes into that mode)
 
 class Menu {
 public:
