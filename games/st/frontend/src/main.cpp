@@ -75,6 +75,8 @@
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "touch_seq.hpp"
+#include "vehicle_input.hpp"
 #include "st_actions.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
@@ -475,6 +477,10 @@ struct Shared {
     std::atomic<int> stick_x{0}, stick_y{0};  // where it is, -1000..1000 (y down)
     std::atomic<bool> pad_play{false};       // Button actions (st_actions.hpp): on, and the ROM not patched
     std::atomic<int> pointer_stick_x{0}, pointer_stick_y{0};  // the stick for the pointer (always, -1000..1000)
+    // Vehicle controls (vehicle_input.hpp): the pads' other axes and the mouse's motion, read for the vehicle modules.
+    std::atomic<int> right_x{0}, right_y{0};      // right stick, -1000..1000 (y down): the farthest pushed of every pad
+    std::atomic<int> trigger_l{0}, trigger_r{0};  // 0..1000, the farthest pulled
+    std::atomic<int> mouse_dx{0}, mouse_dy{0};    // relative mouse motion not yet taken by the game thread, 1/256 px
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
@@ -627,6 +633,24 @@ public:
                 if (st.blow) blow = true;
             }
         }
+        // A touch sequence in progress (touch_seq.hpp: the vehicle controls' taps and drags) comes first: nothing else
+        // touches the screen until it ends, so a finger or the pointer cannot break a drag half way.
+        const bool seq_busy = seq_.busy();
+        const ntr::TouchPoint seq_touch = seq_.resolve({});
+        if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
+        // The vehicle controls' input (vehicle_input.hpp), taken every frame: nothing uses it on foot, but the mouse's
+        // motion would pile up.
+        vraw_ = {};
+        {
+            const float mdx = float(s_.mouse_dx.exchange(0)) / 256.0f, mdy = float(s_.mouse_dy.exchange(0)) / 256.0f;
+            if (live) {
+                vraw_.lx = float(s_.pointer_stick_x.load()) / 1000.0f;
+                vraw_.ly = float(s_.pointer_stick_y.load()) / 1000.0f;
+                vraw_.rx = float(s_.right_x.load()) / 1000.0f, vraw_.ry = float(s_.right_y.load()) / 1000.0f;
+                vraw_.lt = float(s_.trigger_l.load()) / 1000.0f, vraw_.rt = float(s_.trigger_r.load()) / 1000.0f;
+                vraw_.mouse_dx = mdx, vraw_.mouse_dy = mdy;
+            }
+        }
         // Button actions (st_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (st_pad.cpp, st::set_buttons below); the game itself no longer sees them as buttons, but for Select's
         // screens (Layout). Where Link cannot move (the game's screens, a conversation, the train), the pointer on the
@@ -724,6 +748,7 @@ public:
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
         rt_->set_buttons(held, pressed);
+        if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
         if (touching)
             rt_->touch(std::clamp(tx, 0, kW - 1), std::clamp(ty, 0, kH - 1));
         else
@@ -1239,6 +1264,8 @@ private:
     uint64_t fps_since_ = 0, fps_frames_ = 0;  // (the FPS counter)
     std::chrono::steady_clock::time_point next_{};
     ntr::GlPresenter* gl_ = nullptr;  // (null: the phone's fallback, the main thread draws)
+    ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
+    ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
@@ -2542,6 +2569,26 @@ int main(int argc, char** argv) {
             }
             shared.pointer_stick_x = menu_open ? 0 : int(std::clamp(px, -1.0f, 1.0f) * 1000.0f);
             shared.pointer_stick_y = menu_open ? 0 : int(std::clamp(py, -1.0f, 1.0f) * 1000.0f);
+        }
+        {  // (the vehicle controls': nothing reads them on foot)
+            float rx = 0, ry = 0, tl = 0, tr = 0;
+            for (SDL_Gamepad* p : pads) {
+                const float gx = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTX) / 32767.0f;
+                const float gy = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHTY) / 32767.0f;
+                if (std::hypot(gx, gy) > std::hypot(rx, ry)) rx = gx, ry = gy;
+                tl = std::max(tl, SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 32767.0f);
+                tr = std::max(tr, SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 32767.0f);
+            }
+            shared.right_x = menu_open ? 0 : int(std::clamp(rx, -1.0f, 1.0f) * 1000.0f);
+            shared.right_y = menu_open ? 0 : int(std::clamp(ry, -1.0f, 1.0f) * 1000.0f);
+            shared.trigger_l = menu_open ? 0 : int(std::clamp(tl, 0.0f, 1.0f) * 1000.0f);
+            shared.trigger_r = menu_open ? 0 : int(std::clamp(tr, 0.0f, 1.0f) * 1000.0f);
+            float mdx = 0, mdy = 0;
+            SDL_GetRelativeMouseState(&mdx, &mdy);  // (since the last call: taken every loop, kept while playing)
+            if (!menu_open) {
+                shared.mouse_dx.fetch_add(int(std::lround(mdx * 256.0f)));
+                shared.mouse_dy.fetch_add(int(std::lround(mdy * 256.0f)));
+            }
         }
         shared.fast_forward = !menu_open && keys[SDL_SCANCODE_GRAVE];
         // The microphone: M, or the right stick's click, is generated noise (shouting); N plays the bundled blow sample.
