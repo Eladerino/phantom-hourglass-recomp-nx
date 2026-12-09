@@ -778,7 +778,14 @@ public:
             if (choice_.active) vraw_.lx = vraw_.ly = 0.0f;
         }
         ntr::Pointer::Input pin;
-        pin.needed = pointer_on && !cutscene && !(dialogue && s_.choice_select.load()) && (!link_free || item);
+        // Scenes are the choice selector's (Choices with D-pad on): no pointer in a cutscene or a conversation, nor in
+        // the moments around them where Link still cannot move (between two pages, a conversation's last words, the
+        // frames before he is free again). It comes up by itself only once Link has been held a moment with no
+        // scene (a game screen: the menu, the map, the Collection), or at once with an item out, or the right stick.
+        const bool scene = cutscene || (dialogue && s_.choice_select.load());
+        scene_quiet_ = scene || link_free ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
+        const bool settled = !s_.choice_select.load() || scene_quiet_ >= kSceneSettle;
+        pin.needed = pointer_on && !scene && ((!link_free && settled) || item);
         pin.can_summon = pointer_on && live;
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         if (live) {
@@ -1446,6 +1453,8 @@ private:
     bool last_blow_ = false;        // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
+    static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
+    int scene_quiet_ = 0;                    // ... so far
     // The debug log (pad-debug.txt): the touch screen's text boxes while a message box is open and the answers found
     // among them, each time either changes - to check find_choices against the game's choices.
     void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,

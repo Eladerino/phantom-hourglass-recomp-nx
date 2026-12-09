@@ -755,7 +755,7 @@ public:
         // open (the map drawing or the world map: the touch screen is played there). The pointer stays away then, as
         // in a cutscene; the choice selector has its messages and choices.
         // (on the train only a message's box counts, as wide as the screen nearly: not the train's own labels)
-        bool dialogue = false;
+        bool dialogue = false, talking = false;  // (talking: Link in his talk states, words shown or not)
         if (!link_free) {
             bool text = false, message = false;
             for (int layer = 0; layer < 2; layer++) {
@@ -765,7 +765,8 @@ public:
             }
             uint32_t vptr = 0;
             const int state = link_state(vptr);
-            dialogue = text && (state == kDemo3 || state == kDemo4 || (train && message)) && !map_open();
+            talking = (state == kDemo3 || state == kDemo4) && !map_open();
+            dialogue = text && (talking || (train && message)) && !map_open();
         }
         if (dialogue != last_dialogue_ && st::pad_debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
@@ -808,7 +809,14 @@ public:
         }
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
         ntr::Pointer::Input pin;
-        pin.needed = pointer_on && !cutscene && !(dialogue && s_.choice_select.load()) && (!link_free || item);
+        // Scenes are the choice selector's (Choices with D-pad on): no pointer in a cutscene or a conversation, nor in
+        // the moments around them where Link still cannot move (between two pages, a conversation's last words, the
+        // frames before he is free again). It comes up by itself only once Link has been held a moment with no
+        // scene (a game screen: the menu, the map, the Collection), or at once with an item out, or the right stick.
+        const bool scene = (cutscene || dialogue || talking) && (cutscene || s_.choice_select.load());
+        scene_quiet_ = scene || link_free ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
+        const bool settled = !s_.choice_select.load() || scene_quiet_ >= kSceneSettle;
+        pin.needed = pointer_on && !scene && ((!link_free && settled) || item);
         pin.can_summon = pointer_on && live && !train;
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
         pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
@@ -1567,6 +1575,8 @@ private:
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
+    static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
+    int scene_quiet_ = 0;                    // ... so far
     // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
     // them, each time either changes - to check find_choices against the game's choices.
     void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,
