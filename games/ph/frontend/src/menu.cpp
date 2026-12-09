@@ -27,7 +27,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kSize, kWide, kFps, kFullscreen, kStick, kLanguage,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kStick, kLanguage,
              kPadPlay, kPadMode, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -46,7 +46,7 @@ constexpr int kCaptureBlow = ntr::kDsButtons, kCaptureLid = ntr::kDsButtons + 1,
 // The category a Settings row is in (-1: on every one).
 int row_category(int row) {
     switch (row) {
-        case kScreen: case kPicture: case kHdText: case kSubtitles: case kSize: case kFps: case kFullscreen: return 0;
+        case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
         case kStick: case kLanguage: return 2;
         case kPadPlay: case kPadMode: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
@@ -105,7 +105,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r.resize(kRowCount);
     r[kCategory] = {"", {kCategoryNames, kCategoryNames + kCategories}, category, std::vector<bool>(kCategories, true), {}, {}};
     r[kScreen] = {"Screen", {"Touch", "Top", "Both"}, int(s.layout), {true, true, true}, {}, {}};
-    r[kRenderer] = {"Renderer", {"Software", "GPU", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
+    r[kRenderer] = {"Renderer", {"Software", "OpenGL", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
                     {true, !s.gpu_failed, !s.gpu_failed}, {}, {}};
     {
         int chosen = 0;
@@ -123,7 +123,6 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kPicture] = {"Picture", {"Sharp", "Smooth"}, s.smooth ? 1 : 0, {true, true}, {}, {}};
     r[kHdText] = {"HD text", {"Off", "On"}, s.hd_text ? 1 : 0, {true, true}, {}, {}};
     r[kSubtitles] = {"Top text on touch", {"Off", "On"}, s.subtitles ? 1 : 0, {true, true}, {}, {}};
-    r[kSize] = {"Picture size", {"Fit", "Stretch"}, s.stretch ? 1 : 0, {true, true}, {}, {}};
     {
         int chosen = 0;
         for (int i = 1; i < 4; i++)
@@ -313,7 +312,6 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kPicture: s.smooth = choice == 1; break;
         case kHdText: s.hd_text = choice == 1; break;
         case kSubtitles: s.subtitles = choice == 1; break;
-        case kSize: s.stretch = choice == 1; break;
         case kWide:
             if (choice != 0 && !s.gpu) return MenuResult::None;
             s.wide = choice != 0;
@@ -772,6 +770,33 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
         for (int l = 0; l < kKeyHelpLines; l++)
             if (help_shown(l))
                 gl.text(p.x + pad, g.help_y + float(l) * 18 * ui, size, lines[size_t(l)],
+                    capture == 2 * l || capture == 2 * l + 1 ? kAccent : kHint);
+    }
+    if (category == kKeyboardCategory && g.help_y > 0) {
+        std::vector<std::string> lines;
+        size_t longest = 1;
+        auto key_entry = [&](int idx) -> std::string {
+            const char* label = idx == kCaptureBlow ? "Blow" : idx == kCaptureLid ? "Lid" : ntr::kDsButtonNames[idx];
+            const int sc = idx == kCaptureBlow ? s.buttons.blow_key
+                         : idx == kCaptureLid ? s.buttons.lid_key
+                         : s.buttons.key[size_t(idx)];
+            std::string item = std::string(label) + "  " + (sc ? SDL_GetScancodeName(SDL_Scancode(sc)) : "-");
+            if (idx == ntr::kDsSelect && s.buttons.select_key2)
+                item += std::string(", ") + SDL_GetScancodeName(SDL_Scancode(s.buttons.select_key2));
+            if (idx == kCaptureBlow && s.buttons.blow_key == SDL_SCANCODE_M &&
+                ntr::key_bits(s.buttons, SDL_SCANCODE_N) == 0 && s.buttons.lid_key != SDL_SCANCODE_N)
+                item += ", N";
+            item.resize(std::max<size_t>(item.size(), 21), ' ');
+            return item;
+        };
+        for (int l = 0; l < kKeyHelpLines; l++) {
+            std::string line = key_entry(2 * l) + key_entry(2 * l + 1);
+            longest = std::max(longest, line.size());
+            lines.push_back(line);
+        }
+        const float size = std::min(13 * ui, (p.w - 2 * pad) / float(longest));
+        for (int l = 0; l < kKeyHelpLines; l++)
+            gl.text(p.x + pad, g.help_y + float(l) * 18 * ui, size, lines[size_t(l)],
                     capture == 2 * l || capture == 2 * l + 1 ? kAccent : kHint);
     }
     std::string waiting;

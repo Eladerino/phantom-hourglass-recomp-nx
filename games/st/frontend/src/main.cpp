@@ -81,13 +81,14 @@
 #include "st_stick.hpp"
 #include "st_hooks.hpp"
 #include "st_text.hpp"
+#include "st_warp.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
 #include "st_actions.hpp"
+#include "menu.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
-#include "menu.hpp"
 #ifdef ST_PC_SETUP
 #include <thread>
 
@@ -287,7 +288,6 @@ struct Settings {
     int scale = 4;        // its internal resolution
     int slot = 1;         // the save state slot chosen (1-12)
     int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    bool stretch = false; // the picture stretched over the whole window (else the DS's shape, with bars)
     bool stick = false;   // the analog stick moves Link (a gamepad's left stick, the phone's on-screen stick)
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
@@ -320,7 +320,6 @@ Settings load_settings(const fs::path& p) {
         else if (k == "scale") s.scale = std::atoi(v.c_str());
         else if (k == "slot") s.slot = std::clamp(std::atoi(v.c_str()), 1, kSlots);
         else if (k == "fps_corner") s.fps_corner = std::clamp(std::atoi(v.c_str()), 0, 3);
-        else if (k == "stretch") s.stretch = v == "1";
         else if (k == "stick") s.stick = v == "1";
         else if (k == "wide") s.wide = v == "1";
         else if (k == "wide_mode") s.wide_mode = std::clamp(std::atoi(v.c_str()), 1, 3);
@@ -335,7 +334,13 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
-        else if (k == "language") {
+        else if (k == "blow_key") {
+            const int sc = std::atoi(v.c_str());
+            if (sc >= 0 && sc < 512) s.buttons.blow_key = sc;
+        } else if (k == "lid_key") {
+            const int sc = std::atoi(v.c_str());
+            if (sc >= 0 && sc < 512) s.buttons.lid_key = sc;
+        } else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
         }
@@ -357,7 +362,6 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "scale=" << s.scale << "\n";
     f << "slot=" << s.slot << "\n";
     f << "fps_corner=" << s.fps_corner << "\n";
-    f << "stretch=" << (s.stretch ? 1 : 0) << "\n";
     f << "stick=" << (s.stick ? 1 : 0) << "\n";
     f << "wide=" << (s.wide ? 1 : 0) << "\n";
     f << "wide_mode=" << s.wide_mode << "\n";
@@ -371,6 +375,8 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
+    f << "blow_key=" << s.buttons.blow_key << "\n";
+    f << "lid_key=" << s.buttons.lid_key << "\n";
     f << "language=" << language_name(s.language) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set)
 }
@@ -1050,7 +1056,7 @@ private:
         bool flute_single = false;
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
-                                                           ntr::second::layer(), view.stretch, extra,
+                                                           ntr::second::layer(), false, extra,
                                                            dual_3d_ ? 2 : frame.wide_layer);
             v = d.views;
             const int sl = d.second_layer;
@@ -1066,9 +1072,9 @@ private:
             flute_single = s_.flute_active.load() && (ntr::pad::flute_single.load() != 0) && shown != Layout::Both &&
                            !dual_3d_;
             if (flute_single)
-                v = ntr::compute_flute_views(float(w), float(h), view.stretch, extra, frame.wide_layer);
+                v = ntr::compute_flute_views(float(w), float(h), false, extra, frame.wide_layer);
             else
-                v = ntr::compute_views(float(w), float(h), shown, view.stretch, extra, dual_3d_ ? 2 : frame.wide_layer);
+                v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         gl_->begin(w, h);
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
@@ -1227,7 +1233,6 @@ private:
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),
                              view.slot, times_};
             ms.fps_corner = view.fps_corner;
-            ms.stretch = view.stretch;
             ms.resume_time = resume_time_;
             ms.stick = view.stick;
             ms.wide = view.wide;
@@ -1956,10 +1961,10 @@ int run_launcher(const fs::path& base, const fs::path& data_dir, fs::path& rom_p
 
 int main(int argc, char** argv) {
     // ---- arguments ----
-    fs::path rom_path, save_path, data_dir, script_path, module_path = ntr::default_module_path();
+    fs::path rom_path, save_path, data_dir, script_path, load_state_arg, module_path = ntr::default_module_path();
     uint64_t exit_after = 0;
     int pad_mode_arg = -1;  // --pad-mode
-    bool fullscreen_arg = false, unpaced = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
+    bool fullscreen_arg = false, unpaced = false, dev_arg = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
     bool fps_probe_arg = false, hd_text_arg = false, setup_arg = false, no_launcher_arg = false;
     int migrate_arg = 0;
     Migration migration;
@@ -1968,8 +1973,6 @@ int main(int argc, char** argv) {
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2;
-    bool dev_arg = false;
-    fs::path load_state_arg;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool has = i + 1 < argc;
@@ -2212,6 +2215,12 @@ int main(int argc, char** argv) {
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
                                                        : std::vector<ntr::dev::TestState>{};
     [[maybe_unused]] ntr::dev::State dev_pick;  // (the Dev category's choices: the test state)
+    ntr::pad::dev_enabled.store(dev);
+    if (dev) {  // (the Android menu's list of test states)
+        std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+        ntr::pad::test_states_list.clear();
+        for (const ntr::dev::TestState& t : test_states) ntr::pad::test_states_list.push_back(t.label);
+    }
     shared.debug_about = std::string(known->game_code) + " " + known->description + "  build " +
 #ifdef ST_BUILD_LABEL
                          ST_BUILD_LABEL;
@@ -2347,7 +2356,6 @@ int main(int argc, char** argv) {
         ntr::MenuState ms{settings.layout, settings.gpu, settings.scale, settings.smooth, settings.fps,
                          settings.fullscreen, shared.gpu_failed.load(), settings.slot, slot_times(shared.state_dir)};
         ms.fps_corner = settings.fps_corner;
-        ms.stretch = settings.stretch;
         ms.resume_time = resume_time(shared.state_dir);
         ms.stick = settings.stick;
         ms.wide = settings.wide;
@@ -2390,7 +2398,7 @@ int main(int argc, char** argv) {
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
         settings.smooth = ms.smooth, settings.fps = ms.fps, settings.slot = ms.slot;
-        settings.fps_corner = ms.fps_corner, settings.stretch = ms.stretch;
+        settings.fps_corner = ms.fps_corner;
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
@@ -2702,12 +2710,15 @@ int main(int argc, char** argv) {
             shared.pointer_stick_y = menu_open ? 0 : int(std::clamp(py, -1.0f, 1.0f) * 1000.0f);
         }
         shared.fast_forward = !menu_open && keys[SDL_SCANCODE_GRAVE];
-        // The microphone: M, or the right stick's click, is generated noise (shouting); N plays the bundled blow sample.
         bool pad_blow = false;
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) { pad_blow = true; break; }
-        shared.blow = (!menu_open && keys[SDL_SCANCODE_M]) || pad_blow || ntr::pad::blow.load();
-        shared.blow_sample = (!menu_open && keys[SDL_SCANCODE_N]) || ntr::pad::blow_sample.load();
+        const bool key_blow = !menu_open && settings.buttons.blow_key > 0 && keys[settings.buttons.blow_key];
+        const bool secondary_n_blow = !menu_open && settings.buttons.blow_key == SDL_SCANCODE_M &&
+                                      key_bit(settings.buttons, SDL_SCANCODE_N) == 0 &&
+                                      settings.buttons.lid_key != SDL_SCANCODE_N && keys[SDL_SCANCODE_N];
+        shared.blow = key_blow || pad_blow || ntr::pad::blow.load();
+        shared.blow_sample = secondary_n_blow || key_blow || ntr::pad::blow_sample.load();
         int pipe = ntr::pad::flute_pipe.load();
         if (pipe < 0 && shared.flute_active.load() && !menu_open) {
             constexpr SDL_Scancode kPipeKeys[6] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3,
@@ -2720,8 +2731,9 @@ int main(int argc, char** argv) {
             }
         }
         shared.flute_pipe = pipe;
-        // The lid: closed while C is held (or the pad's Lid button is on).
-        ntr::set_lid_closed((!menu_open && keys[SDL_SCANCODE_C]) || ntr::pad::lid.load());
+        // The lid: closed while Lid key is held (or the pad's Lid button is on).
+        ntr::set_lid_closed((!menu_open && settings.buttons.lid_key > 0 && keys[settings.buttons.lid_key]) ||
+                            ntr::pad::lid.load());
         // Choices from the Android app's on-screen pad and menu.
         bool changed = false;
         bool video = false;
@@ -2749,7 +2761,47 @@ int main(int argc, char** argv) {
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
             changed = true;
         }
-        if (const int want = ntr::pad::stretch.exchange(-1); want >= 0) settings.stretch = want != 0, changed = true;
+        if (ntr::pad::key_map_new.exchange(false)) {
+            std::lock_guard<std::mutex> lock(ntr::pad::key_map_mutex);
+            ntr::parse_key_map(ntr::pad::key_map_text, settings.buttons);
+            changed = true;
+        }
+        if (dev) {
+            ntr::pad::dev_enabled.store(true);
+            if (const int want = ntr::pad::debug_overlay_req.exchange(-1); want >= 0) shared.debug_overlay = (want != 0);
+            if (const int want = ntr::pad::debug_speed_req.exchange(-1); want >= 0 && want <= 3) shared.debug_speed = want;
+            if (const int want = ntr::pad::debug_hold_req.exchange(-1); want >= 0) shared.debug_hold = (want != 0);
+            if (ntr::pad::debug_step_req.exchange(0) > 0 && shared.debug_hold.load()) shared.debug_step = true;
+            if (ntr::pad::debug_save_req.exchange(false)) shared.state_save = kDebugSlot;
+            if (ntr::pad::debug_load_req.exchange(false)) shared.state_load = kDebugSlot;
+            if (ntr::pad::warp_cancel_req.exchange(false)) st::warp::disarm();
+            if (const int wc = ntr::pad::warp_arm_course_req.exchange(-1); wc >= 0) {
+                const int we = std::max(0, ntr::pad::warp_arm_exit_req.exchange(-1));
+                st::warp::arm(wc, we >> 8, we & 0xFF);
+            }
+            {
+                std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+                if (!ntr::pad::load_test_state_req.empty()) {
+                    const std::string req = std::move(ntr::pad::load_test_state_req);
+                    ntr::pad::load_test_state_req.clear();
+                    test_states = ntr::dev::list_test_states(data_dir);
+                    for (const auto& t : test_states) {
+                        if (t.label == req || t.file.filename().string() == req) {
+                            std::lock_guard<std::mutex> sl(shared.test_state_mutex);
+                            shared.test_state_load = t.file;
+                            break;
+                        }
+                    }
+                }
+                if (ntr::pad::test_states_list.empty()) {
+                    for (const auto& t : test_states) ntr::pad::test_states_list.push_back(t.label);
+                }
+                ntr::pad::warp_armed_text = st::warp::armed() ? "Armed" : "";
+            }
+            ntr::pad::debug_overlay_state.store(shared.debug_overlay.load());
+            ntr::pad::debug_speed_state.store(shared.debug_speed.load());
+            ntr::pad::debug_hold_state.store(shared.debug_hold.load());
+        }
         if (const int want = ntr::pad::wide_mode.exchange(-1); want >= 0 && want <= 3) {
             const bool on = want != 0;
             const int mode = on ? want : settings.wide_mode;
@@ -2770,8 +2822,6 @@ int main(int argc, char** argv) {
             if (std::find(std::begin(kScales), std::end(kScales), want & 0xFF) != std::end(kScales)) settings.scale = want & 0xFF;
             changed = video = true;
         }
-        if (const int want = ntr::pad::compute.exchange(-1); want >= 0 && (want != 0) != settings.compute)
-            settings.compute = want != 0, changed = video = true;
         ntr::pad::gpu_failed = shared.gpu_failed.load();
         if (ntr::pad::resume_request.exchange(false)) {  // (the phone's Quit, before it ends the app)
             shared.resume_done = false;
@@ -2799,16 +2849,16 @@ int main(int argc, char** argv) {
             int sw = 0, sh = 0;
             ntr::second::size(sw, sh);
             const ntr::DualViews d = ntr::compute_views_dual(float(win_pw), float(win_ph), float(sw), float(sh),
-                                                           ntr::second::layer(), settings.stretch, wide_extra, wide_layer);
+                                                           ntr::second::layer(), false, wide_extra, wide_layer);
             views = d.views;
             float sx = 0, sy = 0;  // a finger on the second display, when it shows the touch screen (the AYN Thor)
             if (d.second_layer == 1 && !menu_open && ntr::second::finger(sx, sy) && d.second.w > 0 && d.second.contains(sx, sy))
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
         } else if (flute_single) {
-            views = ntr::compute_flute_views(float(win_pw), float(win_ph), settings.stretch, wide_extra, wide_layer);
+            views = ntr::compute_flute_views(float(win_pw), float(win_ph), false, wide_extra, wide_layer);
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            views = ntr::compute_views(float(win_pw), float(win_ph), shown, settings.stretch, wide_extra, wide_layer);
+            views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
         }
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
             on_touch = true, touch_rect = views.bottom;

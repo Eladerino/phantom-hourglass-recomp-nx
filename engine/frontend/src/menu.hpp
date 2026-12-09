@@ -34,7 +34,6 @@ struct MenuState {
     int slot = 1;              // the save state slot chosen (1-12)
     std::array<std::string, kStateSlots> slot_time{};  // when each slot was saved ("" = empty)
     int fps_corner = 1;        // the FPS counter's corner of the picture (0 top left .. 3 bottom right)
-    bool stretch = false;      // the picture stretched over the window
     std::string resume_time;   // when the resume state (Continue) was written ("" = none)
     bool stick = false;        // a gamepad's left stick moves Link as an analog stick (else it is the D-pad)
     bool wide = false;         // widescreen (GPU and Compute renderers)

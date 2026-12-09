@@ -112,7 +112,7 @@ if(ANDROID)
     VERBATIM)
 
   add_library(st_main SHARED
-    ${ST_DIR}/frontend/src/main.cpp ${ST_DIR}/frontend/src/st_game.cpp ${ST_DIR}/frontend/src/st_hooks.cpp
+    ${ST_DIR}/frontend/src/main.cpp ${ST_DIR}/frontend/src/st_game.cpp ${ST_DIR}/frontend/src/st_hooks.cpp ${ST_DIR}/frontend/src/st_warp.cpp
     ${ST_DIR}/frontend/src/st_stick.cpp ${ST_DIR}/frontend/src/st_pad.cpp ${ST_DIR}/frontend/src/st_text.cpp
     ${ST_DIR}/frontend/src/st_actions.cpp ${ST_DIR}/frontend/src/st_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp
     ${ST_HD_FONT_SRC}
