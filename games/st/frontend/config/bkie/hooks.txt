@@ -72,5 +72,6 @@ ov026 02102904 instead st_train_speed                # func_ov026_02102924: a Tr
 # Spirit Flute accessibility (st_hooks.cpp): exact pipe + built-in auto-blow override, virtual stylus hold, and optional Lokomo duet auto-pass.
 ov012 020b7ad4 instead st_flute_touch_active
 ov012 020b7eb4 before st_flute_update
+ov012 020b7768 before st_flute_screen        # the flute screen's update: r2 = the pipe played (the songs hear it)
 ov063 0215ea54 before st_duet_update
 ov063 0215e860 before st_duet_judge
