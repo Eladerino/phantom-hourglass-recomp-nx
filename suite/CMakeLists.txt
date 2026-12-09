@@ -114,6 +114,7 @@ if(ANDROID)
     ${ST_DIR}/frontend/src/main.cpp ${ST_DIR}/frontend/src/st_game.cpp ${ST_DIR}/frontend/src/st_hooks.cpp
     ${ST_DIR}/frontend/src/st_stick.cpp ${ST_DIR}/frontend/src/st_pad.cpp ${ST_DIR}/frontend/src/st_text.cpp
     ${ST_DIR}/frontend/src/st_actions.cpp
+    ${ST_DIR}/frontend/src/st_train.cpp
     ${ST_HD_FONT_SRC}
     ${NTR_ENGINE_SRC}/game_module.cpp ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp
     ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp

@@ -444,6 +444,13 @@ final class GameMenu {
      * The pad editor: a controller's buttons, as a preset (Nintendo: by position; Xbox: by label) or one DS button at
      * a time (tap it, then press the controller button it becomes). The same map as the PC's Buttons menu.
      */
+    /** The train's settings to the game (NativeInput.nativeSetTrainOptions), as saved. */
+    static void sendTrainOptions(SharedPreferences prefs) {
+        NativeInput.nativeSetTrainOptions((prefs.getBoolean("train_controls", true) ? 1 : 0)
+                | (prefs.getBoolean("reverse_detent", true) ? 2 : 0)
+                | (prefs.getBoolean("queued_switches", true) ? 4 : 0));
+    }
+
     private void padEditor(LinearLayout list) {
         final PadMap map = PadMap.parse(prefs.getString(PadMap.PREF, null));
         section(list, "Controller buttons");
@@ -452,6 +459,27 @@ final class GameMenu {
                     prefs.edit().putBoolean("pad_play", on).apply();
                     NativeInput.nativeSetPadPlay(on);
                 });
+        if (cfg.trainControls) {
+            toggle(list, "Train: D-pad gears and switch, X whistle", "On the train the D-pad's Up and Down move the "
+                    + "lever a notch, Left and Right slide the rail switch, X pulls the whistle, the triggers change "
+                    + "gear too and the right stick looks around. With Button actions.",
+                    prefs.getBoolean("train_controls", true), on -> {
+                        prefs.edit().putBoolean("train_controls", on).apply();
+                        sendTrainOptions(prefs);
+                    });
+            toggle(list, "Train: stop before reverse", "Stepping down stops at Stop; one more press a moment later "
+                    + "reverses, so braking never slips into reverse.",
+                    prefs.getBoolean("reverse_detent", true), on -> {
+                        prefs.edit().putBoolean("reverse_detent", on).apply();
+                        sendTrainOptions(prefs);
+                    });
+            toggle(list, "Train: choose the switch ahead", "Left or Right before a fork picks its branch; the switch "
+                    + "is slid when it comes up (USA release; elsewhere at once).",
+                    prefs.getBoolean("queued_switches", true), on -> {
+                        prefs.edit().putBoolean("queued_switches", on).apply();
+                        sendTrainOptions(prefs);
+                    });
+        }
         list.addView(label("Controls", "Auto: a controller in use brings the pointer for menus and hides the on-screen "
                 + "buttons; a touch brings them back. Controller: always (Select + Start opens this menu). Touch: never."));
         chips(list, new String[] {"Auto", "Controller", "Touch"}, prefs.getInt("pad_mode", 0), i -> {

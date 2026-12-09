@@ -38,3 +38,8 @@ add_test(NAME touch_seq COMMAND test_touch_seq)
 add_executable(test_vehicle_input ${NTR_ENGINE_DIR}/tests/test_vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_vehicle_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME vehicle_input COMMAND test_vehicle_input)
+
+# The train's controls (frontend/src/st_train.cpp): gears with the reverse detent, the queued switch, the whistle, the view.
+add_executable(test_train test_train.cpp ${NTR_GAME_DIR}/frontend/src/st_train.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_train PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME train COMMAND test_train)

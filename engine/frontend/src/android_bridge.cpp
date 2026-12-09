@@ -67,6 +67,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadPlay)(JNI
     ntr::pad::pad_play.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTrainOptions)(JNIEnv*, jclass, jint bits) {
+    ntr::pad::train_opts.store(bits & 7);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIEnv* env, jclass, jstring map) {
     const char* text = env->GetStringUTFChars(map, nullptr);
     {

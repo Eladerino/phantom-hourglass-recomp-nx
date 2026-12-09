@@ -67,8 +67,13 @@ For anyone who wants to join.
   Odin), *Touch* (never). Xbox button layout by default (the button labelled A is the DS's A); Nintendo is a choice.
   Select + Start (either first) opens or closes the menu on PC and Android; L3 swaps the screen shown. With one screen
   shown, the touch screen comes up while the pointer is in use.
-- Coming next: the train's gears on the triggers and a whistle button (the pointer works the lever and cord now),
-  and A turning a message's page (the pointer's A does now)
+- **Train controls** (Game settings, on by default, with Button actions): on the train Up / Down (or the triggers)
+  move the lever a notch, Left / Right slide the rail switch, X pulls the whistle (held: it keeps sounding), the right
+  stick (or the mouse with its right button held) looks around, and the stick's pointer with A still taps (the
+  cannon). *Stop before reverse*: stepping down stops at Stop, a press a moment later reverses. *Choose the switch
+  ahead*: Left / Right before a fork picks the branch, slid when the switch comes up (USA; Europe slides it at once
+  for now)
+- Coming next: A turning a message's page (the pointer's A does now)
 - Plays the USA 1.0 release, not 1.1 (see [Which versions work](#which-versions-work)). Your clean dump, the
   D-pad patch or the D-pad + QoL patch: one build plays all three (built from whichever you have: the D-pad + QoL
   build when the patch is there; the QoL changes come only with the QoL ROM)

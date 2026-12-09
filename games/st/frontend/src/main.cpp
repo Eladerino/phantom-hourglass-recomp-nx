@@ -72,6 +72,7 @@
 #include "st_stick.hpp"
 #include "st_hooks.hpp"
 #include "st_text.hpp"
+#include "st_train.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
@@ -287,6 +288,7 @@ struct Settings {
     bool subtitles = false; // replicate top-screen dialogue as subtitles on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
+    int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
@@ -320,6 +322,9 @@ Settings load_settings(const fs::path& p) {
         else if (k == "perf_log") s.perf_log = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
+        else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
+        else if (k == "reverse_detent") s.train = (s.train & ~2) | (v == "1" ? 2 : 0);
+        else if (k == "queued_switches") s.train = (s.train & ~4) | (v == "1" ? 4 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
@@ -356,6 +361,9 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
+    f << "train_controls=" << (s.train & 1) << "\n";
+    f << "reverse_detent=" << ((s.train >> 1) & 1) << "\n";
+    f << "queued_switches=" << ((s.train >> 2) & 1) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
@@ -481,6 +489,8 @@ struct Shared {
     std::atomic<int> right_x{0}, right_y{0};      // right stick, -1000..1000 (y down): the farthest pushed of every pad
     std::atomic<int> trigger_l{0}, trigger_r{0};  // 0..1000, the farthest pulled
     std::atomic<int> mouse_dx{0}, mouse_dy{0};    // relative mouse motion not yet taken by the game thread, 1/256 px
+    std::atomic<bool> mouse_right{false};         // the right mouse button held (the mouse turns the train's view then)
+    std::atomic<int> train{7};                    // the Train controls settings (Settings::train)
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
@@ -649,6 +659,7 @@ public:
                 vraw_.rx = float(s_.right_x.load()) / 1000.0f, vraw_.ry = float(s_.right_y.load()) / 1000.0f;
                 vraw_.lt = float(s_.trigger_l.load()) / 1000.0f, vraw_.rt = float(s_.trigger_r.load()) / 1000.0f;
                 vraw_.mouse_dx = mdx, vraw_.mouse_dy = mdy;
+                vraw_.mouse_right = s_.mouse_right.load();
             }
         }
         // Button actions (st_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
@@ -683,11 +694,16 @@ public:
         s_.flute_active.store(flute_active);
         ntr::pad::flute_active.store(flute_active);
         const bool flute = pointing && flute_active;
+        // The train's controls (st_train.hpp): on the train the D-pad and X are the lever, the switch and the whistle,
+        // not the pointer's (the stick still moves it: A taps there, the cannon).
+        const bool train_on = pad_play && (s_.train.load() & 1) && screen == st::actions::Screen::Train;
+        constexpr uint32_t kTrainKeys = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight | ntr::KeyX;
+        const uint32_t pointer_held = train_on ? held & ~kTrainKeys : held;
         const float pointer_sx = pointing && live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float pointer_sy = pointing && live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
         const st::actions::Pointer::Touch pt = pointer_.step(
-            pointing, flute ? held & ~kLeftRight : held, pressed, flute ? 0.0f : pointer_sx, flute ? 0.0f : pointer_sy,
+            pointing, flute ? pointer_held & ~kLeftRight : pointer_held, pressed, flute ? 0.0f : pointer_sx, flute ? 0.0f : pointer_sy,
             item || (pad_play && screen == st::actions::Screen::Train));
         const st::actions::Pointer::Touch ft = flute ? flute_.step(held, pointer_sx) : st::actions::Pointer::Touch{};
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
@@ -696,6 +712,33 @@ public:
         s_.pointer_shown = pointer_.visible(pointer_on);
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (pt.on && !touching) touching = true, tx = pt.x, ty = pt.y;
+        if (train_on) {
+            if (held & ntr::KeyUp) vraw_.buttons |= ntr::kVbGearUp;
+            if (held & ntr::KeyDown) vraw_.buttons |= ntr::kVbGearDown;
+            if (held & ntr::KeyLeft) vraw_.buttons |= ntr::kVbSwitchLeft;
+            if (held & ntr::KeyRight) vraw_.buttons |= ntr::kVbSwitchRight;
+            if (held & ntr::KeyX) vraw_.buttons |= ntr::kVbWhistle;
+            if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
+            const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
+            const st::train::Readback rb =
+                st::train::read(st::train::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
+            const int opts = s_.train.load();
+            train_.options().reverse_detent = (opts & 2) != 0;
+            train_.options().queued_switches = (opts & 4) != 0;
+            ntr::TouchPoint look;
+            train_.step(in, rb, seq_, look);
+            if (look.on && !touching) touching = true, tx = look.x, ty = look.y;
+            if (rb.valid != train_readback_ && st::pad_debug())
+                std::fprintf(stderr, "pad: train read back %s (frame %llu)\n", rb.valid ? "on" : "off", (unsigned long long)f);
+            train_readback_ = rb.valid;
+            train_hud_ = train_.hud();
+            on_train_ = true;
+        } else if (on_train_) {  // (off the train, or its controls turned off: the next trip starts afresh)
+            train_.reset();
+            vehicle_.reset();
+            seq_.cancel();
+            on_train_ = train_readback_ = false;
+        }
         st::set_flute_auto_duet(ntr::pad::flute_auto_duet.load());
         st::duet_frame();
         const int req_song = ntr::pad::flute_song.exchange(-1);
@@ -888,6 +931,24 @@ private:
         gl_->fill({cx - 0.5f * u, cy - 0.5f * u, 1.0f * u, 1.0f * u}, 0xFFFFFFFFu);
     }
 
+    // The train's controls' own cues (st_train.hpp), at the top middle of the touch screen (the game's own HUD is at
+    // its sides and bottom, and moves out to the edges in widescreen): the switch chosen for the next fork, and Stop
+    // held by the detent (one more step down reverses).
+    void draw_train_hud(const ntr::Rect& bottom, int extra) {
+        if (!on_train_) return;
+        std::string cue;
+        if (train_hud_.queued_switch < 0) cue = "< next switch";
+        else if (train_hud_.queued_switch > 0) cue = "next switch >";
+        if (train_hud_.gear == 0 && train_hud_.reverse_armed) cue += cue.empty() ? "Down: reverse" : "  Down: reverse";
+        if (cue.empty()) return;
+        float px = 0, py = 0;
+        ntr::from_ds(bottom, extra, 128.0f, 14.0f, px, py);
+        const float u = std::max(1.0f, bottom.h / 192.0f);  // one DS pixel
+        const float size = 7.0f * u, w = float(cue.size()) * size + 8.0f * u;  // (the font: one square a letter)
+        gl_->fill({px - w / 2, py - size / 2 - 3.0f * u, w, size + 6.0f * u}, 0xA0000000u);
+        gl_->text(px - w / 2 + 4.0f * u, py - size / 2, size, cue, 0xFFFFFFFFu);
+    }
+
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
     void start_save(int slot) {
         if (save_slot_) {  // (one at a time; the resume state right after)
@@ -1068,6 +1129,7 @@ private:
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
             }
             if (!flute_single) draw_pointer(v.bottom, layer_wide(1) ? extra : 0);
+            if (!flute_single) draw_train_hud(v.bottom, layer_wide(1) ? extra : 0);
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -1186,6 +1248,7 @@ private:
             ms.subtitles = view.subtitles;
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
+            ms.train = view.train;
             ms.pad_mode = view.pad_mode;
             ms.rom_patched = s_.rom_patched;
             ms.unpaced = ntr::pad::unpaced.load();
@@ -1266,6 +1329,11 @@ private:
     ntr::GlPresenter* gl_ = nullptr;  // (null: the phone's fallback, the main thread draws)
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
+    ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
+    st::train::Train train_;        // the train's controls (st_train.hpp)
+    ntr::VehicleHud train_hud_;     // ...what they show (draw_train_hud)
+    bool on_train_ = false;         // the train's controls ran last frame
+    bool train_readback_ = false;   // ...with the game's train read back
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
@@ -2043,6 +2111,7 @@ int main(int argc, char** argv) {
         return error_box(rom_path.string() + " is not a supported Spirit Tracks dump (USA: clean, D-pad, or D-pad + QoL; "
                          "Europe: Rev 0 or Rev 1).\nSHA-1 " +
                          rom_sha1), 1;
+    st::train::set_release(known->game_code, known->revision);
     st::set_ptbr_glyph_remap(known->region && std::strstr(known->region, "PT-BR") != nullptr);
     ntr::GameCode code;
     std::string error, module_rom;
@@ -2272,6 +2341,7 @@ int main(int argc, char** argv) {
         ms.subtitles = settings.subtitles;
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
+        ms.train = settings.train;
         ms.pad_mode = settings.pad_mode;
         ms.rom_patched = rom_patched;
         ms.unpaced = ntr::pad::unpaced.load();
@@ -2293,6 +2363,7 @@ int main(int argc, char** argv) {
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
+        settings.train = ms.train;
         settings.pad_mode = ms.pad_mode;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
@@ -2549,6 +2620,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) settings.stick = want != 0;
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
+        shared.train = settings.train;
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
             if (settings.stick) {
@@ -2585,6 +2657,7 @@ int main(int argc, char** argv) {
             shared.trigger_r = menu_open ? 0 : int(std::clamp(tr, 0.0f, 1.0f) * 1000.0f);
             float mdx = 0, mdy = 0;
             SDL_GetRelativeMouseState(&mdx, &mdy);  // (since the last call: taken every loop, kept while playing)
+            shared.mouse_right = !menu_open && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
             if (!menu_open) {
                 shared.mouse_dx.fetch_add(int(std::lround(mdx * 256.0f)));
                 shared.mouse_dy.fetch_add(int(std::lround(mdy * 256.0f)));
@@ -2632,6 +2705,7 @@ int main(int argc, char** argv) {
             changed = true;
         }
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
+        if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);

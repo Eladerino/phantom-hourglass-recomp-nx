@@ -30,6 +30,7 @@ std::atomic<int> wide_mode{-1};
 std::atomic<int> hd_text{-1};
 std::atomic<int> subtitles{-1};
 std::atomic<int> pad_play{-1};
+std::atomic<int> train_opts{-1};
 std::atomic<int> pad_mode{-1};
 std::mutex pad_map_mutex;
 std::string pad_map_text;

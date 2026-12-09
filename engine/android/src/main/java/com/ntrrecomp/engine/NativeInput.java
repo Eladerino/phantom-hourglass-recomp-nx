@@ -48,6 +48,8 @@ public final class NativeInput {
 
     /** Button actions: controller and on-screen buttons. */
     public static native void nativeSetPadPlay(boolean on);
+    /** Spirit Tracks' train controls, bits: 1 on, 2 stop before reverse, 4 choose the switch ahead (GameMenu). */
+    public static native void nativeSetTrainOptions(int bits);
     /** The Controls setting: 0 Auto, 1 Controller, 2 Touch (DsPad.setMode). */
     public static native void nativeSetPadMode(int mode);
 
