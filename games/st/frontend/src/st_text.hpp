@@ -45,6 +45,9 @@ struct TextBox {
     float x0, y0, x1, y1;
 };
 void text_boxes(int layer, std::vector<TextBox>& out);
+// The lines of text in those boxes this frame (each: its characters' extent, DS pixels), HD text on or off: the
+// choice selector finds answers written as lines of one box (choice_select.hpp).
+void text_lines(int layer, std::vector<TextBox>& out);
 
 // Two-screen 3D (main.cpp): while the game draws its 3D on the top and bottom screens on alternate frames, each screen
 // shows engine A's picture from the frame it was last there (engine B's copy of it is only 256 pixels wide), and so the

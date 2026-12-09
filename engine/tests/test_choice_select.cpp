@@ -138,6 +138,35 @@ void lost() {
     p = d.step(answers(), ntr::KeyB | ntr::KeyL, ntr::KeyB);
     CHECK((p.keys & (ntr::KeyB | ntr::KeyL)) == 0);
 }
+// Phantom Hourglass's Yes / No (as logged in game: "Eh? You want to leave this island?"): the question's box and one
+// box beside it with an answer on each line.
+void lines() {
+    const std::vector<ChoiceBox> boxes{{16, 127, 240, 167}, {166, 29, 246, 125}};
+    const std::vector<ChoiceBox> lines{{24, 131, 200, 147}, {24, 149, 120, 165},  // the question's two lines
+                                       {196, 44, 216, 60}, {198, 92, 214, 108}};  // "Yes", "No"
+    // No separate boxes for them...
+    CHECK(ntr::find_choices(boxes, 0, true).empty());
+    // ... the lines of the narrow box: each across the box's width.
+    std::vector<ChoiceBox> got = ntr::find_answers(boxes, lines, 0, true);
+    CHECK(got.size() == 2);
+    if (got.size() == 2) {
+        CHECK(got[0].x0 == 166 && got[0].x1 == 246 && got[0].y0 < 60 && got[0].y1 > 44);
+        CHECK(got[1].y0 < 108 && got[1].y1 > 92);
+        CHECK(got[0].cx() == 206);
+    }
+    // The question's box alone (its lines too): no answers (too wide to be a bubble).
+    CHECK(ntr::find_answers({boxes[0]}, {lines[0], lines[1]}, 0, true).empty());
+    // The answers' box alone, nothing else shown: not taken (no question), unless the question is on the other screen.
+    CHECK(ntr::find_answers({boxes[1]}, {lines[2], lines[3]}, 0, true).empty());
+    CHECK(ntr::find_answers({boxes[1]}, {lines[2], lines[3]}, 1, true).size() == 2);
+    // One line in it (a sign's single line): no.
+    CHECK(ntr::find_answers(boxes, {lines[0], lines[1], lines[2]}, 0, true).empty());
+    // Lines of other heights: no.
+    CHECK(ntr::find_answers(boxes, {lines[2], {198, 92, 214, 124}}, 0, true).empty());
+    // Separate boxes come first (Spirit Tracks's bubbles).
+    CHECK(ntr::find_answers({kQuestion, kGood, kYeah}, {}, 0, true).size() == 2);
+}
+
 // A cutscene's message, no answers: A taps it (the game not seeing that A), the D-pad stays the game's.
 void message() {
     ChoiceSelect c;
@@ -167,6 +196,7 @@ void message() {
 
 int main() {
     message();
+    lines();
     find();
     select_and_tap();
     stick();

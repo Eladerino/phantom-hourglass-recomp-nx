@@ -739,6 +739,25 @@ public:
         s_.flute_active.store(flute_active);
         ntr::pad::flute_active.store(flute_active);
         const bool train = screen == st::actions::Screen::Train;
+        // A conversation: Link talking (PlayerDemo 3 or 4), or text on the train, with a text box shown - and no map
+        // open (the map drawing or the world map: the touch screen is played there). The pointer stays away then, as
+        // in a cutscene; the choice selector has its messages and choices.
+        // (on the train only a message's box counts, as wide as the screen nearly: not the train's own labels)
+        bool dialogue = false;
+        if (!link_free) {
+            bool text = false, message = false;
+            for (int layer = 0; layer < 2; layer++) {
+                std::vector<st::TextBox> shown;
+                st::text_boxes(layer, shown);
+                for (const st::TextBox& b : shown) text = true, message |= b.x1 - b.x0 >= 160.0f;
+            }
+            uint32_t vptr = 0;
+            const int state = link_state(vptr);
+            dialogue = text && (state == kDemo3 || state == kDemo4 || (train && message)) && !map_open();
+        }
+        if (dialogue != last_dialogue_ && st::pad_debug())
+            std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
+        last_dialogue_ = dialogue;
         const int wide_extra = s_.wide_extra.load();
         const int wide_layer = s_.wide_layer.load();
         const int bot_extra = wide_layer != 0 ? wide_extra : 0;
@@ -746,8 +765,8 @@ public:
         float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
-        // the stick) highlight an answer and A chooses it - the game sees a tap on it. Where Link cannot move, the
-        // answers on the touch screen and the question shown too (another text box). Its keys are neither the
+        // the stick) highlight an answer and A chooses it - the game sees a tap on it. In a conversation or a
+        // cutscene, the answers on the touch screen and the question shown too (another text box). Its keys are neither the
         // pointer's nor the game's meanwhile; the pointer stays for the rest (B, the right stick). In a cutscene or an
         // event, where the pointer stays away, A also turns a message's page (a tap on it: Button actions keep A from
         // the game). A finger or the mouse on the touch screen still comes first.
@@ -755,17 +774,21 @@ public:
             std::vector<ntr::ChoiceBox> answers;
             ntr::ChoiceBox page;
             bool turn_page = false;
-            if (pointer_on && s_.choice_select.load() && !link_free && !flute_active) {
-                std::vector<st::TextBox> top, bottom;
+            if (pointer_on && s_.choice_select.load() && (dialogue || cutscene) && !flute_active) {
+                // (the answers: their own boxes - bubbles - or lines of one box beside the question's)
+                std::vector<st::TextBox> top, bottom, bottom_lines;
                 st::text_boxes(0, top);
                 st::text_boxes(1, bottom);
-                std::vector<ntr::ChoiceBox> boxes;
+                st::text_lines(1, bottom_lines);
+                std::vector<ntr::ChoiceBox> boxes, lines;
                 for (const st::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
-                answers = ntr::find_choices(boxes, int(top.size()), true);
-                if (cutscene && (!bottom.empty() || !top.empty())) page = ntr::message_box(boxes), turn_page = true;
-                if (st::pad_debug()) log_choices(boxes, answers, f);
+                for (const st::TextBox& b : bottom_lines) lines.push_back({b.x0, b.y0, b.x1, b.y1});
+                answers = ntr::find_answers(boxes, lines, int(top.size()), true);
+                if ((cutscene || dialogue) && (!bottom.empty() || !top.empty()))
+                    page = ntr::message_box(boxes), turn_page = true;
+                if (st::pad_debug()) log_choices(boxes, lines, answers, f);
             } else {
-                last_choice_boxes_ = last_choice_answers_ = 0;
+                last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
             }
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
@@ -773,7 +796,7 @@ public:
         }
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
         ntr::Pointer::Input pin;
-        pin.needed = pointer_on && !cutscene && (!link_free || item);
+        pin.needed = pointer_on && !cutscene && !(dialogue && s_.choice_select.load()) && (!link_free || item);
         pin.can_summon = pointer_on && live && !train;
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
         pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
@@ -1454,7 +1477,7 @@ private:
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
-    size_t last_choice_boxes_ = 0, last_choice_answers_ = 0;  // (the debug log's choices: log_choices)
+    size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
@@ -1506,6 +1529,15 @@ private:
     static constexpr uint32_t kOverlayPlayerSceneChange = 112, kOverlayPlayerDemo = 113;  // (OverlayIndex,
                                                                 // zeldaret/st System/OverlayManager.hpp)
     // The game's screen now, from the overlays it has loaded (st_actions.hpp).
+    // A map open on the touch screen: the map drawing (Paint, overlay index 5), the rail editor (6), the world map
+    // (10) or Tetsuo's map (12) loaded (zeldaret/st docs/overlays.md).
+    bool map_open() const {
+        for (int i = 0; i < st::actions::kOverlaySlots; i++) {
+            const uint32_t o = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i));
+            if (o == 5 || o == 6 || o == 10 || o == 12) return true;
+        }
+        return false;
+    }
     st::actions::Screen screen_now() const {
         uint32_t loaded[st::actions::kOverlaySlots];
         for (int i = 0; i < st::actions::kOverlaySlots; i++)
@@ -1514,17 +1546,24 @@ private:
     }
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
+    bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
     // them, each time either changes - to check find_choices against the game's choices.
-    void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& answers, uint64_t f) {
-        if (boxes.size() == last_choice_boxes_ && answers.size() == last_choice_answers_) return;
-        last_choice_boxes_ = boxes.size(), last_choice_answers_ = answers.size();
-        std::string line;
-        for (const ntr::ChoiceBox& b : boxes)
-            line += " (" + std::to_string(int(b.x0)) + "," + std::to_string(int(b.y0)) + ")-(" + std::to_string(int(b.x1)) +
-                    "," + std::to_string(int(b.y1)) + ")";
-        std::fprintf(stderr, "pad: choices %zu of %zu text boxes:%s (frame %llu)\n", answers.size(), boxes.size(),
-                     line.c_str(), (unsigned long long)f);
+    void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,
+                     const std::vector<ntr::ChoiceBox>& answers, uint64_t f) {
+        if (boxes.size() == last_choice_boxes_ && lines.size() == last_choice_lines_ &&
+            answers.size() == last_choice_answers_)
+            return;
+        last_choice_boxes_ = boxes.size(), last_choice_lines_ = lines.size(), last_choice_answers_ = answers.size();
+        const auto list = [](const std::vector<ntr::ChoiceBox>& v) {
+            std::string s;
+            for (const ntr::ChoiceBox& b : v)
+                s += " (" + std::to_string(int(b.x0)) + "," + std::to_string(int(b.y0)) + ")-(" + std::to_string(int(b.x1)) +
+                     "," + std::to_string(int(b.y1)) + ")";
+            return s;
+        };
+        std::fprintf(stderr, "pad: choices %zu; %zu text boxes:%s; %zu lines:%s (frame %llu)\n", answers.size(),
+                     boxes.size(), list(boxes).c_str(), lines.size(), list(lines).c_str(), (unsigned long long)f);
     }
     uint32_t last_link_vptr_ = 0;  // (the debug log's: link_state)
     int event_hold_ = 0;           // (in_cutscene: the frames an event still goes on)

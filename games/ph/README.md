@@ -62,8 +62,10 @@ For anyone who wants to join.
   stick) highlights an answer and A chooses it; the game sees a tap on that answer, so it works on any ROM and with
   Button actions on or off. The pointer stays for everything else (right stick, B), and a finger or the mouse can still
   tap an answer. A pressed just as the answers appear is ignored, so mashing A through the text never picks one. In
-  cutscenes and events, where the pointer stays away, it handles their messages too: A turns the page. On by default;
-  **Choices with D-pad** (Buttons; launcher Controls) turns it off.
+  every conversation, cutscene and event the pointer stays away and the selector has the messages too: A turns the
+  page (the pointer comes back when the game opens the map, or with the right stick). Works with HD text on or off.
+  On by default; **Choices with D-pad** (Buttons; launcher Controls) turns it off and brings the pointer back to
+  conversations.
 - Android: movable on-screen controls, portrait mode with both screens stacked
 - Android: dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each
   display (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,

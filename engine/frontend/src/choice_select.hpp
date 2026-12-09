@@ -93,6 +93,55 @@ inline std::vector<ChoiceBox> find_choices(const std::vector<ChoiceBox>& boxes, 
     return groups[0];
 }
 
+// The answers written as lines of one box (Phantom Hourglass's "Yes" / "No": one box beside the question's, an answer
+// on each line), when there are no separate boxes for them: a box no wider than an answer bubble holding two to four
+// lines of one height, one under the other. Each answer is its line across the box's width (where its bubble is).
+// `lines`: the lines of text on the touch screen (each game's text_lines). Empty if there is not exactly one such box,
+// or (with `need_question`) no other text box is shown (`others`: on the other screen).
+inline std::vector<ChoiceBox> find_choice_lines(const std::vector<ChoiceBox>& boxes, const std::vector<ChoiceBox>& lines,
+                                                int others = 0, bool need_question = false) {
+    constexpr float kMaxBox = 160.0f, kMaxLine = 32.0f, kSameH = 2.0f, kPad = 2.0f;
+    std::vector<ChoiceBox> unique;
+    for (const ChoiceBox& b : boxes) {
+        bool dup = false;
+        for (const ChoiceBox& u : unique) dup |= u.x0 == b.x0 && u.y0 == b.y0 && u.x1 == b.x1 && u.y1 == b.y1;
+        if (!dup) unique.push_back(b);
+    }
+    std::vector<ChoiceBox> found;
+    int sets = 0;
+    for (const ChoiceBox& box : unique) {
+        if (box.w() < 8.0f || box.w() > kMaxBox) continue;
+        std::vector<ChoiceBox> rows;
+        for (const ChoiceBox& l : lines) {
+            if (l.cx() < box.x0 || l.cx() >= box.x1 || l.cy() < box.y0 || l.cy() >= box.y1) continue;
+            if (l.h() < 4.0f || l.h() > kMaxLine) continue;
+            bool dup = false;
+            for (const ChoiceBox& r : rows) dup |= std::fabs(r.y0 - l.y0) < 1.0f;
+            if (!dup) rows.push_back(l);
+        }
+        if (rows.size() < 2 || rows.size() > 4) continue;
+        std::sort(rows.begin(), rows.end(), [](const ChoiceBox& a, const ChoiceBox& b) { return a.y0 < b.y0; });
+        bool ok = true;
+        for (size_t i = 1; i < rows.size(); i++)
+            ok &= std::fabs(rows[i].h() - rows[0].h()) <= kSameH && rows[i].y0 >= rows[i - 1].y1 - 1.0f;
+        if (!ok) continue;
+        sets++;
+        found.clear();
+        for (const ChoiceBox& r : rows) found.push_back({box.x0, r.y0 - kPad, box.x1, r.y1 + kPad});
+    }
+    if (sets != 1) return {};
+    if (need_question && int(unique.size()) - 1 + others <= 0) return {};
+    return found;
+}
+
+// The answers on the touch screen: separate boxes (find_choices), else lines of one box (find_choice_lines).
+inline std::vector<ChoiceBox> find_answers(const std::vector<ChoiceBox>& boxes, const std::vector<ChoiceBox>& lines,
+                                           int others = 0, bool need_question = false) {
+    std::vector<ChoiceBox> a = find_choices(boxes, others, need_question);
+    if (a.empty()) a = find_choice_lines(boxes, lines, others, need_question);
+    return a;
+}
+
 // The highlight on answer `b` (DS pixels) as drawn on the touch screen shown at `screen` (`extra`: its wide pixels
 // each side; `moves`: the HUD clusters the widescreen moved, the answer going with its cluster): a light fill and a
 // frame, dark edged as the pointer's ring. Up to kHighlightRects rectangles to fill in order; returns how many.

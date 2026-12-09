@@ -727,6 +727,13 @@ public:
         const int wide_extra = s_.wide_extra.load();
         const int wide_layer = s_.wide_layer.load();
         const int bot_extra = wide_layer != 0 ? wide_extra : 0;
+        // A conversation: a message box open (gMessageManager +0x04). The pointer stays away then, as in a cutscene;
+        // the choice selector has its messages and choices.
+        const bool message = (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0;
+        const bool dialogue = message;
+        if (dialogue != last_dialogue_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
+        last_dialogue_ = dialogue;
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. While a message box is open,
         // the answers on the touch screen. Its keys are neither the pointer's nor the game's meanwhile; the pointer
@@ -739,24 +746,27 @@ public:
             std::vector<ntr::ChoiceBox> answers;
             ntr::ChoiceBox page;
             bool turn_page = false;
-            const bool message = (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0;  // gMessageManager.mUnk_04: a box open
             if (pointer_on && s_.choice_select.load() && message) {
-                std::vector<ph::TextBox> bottom;
+                // (the answers: their own boxes, or lines of one box beside the question's - Yes / No)
+                std::vector<ph::TextBox> top, bottom, bottom_lines;
+                ph::text_boxes(0, top);
                 ph::text_boxes(1, bottom);
-                std::vector<ntr::ChoiceBox> boxes;
+                ph::text_lines(1, bottom_lines);
+                std::vector<ntr::ChoiceBox> boxes, lines;
                 for (const ph::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
-                answers = ntr::find_choices(boxes);
-                if (cutscene) page = ntr::message_box(boxes), turn_page = true;
-                if (ph::padhooks::debug()) log_choices(boxes, answers, f);
+                for (const ph::TextBox& b : bottom_lines) lines.push_back({b.x0, b.y0, b.x1, b.y1});
+                answers = ntr::find_answers(boxes, lines, int(top.size()), true);
+                if (cutscene || dialogue) page = ntr::message_box(boxes), turn_page = true;
+                if (ph::padhooks::debug()) log_choices(boxes, lines, answers, f);
             } else {
-                last_choice_boxes_ = last_choice_answers_ = 0;
+                last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
             }
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
             if (choice_.active) vraw_.lx = vraw_.ly = 0.0f;
         }
         ntr::Pointer::Input pin;
-        pin.needed = pointer_on && !cutscene && (!link_free || item);
+        pin.needed = pointer_on && !cutscene && !(dialogue && s_.choice_select.load()) && (!link_free || item);
         pin.can_summon = pointer_on && live;
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         if (live) {
@@ -1400,7 +1410,7 @@ private:
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
-    size_t last_choice_boxes_ = 0, last_choice_answers_ = 0;  // (the debug log's choices: log_choices)
+    size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
     // A cutscene (the controller's pointer stays away; zeldaret/ph): the event bit, CutsceneHandler::mFlags1 bit 0
     // (gAdventureFlags +0x40; the game's AdventureFlags::func_ov00_02097738). Its messages and choices are the choice
     // selector's (choice_select.hpp: A turns a page, Up / Down and A pick an answer). Data only: the same on a patched
@@ -1414,17 +1424,24 @@ private:
     }
     bool last_blow_ = false;        // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
+    bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     // The debug log (pad-debug.txt): the touch screen's text boxes while a message box is open and the answers found
     // among them, each time either changes - to check find_choices against the game's choices.
-    void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& answers, uint64_t f) {
-        if (boxes.size() == last_choice_boxes_ && answers.size() == last_choice_answers_) return;
-        last_choice_boxes_ = boxes.size(), last_choice_answers_ = answers.size();
-        std::string line;
-        for (const ntr::ChoiceBox& b : boxes)
-            line += " (" + std::to_string(int(b.x0)) + "," + std::to_string(int(b.y0)) + ")-(" + std::to_string(int(b.x1)) +
-                    "," + std::to_string(int(b.y1)) + ")";
-        std::fprintf(stderr, "pad: choices %zu of %zu text boxes:%s (frame %llu)\n", answers.size(), boxes.size(),
-                     line.c_str(), (unsigned long long)f);
+    void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,
+                     const std::vector<ntr::ChoiceBox>& answers, uint64_t f) {
+        if (boxes.size() == last_choice_boxes_ && lines.size() == last_choice_lines_ &&
+            answers.size() == last_choice_answers_)
+            return;
+        last_choice_boxes_ = boxes.size(), last_choice_lines_ = lines.size(), last_choice_answers_ = answers.size();
+        const auto list = [](const std::vector<ntr::ChoiceBox>& v) {
+            std::string s;
+            for (const ntr::ChoiceBox& b : v)
+                s += " (" + std::to_string(int(b.x0)) + "," + std::to_string(int(b.y0)) + ")-(" + std::to_string(int(b.x1)) +
+                     "," + std::to_string(int(b.y1)) + ")";
+            return s;
+        };
+        std::fprintf(stderr, "pad: choices %zu; %zu text boxes:%s; %zu lines:%s (frame %llu)\n", answers.size(),
+                     boxes.size(), list(boxes).c_str(), lines.size(), list(lines).c_str(), (unsigned long long)f);
     }
 #ifndef __ANDROID__
     int thumbs_version_ = -1;  // the slot pictures in gl_ (states_version)
