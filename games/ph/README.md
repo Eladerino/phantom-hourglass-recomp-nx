@@ -58,6 +58,11 @@ For anyone who wants to join.
   anything on the touch screen; B or a few seconds unused puts it away. While it is up the game does not also see A,
   B and the D-pad, so a tap is never an extra button press. **Pointer speed** (Buttons; launcher Controls): Slow,
   Normal or Fast.
+- **Choices with D-pad** (a conversation's answers, e.g. "Yes" / "No"): with a controller, Up / Down (D-pad or left
+  stick) highlights an answer and A chooses it; the game sees a tap on that answer, so it works on any ROM and with
+  Button actions on or off. The pointer stays for everything else (right stick, B), and a finger or the mouse can still
+  tap an answer. A pressed just as the answers appear is ignored, so mashing A through the text never picks one. On by
+  default; **Choices with D-pad** (Buttons; launcher Controls) turns it off.
 - Android: movable on-screen controls, portrait mode with both screens stacked
 - Android: dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each
   display (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,

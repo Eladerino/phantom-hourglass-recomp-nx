@@ -551,6 +551,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         {"Button actions", {"Off", "On"}, get("pad_play", "1") != "0" ? 1 : 0, {}, Kind::Toggle, int(Category::Controls), "Sword, roll, and talk on face buttons", "pad_play"},
         {"Analog stick movement", {"Off", "On"}, is_on(get("stick", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Controls), "Move with the left analog stick", "stick"},
         {"Pointer speed", {"Slow", "Normal", "Fast"}, std::clamp(std::atoi(get("pointer_speed", "1").c_str()), 0, 2), {}, Kind::Stepper, int(Category::Controls), "Controller pointer (right stick brings it up)", "pointer_speed"},
+        {"Choices with D-pad", {"Off", "On"}, get("choice_select", "1") == "0" ? 0 : 1, {}, Kind::Toggle, int(Category::Controls), "Up / Down picks an answer, A chooses it", "choice_select"},
 
         // Game (3)
         {"Firmware language", {"Auto", "Japanese", "English", "French", "German", "Italian", "Spanish"}, lang_idx, {}, Kind::Stepper, int(Category::Game), "", "language"},
@@ -582,7 +583,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
             return {{"renderer", "compute"}, {"scale", "4"}, {"textures", "0"}, {"smooth", "0"},
                     {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"interpolate", "0"}};
         case Category::Controls:
-            return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"},
+            return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"choice_select", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}};

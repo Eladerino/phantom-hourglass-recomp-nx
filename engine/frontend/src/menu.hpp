@@ -50,6 +50,7 @@ struct MenuState {
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (Buttons category)
     int pad_mode = 0;          // the controls: 0 Auto (a controller in use: the pointer, no on-screen buttons), 1 Controller, 2 Touch
     int pointer_speed = 1;     // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
+    bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
     bool pad_play = true;      // Button actions: the game's actions on the buttons (<game>_actions.hpp)
     bool rom_patched = false;  // a game built from a D-pad patched ROM: its own code does that (Button actions off)
     AchievementsSnapshot achievements{};  // the Trophies page (empty: the game has none yet, "Coming soon")

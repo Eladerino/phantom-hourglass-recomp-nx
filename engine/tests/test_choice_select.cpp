@@ -1,0 +1,154 @@
+// The dialogue choice selector (frontend/src/choice_select.hpp): finding the answers among the text boxes, Up / Down,
+// A's tap, and the keys kept from the game.
+#include <cstdint>
+#include <cstdio>
+#include <vector>
+
+#include "choice_select.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using ntr::ChoiceBox;
+using ntr::ChoiceSelect;
+
+namespace {
+// Spirit Tracks's "Do you want to hear how to drive the train again?": two answer bubbles on the right, the
+// question's two lines below them.
+const ChoiceBox kQuestion{8, 136, 248, 176};
+const ChoiceBox kGood{152, 72, 248, 88};
+const ChoiceBox kYeah{152, 104, 248, 120};
+
+std::vector<ChoiceBox> answers() { return {kGood, kYeah}; }
+
+void find() {
+    // The two answers, top first, whatever order the game drew them in.
+    std::vector<ChoiceBox> got = ntr::find_choices({kQuestion, kYeah, kGood});
+    CHECK(got.size() == 2);
+    if (got.size() == 2) CHECK(got[0].y0 == kGood.y0 && got[1].y0 == kYeah.y0);
+    // Right edges lined up, widths differing (Phantom Hourglass's "Yes" / "No" sized to their words).
+    got = ntr::find_choices({{200, 60, 248, 76}, {184, 84, 248, 100}});
+    CHECK(got.size() == 2);
+    // Side by side.
+    got = ntr::find_choices({{40, 150, 100, 166}, {140, 150, 200, 166}});
+    CHECK(got.size() == 2);
+    if (got.size() == 2) CHECK(got[0].x0 == 40);
+    // The question alone, or one line of it: no answers.
+    CHECK(ntr::find_choices({kQuestion}).empty());
+    CHECK(ntr::find_choices({kQuestion, kGood}).empty());
+    // Not lined up, or of other heights: not a set.
+    CHECK(ntr::find_choices({{20, 40, 80, 56}, {150, 80, 230, 96}}).empty());
+    CHECK(ntr::find_choices({{150, 40, 230, 56}, {150, 64, 230, 88}}).empty());
+    // A long list (a menu): no.
+    CHECK(ntr::find_choices({{20, 20, 100, 36}, {20, 40, 100, 56}, {20, 60, 100, 76}, {20, 80, 100, 96},
+                             {20, 100, 100, 116}}).empty());
+    // Two sets: unclear, no.
+    CHECK(ntr::find_choices({kGood, kYeah, {8, 20, 60, 36}, {8, 44, 60, 60}}).empty());
+    // A box drawn twice in a frame is one.
+    CHECK(ntr::find_choices({kGood, kGood, kYeah}).size() == 2);
+    // The question needed: here (on this screen or the other one), or not.
+    CHECK(ntr::find_choices({kGood, kYeah}, 0, true).empty());
+    CHECK(ntr::find_choices({kGood, kYeah}, 1, true).size() == 2);
+    CHECK(ntr::find_choices({kQuestion, kGood, kYeah}, 0, true).size() == 2);
+}
+
+// Steps `frames` frames with the answers up and nothing pressed.
+void idle(ChoiceSelect& c, int frames) {
+    for (int i = 0; i < frames; i++) c.step(answers(), 0, 0);
+}
+
+void select_and_tap() {
+    ChoiceSelect c;
+    ChoiceSelect::Out o = c.step(answers(), 0, 0);
+    CHECK(o.active && !o.touch && c.index() == 0);
+    // A right as the answers come (mashing through the text): nothing chosen, and the game does not see it.
+    o = c.step(answers(), ntr::KeyA, ntr::KeyA);
+    CHECK(!o.touch && (o.keys & ntr::KeyA));
+    idle(c, ChoiceSelect::kArmFrames);
+    // Down: the second; Down again: still the second (no wrapping); Up: the first; Down.
+    o = c.step(answers(), ntr::KeyDown, ntr::KeyDown);
+    CHECK(c.index() == 1 && (o.keys & ntr::KeyDown));
+    c.step(answers(), 0, 0);
+    c.step(answers(), ntr::KeyDown, ntr::KeyDown);
+    CHECK(c.index() == 1);
+    c.step(answers(), ntr::KeyUp, ntr::KeyUp);
+    CHECK(c.index() == 0);
+    c.step(answers(), ntr::KeyDown, ntr::KeyDown);
+    ChoiceBox h;
+    CHECK(c.highlighted(h) && h.y0 == kYeah.y0);
+    // A: a tap on "Yeah." for kTapFrames frames, then the stylus up; A held meanwhile is not the game's.
+    o = c.step(answers(), ntr::KeyA, ntr::KeyA);
+    CHECK(o.touch && o.x == 200 && o.y == 112 && (o.keys & ntr::KeyA));
+    for (int i = 1; i < ChoiceSelect::kTapFrames; i++) {
+        o = c.step({}, ntr::KeyA, 0);  // (the answers gone already: the tap goes on)
+        CHECK(o.touch && o.x == 200 && o.y == 112);
+    }
+    o = c.step({}, ntr::KeyA, 0);
+    CHECK(!o.touch && (o.keys & ntr::KeyA));
+    // Still held after the selector went: still not the game's, until let go.
+    o = c.step({}, ntr::KeyA, 0);
+    CHECK(!o.active && (o.keys & ntr::KeyA));
+    o = c.step({}, 0, 0);
+    o = c.step({}, ntr::KeyA, ntr::KeyA);
+    CHECK(o.keys == 0);  // (a new press, no selector: the game's)
+}
+
+void stick() {
+    ChoiceSelect c;
+    idle(c, 1);
+    // Pushed down: one step, however long it stays; back, then down again: another.
+    c.step(answers(), 0, 0, 0.0f, 0.9f);
+    c.step(answers(), 0, 0, 0.0f, 0.9f);
+    CHECK(c.index() == 1);
+    c.step(answers(), 0, 0, 0.0f, 0.0f);
+    c.step(answers(), 0, 0, 0.0f, -0.9f);
+    CHECK(c.index() == 0);
+    // Side by side: the stick's X.
+    ChoiceSelect r;
+    const std::vector<ChoiceBox> row{{40, 150, 100, 166}, {140, 150, 200, 166}};
+    r.step(row, 0, 0);
+    r.step(row, 0, 0, 0.0f, 0.9f);
+    CHECK(r.index() == 0);
+    r.step(row, 0, 0, 0.9f, 0.0f);
+    CHECK(r.index() == 1);
+}
+
+void lost() {
+    ChoiceSelect c;
+    idle(c, 2);
+    c.step(answers(), ntr::KeyDown, ntr::KeyDown);
+    // A few frames without the answers (a frame's text not drawn): still up, still the second.
+    for (int i = 0; i < ChoiceSelect::kLostFrames; i++) CHECK(c.step({}, 0, 0).active);
+    CHECK(c.step(answers(), 0, 0).active && c.index() == 1);
+    // Gone for good: down, and the keys are the game's again.
+    for (int i = 0; i <= ChoiceSelect::kLostFrames; i++) c.step({}, 0, 0);
+    const ChoiceSelect::Out o = c.step({}, ntr::KeyDown, ntr::KeyDown);
+    CHECK(!o.active && o.keys == 0);
+    // A key held when the answers come is kept from the game until let go, and is no press for them.
+    ChoiceSelect d;
+    ChoiceSelect::Out p = d.step(answers(), ntr::KeyDown, 0);
+    CHECK(d.index() == 0 && (p.keys & ntr::KeyDown));
+    // Not the selector's keys: the game's.
+    p = d.step(answers(), ntr::KeyB | ntr::KeyL, ntr::KeyB);
+    CHECK((p.keys & (ntr::KeyB | ntr::KeyL)) == 0);
+}
+}  // namespace
+
+int main() {
+    find();
+    select_and_tap();
+    stick();
+    lost();
+    if (failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::printf("choice_select: all passed\n");
+    return 0;
+}

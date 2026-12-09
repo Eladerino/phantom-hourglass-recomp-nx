@@ -86,6 +86,7 @@
 #include "gl_present.hpp"
 #include "button_map.hpp"
 #include "touch_seq.hpp"
+#include "choice_select.hpp"
 #include "vehicle_input.hpp"
 #include "st_actions.hpp"
 #include "menu.hpp"
@@ -299,6 +300,7 @@ struct Settings {
     bool subtitles = false; // replicate top-screen dialogue as subtitles on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
+    bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
@@ -336,6 +338,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "choice_select") s.choice_select = v != "0";
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
         else if (k == "blow_key") {
@@ -378,6 +381,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pointer_speed=" << s.pointer_speed << "\n";
+    f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
     f << "blow_key=" << s.buttons.blow_key << "\n";
@@ -512,6 +516,7 @@ struct Shared {
     std::atomic<int> flute_pipe{-1};
     std::atomic<bool> pad_connected{false};
     std::atomic<int> pointer_speed{1};  // the Pointer speed setting (pointer.hpp)
+    std::atomic<bool> choice_select{true};  // the Choices with D-pad setting (choice_select.hpp)
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
@@ -738,8 +743,29 @@ public:
         const int wide_layer = s_.wide_layer.load();
         const int bot_extra = wide_layer != 0 ? wide_extra : 0;
         const bool flute = pointer_.shown() && flute_active;
-        const float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
-        const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
+        float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
+        float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
+        // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
+        // the stick) highlight an answer and A chooses it - the game sees a tap on it. Where Link cannot move, the
+        // answers on the touch screen and the question shown too (another text box). Its keys are neither the
+        // pointer's nor the game's meanwhile; the pointer stays for the rest (B, the right stick).
+        {
+            std::vector<ntr::ChoiceBox> answers;
+            if (pointer_on && s_.choice_select.load() && !cutscene && !link_free && !flute_active) {
+                std::vector<st::TextBox> top, bottom;
+                st::text_boxes(0, top);
+                st::text_boxes(1, bottom);
+                std::vector<ntr::ChoiceBox> boxes;
+                for (const st::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
+                answers = ntr::find_choices(boxes, int(top.size()), true);
+                if (st::pad_debug()) log_choices(boxes, answers, f);
+            } else {
+                last_choice_boxes_ = last_choice_answers_ = 0;
+            }
+            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y);
+            held &= ~choice_.keys, pressed &= ~choice_.keys;
+            if (choice_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
+        }
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
         ntr::Pointer::Input pin;
         pin.needed = pointer_on && !cutscene && (!link_free || item);
@@ -763,6 +789,7 @@ public:
         st::set_pad_play(pad_play);
         s_.pointer_shown = pointer_.visible(pointer_on);
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
+        if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
         if (pt.on && !touching) {
             int px = pt.x;
             if (!pt.is_ds && wide_layer == 1 && wide_extra > 0) {  // (a moved HUD button: where the game has it)
@@ -958,8 +985,15 @@ public:
 
 private:
     // Button actions' pointer (st_actions.hpp), on the touch screen drawn at `bottom` (`extra`: its wide pixels each
-    // side): a ring with a dot, dark edged.
-    void draw_pointer(const ntr::Rect& bottom, int extra) {
+    // side): a ring with a dot, dark edged. While the choice selector is up (choice_select.hpp), its highlight on the
+    // answer instead (`moves`: the HUD clusters the widescreen moved).
+    void draw_pointer(const ntr::Rect& bottom, int extra, const ntr::HudMove* moves = nullptr, int count = 0) {
+        if (ntr::ChoiceBox b; choice_.active && choice_sel_.highlighted(b)) {
+            ntr::HighlightRect rects[ntr::kHighlightRects];
+            const int n = ntr::choice_highlight(b, bottom, extra, rects, moves, count);
+            for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+            return;
+        }
         if (!s_.pointer_shown.load()) return;
         const float sx = bottom.w / (256.0f + 2.0f * float(extra)), sy = bottom.h / 192.0f;
         const float cx = bottom.x + (pointer_.x() + float(extra)) * sx;
@@ -1133,7 +1167,9 @@ private:
             const bool hud_here = extra > 0 && frame.wide_layer == sl;
             gl_->draw_hd_text(sl, d.second, layer_wide(sl) ? extra : 0, hud_here ? frame_hud.data() : nullptr,
                               hud_here ? frame_hud_count : 0);
-            if (sl == 1) draw_pointer(d.second, layer_wide(1) ? extra : 0);
+            if (sl == 1)
+                draw_pointer(d.second, layer_wide(1) ? extra : 0, hud_here ? frame_hud.data() : nullptr,
+                             hud_here ? frame_hud_count : 0);
             ntr::second::end();
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
@@ -1168,7 +1204,9 @@ private:
             if (!v.top_shown && view.subtitles) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
             }
-            if (!flute_single) draw_pointer(v.bottom, layer_wide(1) ? extra : 0);
+            if (!flute_single)
+                draw_pointer(v.bottom, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
+                             hud_bot ? frame_hud_count : 0);
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -1315,6 +1353,7 @@ private:
             ms.pad_play = view.pad_play;
             ms.pad_mode = view.pad_mode;
             ms.pointer_speed = view.pointer_speed;
+            ms.choice_select = view.choice_select;
             ms.rom_patched = s_.rom_patched;
             ms.unpaced = ntr::pad::unpaced.load();
             ms.language = view.language;
@@ -1408,6 +1447,9 @@ private:
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
+    ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
+    ntr::ChoiceSelect::Out choice_;  // ... this frame
+    size_t last_choice_boxes_ = 0, last_choice_answers_ = 0;  // (the debug log's choices: log_choices)
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
@@ -1473,6 +1515,18 @@ private:
     }
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
+    // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
+    // them, each time either changes - to check find_choices against the game's choices.
+    void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& answers, uint64_t f) {
+        if (boxes.size() == last_choice_boxes_ && answers.size() == last_choice_answers_) return;
+        last_choice_boxes_ = boxes.size(), last_choice_answers_ = answers.size();
+        std::string line;
+        for (const ntr::ChoiceBox& b : boxes)
+            line += " (" + std::to_string(int(b.x0)) + "," + std::to_string(int(b.y0)) + ")-(" + std::to_string(int(b.x1)) +
+                    "," + std::to_string(int(b.y1)) + ")";
+        std::fprintf(stderr, "pad: choices %zu of %zu text boxes:%s (frame %llu)\n", answers.size(), boxes.size(),
+                     line.c_str(), (unsigned long long)f);
+    }
     uint32_t last_link_vptr_ = 0;  // (the debug log's: link_state)
     int event_hold_ = 0;           // (in_cutscene: the frames an event still goes on)
     static constexpr int kEventHold = 60;
@@ -2499,6 +2553,7 @@ int main(int argc, char** argv) {
         ms.pad_play = settings.pad_play;
         ms.pad_mode = settings.pad_mode;
         ms.pointer_speed = settings.pointer_speed;
+        ms.choice_select = settings.choice_select;
         ms.rom_patched = rom_patched;
         ms.unpaced = ntr::pad::unpaced.load();
         ms.language = settings.language;
@@ -2536,6 +2591,7 @@ int main(int argc, char** argv) {
         settings.pad_play = ms.pad_play;
         settings.pad_mode = ms.pad_mode;
         settings.pointer_speed = ms.pointer_speed;
+        settings.choice_select = ms.choice_select;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
         settings.textures = ms.textures;
@@ -2828,6 +2884,7 @@ int main(int argc, char** argv) {
         if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
+        shared.choice_select = settings.choice_select;
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
