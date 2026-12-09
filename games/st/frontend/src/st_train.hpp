@@ -24,7 +24,10 @@ enum Gear : int { kReverse = 0, kStop = 1, kSlow = 2, kFast = 3 };
 
 // Where the train's screen takes its touches (DS pixels).
 constexpr int kLeverX = 246;
-constexpr int kNotchY[4] = {133, 118, 103, 87};  // reverse, stop, slow, fast (each notch's centre)
+constexpr int kNotchY[4] = {133, 118, 103, 87};  // reverse, stop, slow, fast (each notch's centre: a drag starts there)
+// Where a drag to each notch ends: Fast only takes when the drag goes past its notch (ending at 87 it stays in Slow;
+// at 80 and above it shifts, measured 2026-12-09).
+constexpr int kNotchDragY[4] = {133, 118, 103, 76};
 constexpr int kCordX = 231, kCordTopY = 20, kCordPulledY = 60;  // the whistle's cord, pulled down
 constexpr int kSwitchY = 165, kSwitchLeftX = 100, kSwitchRightX = 152;  // the rail switch's handle, slid either way
 // Held there, the view turns that way (the game's own: "touch and hold at the screen's edge"). (128,150) rather than

@@ -82,8 +82,8 @@ void Train::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq
             want_ = false, target_ = gear_;  // (the lever did not move: leave it to the player)
         } else {
             start(seq);
-            seq.drag(kLeverX, kNotchY[gear_], kLeverX, kNotchY[target_], kDragFrames);
-            seq.press(kLeverX, kNotchY[target_], kHoldFrames);
+            seq.drag(kLeverX, kNotchY[gear_], kLeverX, kNotchDragY[target_], kDragFrames);
+            seq.press(kLeverX, kNotchDragY[target_], kHoldFrames);
             attempts_++;
             if (!rb.valid) gear_ = target_, want_ = false;  // (nothing to read back: taken as made)
         }

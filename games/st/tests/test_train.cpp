@@ -66,11 +66,11 @@ static void test_gear_steps() {
     t.step(gear(+1), rb, seq, look);
     Played p = play(seq);
     CHECK(p.first.on && p.first.x == kLeverX && p.first.y == kNotchY[kStop]);
-    CHECK(p.last.x == kLeverX && p.last.y == kNotchY[kSlow]);
+    CHECK(p.last.x == kLeverX && p.last.y == kNotchDragY[kSlow]);
     CHECK(t.gear() == kSlow);
     t.step(gear(+1), rb, seq, look);
     p = play(seq);
-    CHECK(p.first.y == kNotchY[kSlow] && p.last.y == kNotchY[kFast]);
+    CHECK(p.first.y == kNotchY[kSlow] && p.last.y == kNotchDragY[kFast]);
     t.step(gear(+1), rb, seq, look);  // (top notch: nothing)
     CHECK(!seq.busy() && t.gear() == kFast);
 }
@@ -95,7 +95,7 @@ static void test_gear_quick_presses() {
     // (the first drag ended; the second starts on the slow notch)
     CHECK(seq.busy());
     Played p = play(seq);
-    CHECK(p.first.y == kNotchY[kSlow] && p.last.y == kNotchY[kStop]);
+    CHECK(p.first.y == kNotchY[kSlow] && p.last.y == kNotchDragY[kStop]);
 }
 
 // The detent: stepping down to Stop stops there; a press soon after is eaten, one after a pause reverses. From rest
@@ -127,7 +127,7 @@ static void test_reverse_detent() {
     CHECK(v.gear() == kReverse);
     t.step(gear(-1), rb, seq, look);
     Played p = play(seq);
-    CHECK(t.gear() == kReverse && p.last.y == kNotchY[kReverse]);
+    CHECK(t.gear() == kReverse && p.last.y == kNotchDragY[kReverse]);
     CHECK(t.hud().gear == -1);
     // Off: straight through.
     Train u;
