@@ -28,8 +28,10 @@ struct Addresses {
     uint32_t misc_adv_manager;              // gpMiscAdvManager (ov024): letters +0x54, stamps +0x68, songs +0x8C
     uint32_t warp_request;                  // func_ov000_02070a9c(EntranceInfo*): a scene change asked for (logged)
     // The controller's pointer (main.cpp, in_cutscene): Link's PlayerDemo states (overlay 113), by their vtable
-    // pointers - 1 and 2 an event in the scene, 3 and 4 a talk (zeldaret/st UnkStruct_ov000_020b2cec.hpp).
+    // pointers - 1 and 2 an event in the scene, 3 and 4 a talk (zeldaret/st UnkStruct_ov000_020b2cec.hpp) - and his
+    // PlayerSceneChange and PlayerSceneChange2 states (overlay 112: walked out of the scene, to the next).
     uint32_t player_demo[4];
+    uint32_t player_scene_change[2];
 };
 
 // The same in every release (DTCM; zeldaret/st include/Unknown): pointers to the game's state, for the inspector.

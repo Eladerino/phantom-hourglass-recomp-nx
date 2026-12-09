@@ -702,11 +702,14 @@ public:
         // camera's).
         const bool cutscene = in_cutscene();
         if (st::pad_debug()) {  // (checking the cutscene signals in game: pad-debug.txt)
-            const int demo = link_demo();
-            if (cutscene != last_cutscene_ || demo != last_demo_)
-                std::fprintf(stderr, "pad: cutscene %s, Link's PlayerDemo state %d (frame %llu)\n", cutscene ? "on" : "off",
-                             demo, (unsigned long long)f);
-            last_demo_ = demo;
+            uint32_t vptr = 0;
+            const int state = link_state(vptr);
+            static const char* const kNames[] = {"other", "demo 1", "demo 2", "demo 3 (talk)", "demo 4 (talk)",
+                                                 "scene change"};
+            if (cutscene != last_cutscene_ || vptr != last_link_vptr_)
+                std::fprintf(stderr, "pad: cutscene %s, Link's state %s (vtable %08x), free %d (frame %llu)\n",
+                             cutscene ? "on" : "off", kNames[state], vptr, int(link_free), (unsigned long long)f);
+            last_link_vptr_ = vptr;
         }
         last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link; B is the item's then, not the back arrow)
@@ -1416,8 +1419,9 @@ private:
         bool event = false;
         const uint32_t p = rt_->peek32(st::kSceneState);
         if (in_ram(p) || in_dtcm(p)) event = (rt_->peek32(p + 0x0C) & 0xFF) != 0;
-        const int demo = link_demo();
-        if (demo == 1 || demo == 2) event = true;
+        uint32_t vptr = 0;
+        const int state = link_state(vptr);
+        if (state == kDemo1 || state == kDemo2 || state == kSceneChange) event = true;
         if (!event) return false;
         std::vector<st::TextBox> boxes;
         for (int layer = 0; layer < 2; layer++) {
@@ -1428,25 +1432,33 @@ private:
     }
     static bool in_ram(uint32_t a) { return a >= 0x02000000 && a < 0x02400000; }
     static bool in_dtcm(uint32_t a) { return a >= 0x027E0000 && a < 0x027E4000; }
-    // Link's PlayerDemo state (1 to 4; 0: another state, or no Link): the vtable of his state now (PlayerLinkActor_A0
-    // +0x80), while overlay 113 (PlayerDemo) is loaded - another overlay in its place has other code there.
-    int link_demo() const {
-        bool loaded = false;
-        for (int i = 0; i < st::actions::kOverlaySlots && !loaded; i++)
-            loaded = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i)) == kOverlayPlayerDemo;
-        if (!loaded) return 0;
+    // Link's state now, as far as the pointer cares (zeldaret/st UnkStruct_ov000_020b2cec.hpp): his LinkStateBase
+    // (PlayerLinkActor_A0 +0x80) by its vtable, `vptr` (0: no Link). PlayerDemo is overlay 113 and PlayerSceneChange
+    // overlay 112: each only while that overlay is loaded (another one in its place has other code there).
+    enum LinkState { kOther, kDemo1, kDemo2, kDemo3, kDemo4, kSceneChange };
+    int link_state(uint32_t& vptr) const {
+        vptr = 0;
         const uint32_t holder = rt_->peek32(st::kPlayerLink);
-        if (!in_ram(holder) && !in_dtcm(holder)) return 0;
+        if (!in_ram(holder) && !in_dtcm(holder)) return kOther;
         const uint32_t a0 = rt_->peek32(holder + 4);
-        if (!in_ram(a0)) return 0;
+        if (!in_ram(a0)) return kOther;
         const uint32_t state = rt_->peek32(a0 + 0x80);
-        if (!in_ram(state)) return 0;
-        const uint32_t vptr = rt_->peek32(state);
-        for (int i = 0; i < 4; i++)
-            if (vptr == st::addresses().player_demo[i]) return i + 1;
-        return 0;
+        if (!in_ram(state)) return kOther;
+        vptr = rt_->peek32(state);
+        bool demo = false, scene_change = false;
+        for (int i = 0; i < st::actions::kOverlaySlots; i++) {
+            const uint32_t o = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i));
+            demo |= o == kOverlayPlayerDemo, scene_change |= o == kOverlayPlayerSceneChange;
+        }
+        const auto& A = st::addresses();
+        for (int i = 0; i < 4 && demo; i++)
+            if (vptr == A.player_demo[i]) return kDemo1 + i;
+        for (int i = 0; i < 2 && scene_change; i++)
+            if (vptr == A.player_scene_change[i]) return kSceneChange;
+        return kOther;
     }
-    static constexpr uint32_t kOverlayPlayerDemo = 113;  // (OverlayIndex, zeldaret/st System/OverlayManager.hpp)
+    static constexpr uint32_t kOverlayPlayerSceneChange = 112, kOverlayPlayerDemo = 113;  // (OverlayIndex,
+                                                                // zeldaret/st System/OverlayManager.hpp)
     // The game's screen now, from the overlays it has loaded (st_actions.hpp).
     st::actions::Screen screen_now() const {
         uint32_t loaded[st::actions::kOverlaySlots];
@@ -1456,7 +1468,7 @@ private:
     }
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
-    int last_demo_ = 0;           // (the debug log's: link_demo)
+    uint32_t last_link_vptr_ = 0;  // (the debug log's: link_state)
     int map_input_quiet_ = 1000;  // frames since the player last moved Link (the minimap's cutscene check)
     int map_touch_frames_ = 0;    // frames the touch screen has been held (the same check)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
