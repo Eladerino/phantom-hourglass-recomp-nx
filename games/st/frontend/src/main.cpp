@@ -56,6 +56,7 @@
 #include "game_module.hpp"
 #include "layout.hpp"
 #include "log_file.hpp"
+#include "minimap.hpp"
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
 #include "pad_input.hpp"
@@ -79,6 +80,7 @@
 #ifndef __ANDROID__
 #include "bug_report.hpp"
 #include "menu.hpp"
+#include "minimap_draw.hpp"
 #ifdef ST_PC_SETUP
 #include <thread>
 
@@ -289,6 +291,8 @@ struct Settings {
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
+    bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
+    ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
 };
 
 Settings load_settings(const fs::path& p) {
@@ -321,6 +325,10 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
+#ifndef __ANDROID__
+        else if (k == "minimap") s.minimap = v == "1";
+        else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
+#endif
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -358,6 +366,10 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
     f << "language=" << language_name(s.language) << "\n";
+#ifndef __ANDROID__
+    f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
+    if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
+#endif
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -1055,7 +1067,9 @@ private:
         const bool moving = map_touch_frames_ >= 15 || std::abs(s_.stick_x.load()) > 150 || std::abs(s_.stick_y.load()) > 150 ||
                             (s_.held.load() & (ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight)) != 0;
         map_input_quiet_ = moving ? 0 : std::min(map_input_quiet_ + 1, 1000);
-        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60;
+        // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
+        const bool map_editing = ntr::pad::map_hot.load() == 2;
+        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing;
         ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
         if (!flute_single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !map_off) {
             const int layer = v.top_shown ? 1 : 0;
@@ -1067,7 +1081,9 @@ private:
             if (bw / bh > aspect) r.w = bh * aspect, r.x = bx;  // (anchored to the corner it sits in: left and bottom)
             else r.h = bw / aspect, r.y = by + bh - r.h;
             // A text box under it (dialogue, a choice): the minimap goes up, just above the highest such box.
-            {
+            // (Not in the PC's edit mode: it stays where it is being put.)
+            if (map_editing) ntr::pad::map_dy.store(0);
+            else {
                 const ntr::Rect& main_r = v.top_shown ? v.top : v.bottom;
                 const int main_layer = v.top_shown ? 0 : 1;
                 const int main_extra = layer_wide(main_layer) ? extra : 0;
@@ -1090,6 +1106,9 @@ private:
             // font's atlas would be rebuilt every frame.)
             if (!(view.subtitles && layer == 0))
                 gl_->draw_hd_text(layer, r, layer_extra, hud ? frame_hud.data() : nullptr, hud ? frame_hud_count : 0);
+#ifndef __ANDROID__
+            ntr::minimap_frame(*gl_, r, ntr::pad::map_hot.load(), float(w), float(h), ui);  // (the phone's pad draws its own)
+#endif
         }
         // Frames per second: the game's frames shown, counted over a second.
         if (count_game_frame) fps_frames_++;
@@ -1159,6 +1178,7 @@ private:
             ms.compute = view.compute;
             ms.hd_text = view.hd_text;
             ms.subtitles = view.subtitles;
+            ms.minimap = view.minimap;
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
             ms.pad_mode = view.pad_mode;
@@ -2205,7 +2225,17 @@ int main(int argc, char** argv) {
 #endif
 #ifndef __ANDROID__
     ntr::Menu menu;
+    // The minimap (minimap.hpp): the mouse on it, and its edit mode (the menu's "Move and resize minimap"), which holds
+    // the game's input back as the open menu does.
+    ntr::MapMouse map_mouse;
+    bool map_edit = false;
+    ntr::MapPlace map_before;        // the place when the edit mode began (B puts it back)
+    ntr::Rect map_hit;               // where it is shown, window pixels (empty: not shown)
+    float map_aspect = 4.0f / 3.0f;  // the hidden screen's shape
+    uint32_t map_hold_back = 0;      // DS buttons held when the edit mode ended: the game gets them once let go
+    uint64_t map_tick = 0;
 #endif
+    bool map_capture = false;  // a left press began on the minimap (PC): the game's touch screen does not get it
     bool menu_open = false;
     // Sends the settings (and the menu) to the game thread; `video`: the renderer changed too.
     auto publish = [&](bool video) {
@@ -2218,7 +2248,7 @@ int main(int argc, char** argv) {
         shared.menu_category = menu.category;
         shared.menu_capture = menu.capture;
         shared.menu_bind_focus = menu.bind_focus;
-        menu_open = menu.open;
+        menu_open = menu.open || map_edit;  // (the game's input held back)
 #endif
         if (video) shared.video_dirty = true;
     };
@@ -2243,6 +2273,7 @@ int main(int argc, char** argv) {
         ms.compute = settings.compute;
         ms.hd_text = settings.hd_text;
         ms.subtitles = settings.subtitles;
+        ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
         ms.pad_mode = settings.pad_mode;
@@ -2275,6 +2306,13 @@ int main(int argc, char** argv) {
         settings.compute = ms.compute;
         settings.language = ms.language;
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
+        settings.minimap = ms.minimap;
+        if (r == ntr::MenuResult::MinimapEdit && settings.minimap && settings.layout != Layout::Both) {
+            menu.open = false;  // (back to the game, held, the minimap lit: minimap_draw.hpp)
+            map_before = settings.map_place;
+            map_edit = true;
+            ntr::pad::map_hot = 2;
+        }
         if (ms.hd_text != settings.hd_text || ms.subtitles != settings.subtitles) {
             settings.hd_text = ms.hd_text;
             settings.subtitles = ms.subtitles;
@@ -2313,6 +2351,21 @@ int main(int argc, char** argv) {
             else shared.say("Bug report saved: attach " + report.filename().string() + " to the GitHub page", 8000);
         }
         publish(video);
+    };
+    // The minimap's edit mode ends: kept (A: saved) or not (B: back where it was). The buttons then held are held back.
+    auto map_edit_end = [&](bool keep) {
+        if (!map_edit) return;
+        if (map_capture) map_mouse.up(), map_capture = false;
+        if (!keep) settings.map_place = map_before;
+        map_edit = false;
+        map_hold_back = ~0u;
+        ntr::pad::map_hot = 0;
+        if (keep && !testing) save_settings(settings_path, settings);
+        publish(false);
+    };
+    auto map_swap = [&] {  // a click on the minimap: the screens swap, as L3 and Tab do (it never shows in Both)
+        settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
+        publish(false);
     };
 #endif
     uint64_t last_flush = SDL_GetTicks();
@@ -2373,6 +2426,13 @@ int main(int argc, char** argv) {
                     const int b = e.gbutton.button;
                     SDL_Gamepad* event_pad = SDL_GetGamepadFromID(e.gbutton.which);
 #ifndef __ANDROID__
+                    if (map_edit) {  // the minimap's edit mode (its sticks, D-pad and L / R are read below)
+                        const int ds = ntr::ds_of_pad(settings.buttons, b);
+                        if (ds == ntr::kDsA) map_edit_end(true);
+                        else if (ds == ntr::kDsB || ds == ntr::kDsStart) map_edit_end(false);
+                        else if (ds == ntr::kDsY) settings.map_place = ntr::MapPlace{};
+                        break;
+                    }
                     if (menu.open && menu.capture >= 0) {  // the pad editor waits for this button
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.bind_input(b, 0, ms));
@@ -2445,6 +2505,9 @@ int main(int argc, char** argv) {
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.click(e.button.x * density, e.button.y * density, float(win_pw), float(win_ph),
                                                  ui, ms));
+                    } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && !map_capture) {  // on the minimap?
+                        map_capture = map_mouse.down(e.button.x * density, e.button.y * density, map_hit,
+                                                     settings.map_place, float(win_pw), float(win_ph), map_aspect);
                     }
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
@@ -2453,6 +2516,11 @@ int main(int argc, char** argv) {
                         ntr::MenuState ms = menu_state();
                         menu.wheel(e.wheel.y, ms);
                         publish(false);
+                    } else if (!menu.open && map_hit.contains(e.wheel.mouse_x * density, e.wheel.mouse_y * density)) {
+                        const float y = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+                        settings.map_place = ntr::minimap::scaled(settings.map_place, std::pow(1.08f, y), float(win_pw),
+                                                                  float(win_ph), map_aspect);
+                        if (!map_edit) save_settings(settings_path, settings);  // (the edit mode saves on A)
                     }
                     break;
 #endif
@@ -2460,6 +2528,16 @@ int main(int argc, char** argv) {
                     if (e.key.repeat || testing) break;  // (a test run's input is its script's alone)
                     const SDL_Scancode k = e.key.scancode;
 #ifndef __ANDROID__
+                    if (map_edit) {  // the minimap's edit mode has the keyboard (the arrows, - and = are read below)
+                        const uint32_t bit = key_bit(settings.buttons, k);
+                        if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) map_edit_end(true);
+                        else if (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_F1) map_edit_end(false);
+                        else if (k == SDL_SCANCODE_R) settings.map_place = ntr::MapPlace{};
+                        else if (bit & ntr::KeyA) map_edit_end(true);
+                        else if (bit & (ntr::KeyB | ntr::KeyStart)) map_edit_end(false);
+                        else if (bit & ntr::KeyY) settings.map_place = ntr::MapPlace{};
+                        break;
+                    }
                     if (menu.open && menu.capture >= 0) {  // the pad editor waits for this key
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.bind_input(-1, int(k), ms));
@@ -2492,6 +2570,12 @@ int main(int argc, char** argv) {
                     } else if (k == SDL_SCANCODE_F4) {  // FPS counter
                         settings.fps = !settings.fps;
                         ntr::pad::fps = settings.fps;
+#ifndef __ANDROID__
+                    } else if (k == SDL_SCANCODE_F6) {  // the minimap on / off
+                        settings.minimap = !settings.minimap;
+                        shared.say(settings.minimap ? "Minimap on (F6)" : "Minimap off (F6)");
+                        save_settings(settings_path, settings);
+#endif
                     } else if (k == SDL_SCANCODE_F12) {  // screenshot of both screens
                         shared.shot_request = true;
                     } else if (k == SDL_SCANCODE_F5) {  // save state, to the slot chosen in the menu
@@ -2518,6 +2602,11 @@ int main(int argc, char** argv) {
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
+#ifndef __ANDROID__
+        // (The minimap's edit mode closed by A, B or Start: the game does not see that press until it is let go.)
+        map_hold_back &= keyboard_buttons(settings.buttons) | pad_held;
+        if (map_hold_back) shared.held = shared.held & ~map_hold_back, shared.pressed &= ~map_hold_back;
+#endif
         // The analog stick: the gamepad's left stick or the phone's on-screen one, whichever is pushed farther.
         if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) settings.stick = want != 0;
         shared.stick_on = settings.stick && !menu_open;
@@ -2625,11 +2714,69 @@ int main(int argc, char** argv) {
         if (const int slot = ntr::pad::state_load.exchange(0); slot >= 1 && slot <= kSlots) shared.state_load = slot;
         if (changed) publish(video);
 
+#ifndef __ANDROID__
+        // The minimap (minimap.hpp): the screen not shown, small, where the player put it. Its rectangle goes to the
+        // game thread, which draws it (ntr::pad::map_*, as the phone's pad does). The mouse moves it (a drag), sizes it
+        // (a corner, the wheel) and swaps the screens (a click); the edit mode moves it with a controller or the keys.
+        {
+            const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
+            const bool map_flute = shared.flute_active.load() && ntr::pad::flute_single.load() != 0;  // (no minimap there)
+            const bool map_on = settings.minimap && shown != Layout::Both && !ntr::second::active() && !map_flute;
+            const int hidden = shown == Layout::Top ? 1 : 0;
+            const int extra = settings.wide ? shared.wide_extra.load() : 0, layer = shared.wide_layer.load();
+            map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
+            const float W = float(win_pw), H = float(win_ph);
+            if (!map_on && map_capture) map_mouse.cancel(settings.map_place), map_capture = false;
+            if (!map_on) map_edit_end(true);
+            float px = 0, py = 0;
+            const bool left = (SDL_GetMouseState(&px, &py) & SDL_BUTTON_LMASK) != 0;
+            px *= density, py *= density;
+            if (map_capture && left) {
+                map_mouse.move(px, py, settings.map_place, W, H, map_aspect);
+            } else if (map_capture) {
+                map_capture = false;
+                const ntr::MapAction a = map_mouse.up();
+                if (a == ntr::MapAction::Swap) map_swap();
+                else if (a == ntr::MapAction::Commit && !map_edit) save_settings(settings_path, settings);
+            }
+            const uint64_t now = SDL_GetTicks();
+            const float dt = std::min(0.1f, float(now - map_tick) / 1000.0f);
+            map_tick = now;
+            if (map_edit) {  // the sticks, the D-pad (as mapped), L / R, the triggers, the arrows, - and =
+                const uint32_t b = keyboard_buttons(settings.buttons) | pad_held;
+                float ax = float((b & ntr::KeyRight) || keys[SDL_SCANCODE_RIGHT]) - float((b & ntr::KeyLeft) || keys[SDL_SCANCODE_LEFT]);
+                float ay = float((b & ntr::KeyDown) || keys[SDL_SCANCODE_DOWN]) - float((b & ntr::KeyUp) || keys[SDL_SCANCODE_UP]);
+                float grow = float((b & ntr::KeyR) || keys[SDL_SCANCODE_EQUALS] || keys[SDL_SCANCODE_KP_PLUS]) -
+                             float((b & ntr::KeyL) || keys[SDL_SCANCODE_MINUS] || keys[SDL_SCANCODE_KP_MINUS]);
+                for (SDL_Gamepad* p : pads) {
+                    const auto axis = [&](SDL_GamepadAxis a) {
+                        const float v = float(SDL_GetGamepadAxis(p, a)) / 32767.0f;
+                        return std::fabs(v) > 0.2f ? v : 0.0f;
+                    };
+                    ax += axis(SDL_GAMEPAD_AXIS_LEFTX), ay += axis(SDL_GAMEPAD_AXIS_LEFTY);
+                    grow += axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) - axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) - axis(SDL_GAMEPAD_AXIS_RIGHTY);
+                }
+                settings.map_place = ntr::minimap::nudged(settings.map_place, std::clamp(ax, -1.0f, 1.0f),
+                                                          std::clamp(ay, -1.0f, 1.0f), std::clamp(grow, -1.0f, 1.0f), dt,
+                                                          W, H, map_aspect);
+            }
+            ntr::Rect r;
+            if (map_on) r = ntr::minimap::rect(settings.map_place, W, H, map_aspect);
+            ntr::pad::map_x = int(std::lround(r.x)), ntr::pad::map_y = int(std::lround(r.y));
+            ntr::pad::map_w = int(std::lround(r.w)), ntr::pad::map_h = int(std::lround(r.h));
+            map_hit = r;
+            map_hit.y += float(ntr::pad::map_dy.load());  // (drawn higher: a text box under it)
+            if (!map_on || ntr::pad::map_hidden.load()) map_hit = ntr::Rect{};  // (a cutscene: not drawn, not there)
+            const bool over = !menu.open && SDL_GetMouseFocus() == window && map_hit.contains(px, py);
+            ntr::pad::map_hot = map_edit ? 2 : (map_capture || over) ? 1 : 0;
+        }
+#endif
         // The stylus: the mouse's left button or the finger, where the touch screen is shown.
+        // (Not a press that began on the minimap: that one is the minimap's.)
         float mx = 0, my = 0;
-        bool down = !menu_open && (SDL_GetMouseState(&mx, &my) & SDL_BUTTON_LMASK) && SDL_GetMouseFocus() == window;
+        bool down = !menu_open && !map_capture && (SDL_GetMouseState(&mx, &my) & SDL_BUTTON_LMASK) && SDL_GetMouseFocus() == window;
         mx *= density, my *= density;  // (window coordinates to pixels)
-        if (finger_down && !menu_open) down = true, mx = finger_x, my = finger_y;
+        if (finger_down && !menu_open && !map_capture) down = true, mx = finger_x, my = finger_y;
         const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
