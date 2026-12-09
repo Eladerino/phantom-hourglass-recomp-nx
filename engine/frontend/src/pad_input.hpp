@@ -38,6 +38,12 @@ extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
 extern std::atomic<int> train_opts;        // Spirit Tracks' Train controls (bits: 1 on, 2 reverse detent, 4 queued switches); -1: no change
 extern std::atomic<int> pad_play;          // Button actions (0 off, 1 on); -1: no change
+// The vehicle controls on the touch screen (touch_zones.hpp). The game sets the mode (ntr::VehicleMode, 0 none) every
+// frame; DsPad.java asks for it (nativeVehicleMode) and steps aside while it is set, so every finger is the game's.
+extern std::atomic<int> vehicle_mode;
+extern std::atomic<int> vehicle_scale;    // the drawn controls' size, percent (100 normal)
+extern std::atomic<int> vehicle_opacity;  // and how solid, percent
+extern std::atomic<int> vehicle_flags;    // bits: 1 the touch zones on, 2 classic stylus, 4 the throttle on the left
 // The phone's pad editor: its gamepad map ("pad_map" as in settings.ini), new when pad_map_new is set.
 extern std::mutex pad_map_mutex;
 extern std::string pad_map_text;

@@ -479,6 +479,25 @@ final class GameMenu {
                         prefs.edit().putBoolean("queued_switches", on).apply();
                         sendTrainOptions(prefs);
                     });
+            toggle(list, "Train: touch controls", "On the train a throttle rail, a whistle and the switch's arrows "
+                    + "are drawn over the picture; tap the view to tap the game (the cannon), drag it to look around. "
+                    + "Every finger works at once. Off: the on-screen pad as everywhere else.",
+                    prefs.getBoolean("vehicle_touch", true), on -> {
+                        prefs.edit().putBoolean("vehicle_touch", on).apply();
+                        pad.sendVehicleOverlay();
+                    });
+            toggle(list, "Train: classic stylus", "With the touch controls, the touch screen is the stylus as on the "
+                    + "DS (the lever and the cord by hand); the drawn controls still work beside it.",
+                    prefs.getBoolean("classic_stylus", false), on -> {
+                        prefs.edit().putBoolean("classic_stylus", on).apply();
+                        pad.sendVehicleOverlay();
+                    });
+            toggle(list, "Train: throttle on the left", "The throttle rail on the left side, the whistle and the "
+                    + "switch on the right.",
+                    prefs.getBoolean("throttle_left", false), on -> {
+                        prefs.edit().putBoolean("throttle_left", on).apply();
+                        pad.sendVehicleOverlay();
+                    });
         }
         list.addView(label("Controls", "Auto: a controller in use brings the pointer for menus and hides the on-screen "
                 + "buttons; a touch brings them back. Controller: always (Select + Start opens this menu). Touch: never."));

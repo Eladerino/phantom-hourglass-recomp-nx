@@ -101,9 +101,20 @@ void Train::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq
         queued_ = 0;
     }
 
-    // The whistle: the cord pulled while the button is held (at least a short toot).
+    // A tap on the view (the touch zones, touch_zones.hpp): tapped there for the game - the cannon fires at it, the
+    // game's own buttons take it. After what is queued, lifted first (a gesture is never broken, and two touches in a
+    // row are two); a cord held down is let go for it and pulled again after while the whistle is still held.
+    if (in.fire_pressed && in.aim_valid) {
+        if (seq.busy()) seq.release();
+        else start(seq);
+        seq.tap(int(in.aim_x), int(in.aim_y));
+        whistle_ = false;
+    }
+
+    // The whistle: the cord pulled while the button is held (at least a short toot); held through a gear's drag or a
+    // tap, it is pulled when they end.
     if (!in.whistle) whistle_ = false;
-    if (in.whistle_pressed && !whistle_ && !seq.busy()) {
+    if (in.whistle && !whistle_ && !seq.busy()) {
         start(seq);
         seq.drag(kCordX, kCordTopY, kCordX, kCordPulledY, kDragFrames);
         seq.press(kCordX, kCordPulledY, 2 * kHoldFrames);

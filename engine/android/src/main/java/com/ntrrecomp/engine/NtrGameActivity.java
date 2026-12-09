@@ -199,6 +199,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
         if (c.trainControls) GameMenu.sendTrainOptions(prefs);
+        pad.sendVehicleOverlay();
         // The Controls setting, and the touch controls back when the last controller goes away (Auto).
         NativeInput.nativeSetPadMode(prefs.getInt("pad_mode", 0));
         pad.setMode(prefs.getInt("pad_mode", 0));

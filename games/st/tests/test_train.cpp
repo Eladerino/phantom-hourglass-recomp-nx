@@ -208,6 +208,44 @@ static void test_whistle() {
     CHECK(p.frames <= 6);  // (let go: what is queued runs out)
 }
 
+// A tap on the view (the touch zones): a tap there for the game, after what is queued; the whistle pulled again after.
+static void test_tap() {
+    Train t;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+    const Readback rb;
+    ntr::VehicleIntent f;
+    f.fire_pressed = f.fire = true;  // (the mouse's button alone: no aim, nothing)
+    t.step(f, rb, seq, look);
+    CHECK(!seq.busy());
+    f.aim_valid = true, f.aim_x = 140, f.aim_y = 70;
+    t.step(f, rb, seq, look);
+    Played p = play(seq);
+    CHECK(p.first.x == 140 && p.first.y == 70 && p.last.x == 140 && p.frames == 3);
+    // While the cord is held: let go, the tap, the cord pulled again from the top.
+    ntr::VehicleIntent w;
+    w.whistle = w.whistle_pressed = true;
+    t.step(w, rb, seq, look);
+    w.whistle_pressed = false;
+    int x, y;
+    for (int i = 0; i < 20; i++) seq.step(x, y), t.step(w, rb, seq, look);
+    ntr::VehicleIntent wf = w;
+    wf.fire_pressed = wf.fire = wf.aim_valid = true, wf.aim_x = 60, wf.aim_y = 90;
+    t.step(wf, rb, seq, look);
+    bool lifted = false, tapped = false, repulled = false;
+    for (int i = 0; i < 40; i++) {
+        const bool on = seq.step(x, y);
+        if (!on && !tapped) lifted = true;
+        if (on && x == 60 && y == 90) {
+            CHECK(lifted);
+            tapped = true;
+        }
+        if (on && tapped && x == kCordX && y == kCordTopY) repulled = true;
+        t.step(w, rb, seq, look);
+    }
+    CHECK(tapped && repulled);
+}
+
 // The view: the stronger way of the stick to that edge; nothing while a gesture runs; a gesture after it lifts first.
 static void test_look() {
     Train t;
@@ -270,6 +308,7 @@ int main() {
     test_gear_readback();
     test_switch_queue();
     test_whistle();
+    test_tap();
     test_look();
     test_read();
     if (failures) {
