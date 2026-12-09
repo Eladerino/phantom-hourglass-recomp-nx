@@ -5,6 +5,7 @@
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
 #include "ph_actions.hpp"
+#include "ph_aim.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -195,7 +196,22 @@ static void test_unmove_hud_and_touch() {
     CHECK(tx == 50 && ty == 184);
 }
 
+// The item-aware aiming's way for each item an L / R press holds ready (ph_aim.hpp; ItemFlag, zeldaret/ph).
+static void test_aim_profiles() {
+    using ntr::AimProfile;
+    CHECK(ph::aim::profile_of(5) == AimProfile::Radial);   // Bow
+    CHECK(ph::aim::profile_of(4) == AimProfile::Radial);   // Bombs
+    CHECK(ph::aim::profile_of(2) == AimProfile::Path);     // Boomerang
+    CHECK(ph::aim::profile_of(7) == AimProfile::Path);     // Bombchus
+    CHECK(ph::aim::profile_of(6) == AimProfile::Reticle);  // Grappling Hook
+    CHECK(ph::aim::profile_of(8) == AimProfile::Reticle);  // Hammer
+    CHECK(ph::aim::profile_of(3) == AimProfile::Reticle);  // Shovel
+    for (int other : {-1, 0, 1, 9, 10, 32})  // (none, sword, shield, the potions, the hourglass: the pointer)
+        CHECK(ph::aim::profile_of(other) == AimProfile::None);
+}
+
 int main() {
+    test_aim_profiles();
     test_strip();
     test_pointer_visible();
     test_select_start();

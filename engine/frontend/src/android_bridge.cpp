@@ -67,6 +67,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadPlay)(JNI
     ntr::pad::pad_play.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimMode)(JNIEnv*, jclass, jint v) {
+    ntr::pad::aim_mode.store(v >= 0 && v <= 1 ? v : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIEnv* env, jclass, jstring map) {
     const char* text = env->GetStringUTFChars(map, nullptr);
     {

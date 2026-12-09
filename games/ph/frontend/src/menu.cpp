@@ -28,7 +28,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
 enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kSize, kWide, kFps, kFullscreen, kStick, kLanguage,
-             kPadPlay, kPadMode, kPadLayout, kBindFace, kBindMove, kBindReset,
+             kPadPlay, kPadMode, kAimMode, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kJump, kDebugView, kDebugSpeed, kDebugActions, kWarp, kWarpPlace, kContinue, kReport, kQuit, kRowCount };
 constexpr int kScales[] = {2, 4, 6, 8};
@@ -48,7 +48,7 @@ int row_category(int row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kSize: case kFps: case kFullscreen: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
         case kStick: case kLanguage: return 2;
-        case kPadPlay: case kPadMode: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
+        case kPadPlay: case kPadMode: case kAimMode: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: case kJump: case kDebugView: case kDebugSpeed: case kDebugActions: case kWarp: case kWarpPlace: return kDevCategory;
         default: return -1;
@@ -146,6 +146,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kPadPlay] = {"Button actions (sword, roll, talk)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,
                    {true, !s.rom_patched}, {}, {}};
     r[kPadMode] = {"Controls", {"Auto", "Controller", "Touch"}, s.pad_mode, {true, true, true}, {}, {}};
+    // Item aiming: an item held ready aimed its own way (item_aim.hpp), or with the pointer as before.
+    r[kAimMode] = {"Item aiming", {"Item-aware", "Classic pointer"}, s.aim_mode, {true, true}, {}, {}};
     r[kPadLayout] = {"Gamepad layout", {"Nintendo", "Xbox", "Custom"}, int(pad_layout(s.buttons)), {true, true, false}, {}, {}};
     {
         const int lit = capture >= 0 ? capture : focus;  // (the chip waiting for its button, else the chosen one)
@@ -308,6 +310,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             s.pad_play = choice == 1;
             break;
         case kPadMode: s.pad_mode = choice; break;
+        case kAimMode: s.aim_mode = choice; break;
         case kPadLayout:
             if (choice == 0) s.buttons.pad = ntr::nintendo_button_map().pad;
             else if (choice == 1) s.buttons.pad = ntr::xbox_button_map().pad;

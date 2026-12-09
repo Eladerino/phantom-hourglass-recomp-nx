@@ -50,6 +50,8 @@ public final class NativeInput {
     public static native void nativeSetPadPlay(boolean on);
     /** The Controls setting: 0 Auto, 1 Controller, 2 Touch (DsPad.setMode). */
     public static native void nativeSetPadMode(int mode);
+    /** Item aiming: 0 Item-aware (an item held ready aimed its own way), 1 the Classic pointer. */
+    public static native void nativeSetAimMode(int v);
 
     /** The FPS counter in the corner of the picture. */
     public static native void nativeSetFps(boolean on);
