@@ -19,7 +19,7 @@ target_include_directories(test_button_map PRIVATE ${NTR_GAME_DIR}/frontend/src 
 add_test(NAME button_map COMMAND test_button_map)
 
 # Button actions: the pointer on the game's screens (no game needed).
-add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp)
+add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp ${NTR_ENGINE_DIR}/frontend/src/pointer.cpp)
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME actions COMMAND test_actions)
 

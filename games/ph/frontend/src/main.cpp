@@ -86,6 +86,7 @@
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "aim_hud.hpp"
 #include "touch_seq.hpp"
 #include "vehicle_input.hpp"
 #include "ph_actions.hpp"
@@ -1098,22 +1099,8 @@ private:
             if (!v.top_shown && view.subtitles) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
-            if (s_.pointer_shown.load()) {  // Button actions' pointer: a ring with a dot, dark edged
-                const float sx = v.bottom.w / (256.0f + 2.0f * float(bot_extra)), sy = v.bottom.h / 192.0f;
-                const float cx = v.bottom.x + (pointer_.x() + float(bot_extra)) * sx;
-                const float cy = v.bottom.y + pointer_.y() * sy;
-                const float u = std::max(1.0f, sy);  // one DS pixel
-                auto ring = [&](float r, float t, uint32_t argb) {
-                    gl_->fill({cx - r, cy - r, 2 * r, t}, argb);
-                    gl_->fill({cx - r, cy + r - t, 2 * r, t}, argb);
-                    gl_->fill({cx - r, cy - r, t, 2 * r}, argb);
-                    gl_->fill({cx + r - t, cy - r, t, 2 * r}, argb);
-                };
-                ring(6.0f * u, 3.0f * u, 0xC0000000u);
-                ring(5.0f * u, 1.0f * u, 0xFFFFFFFFu);
-                gl_->fill({cx - 1.5f * u, cy - 1.5f * u, 3.0f * u, 3.0f * u}, 0xC0000000u);
-                gl_->fill({cx - 0.5f * u, cy - 0.5f * u, 1.0f * u, 1.0f * u}, 0xFFFFFFFFu);
-            }
+            if (s_.pointer_shown.load())  // Button actions' pointer (aim_hud.hpp)
+                ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.

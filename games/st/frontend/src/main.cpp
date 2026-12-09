@@ -75,6 +75,7 @@
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "aim_hud.hpp"
 #include "touch_seq.hpp"
 #include "vehicle_input.hpp"
 #include "st_actions.hpp"
@@ -869,23 +870,10 @@ public:
 
 private:
     // Button actions' pointer (st_actions.hpp), on the touch screen drawn at `bottom` (`extra`: its wide pixels each
-    // side): a ring with a dot, dark edged.
+    // side): a ring with a dot, dark edged (aim_hud.hpp).
     void draw_pointer(const ntr::Rect& bottom, int extra) {
         if (!s_.pointer_shown.load()) return;
-        const float sx = bottom.w / (256.0f + 2.0f * float(extra)), sy = bottom.h / 192.0f;
-        const float cx = bottom.x + (pointer_.x() + float(extra)) * sx;
-        const float cy = bottom.y + pointer_.y() * sy;
-        const float u = std::max(1.0f, sy);  // one DS pixel
-        auto ring = [&](float r, float t, uint32_t argb) {
-            gl_->fill({cx - r, cy - r, 2 * r, t}, argb);
-            gl_->fill({cx - r, cy + r - t, 2 * r, t}, argb);
-            gl_->fill({cx - r, cy - r, t, 2 * r}, argb);
-            gl_->fill({cx + r - t, cy - r, t, 2 * r}, argb);
-        };
-        ring(6.0f * u, 3.0f * u, 0xC0000000u);
-        ring(5.0f * u, 1.0f * u, 0xFFFFFFFFu);
-        gl_->fill({cx - 1.5f * u, cy - 1.5f * u, 3.0f * u, 3.0f * u}, 0xC0000000u);
-        gl_->fill({cx - 0.5f * u, cy - 0.5f * u, 1.0f * u, 1.0f * u}, 0xFFFFFFFFu);
+        ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
     }
 
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
