@@ -7,10 +7,11 @@ namespace st::train {
 
 Addresses addresses_for(const std::string& game_code, int revision) {
     (void)revision;
-    // USA: the controller hangs off the train's object in DTCM (0x027E0480, its vtable 0x0213560C while the train
-    // runs); 0x02138CF0 holds 0x027E0478 on the train, 0 on foot. Europe: not measured yet (no ROM to hand), so
-    // nothing is read there and the controls keep their own count.
-    if (game_code == "BKIE") return {0x027E04D8, 0x02138CF0, 0x027E0478};
+    // USA: the controller hangs off the train's object in DTCM, 0x027E0480, whose vtable is 0x0213560C only while the
+    // train runs. (0x02138CF0, 0x027E0478 in save states made on the train, is not it: in the frontend's frames
+    // between the game's it read otherwise.) Europe: not measured yet (no ROM to hand), so nothing is read there and
+    // the controls keep their own count.
+    if (game_code == "BKIE") return {0x027E04D8, 0x027E0480, 0x0213560C};
     return {};
 }
 
