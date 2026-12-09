@@ -160,7 +160,7 @@ Live checks (fill in; BKIE first, BKIP if a dump is at hand):
 | Take damage: health drops (units: quarter hearts?) | |
 | Pick up rupees: rupees count | |
 | Position lines move with Link / the train | |
-| G1: one door's `scene change asked` log: which of r0 / r1 is the destination | |
+| G1: one door's `scene change asked` log: which of r0 / r1 is the destination | **r1** (BKIE, PC, 2026-12-09). Four doors in `f_first` (scene 47): r1's EntranceInfo was each destination (room 12 spawn 0, room 0 spawn 3, room 10 spawn 1, room 0 spawn 1); r0 (0x02261640) held room 10 spawn 0 every time, so it is not the current place. One call per door, from lr 0x02185804. The armed warp (Phase 3) rewrites r1's EntranceInfo here |
 | G3: item bits (Flag diff around an item pickup) | |
 | G4: rabbits / force gems / boss keys | |
 | G5: track flags (Flag diff around a rail map) | |
