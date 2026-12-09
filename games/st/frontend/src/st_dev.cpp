@@ -185,7 +185,10 @@ public:
     std::vector<std::string> flag_compare() override {
         std::lock_guard<std::mutex> lock(mutex_);
         std::vector<std::string> out;
-        if (!have_snapshot_) return out;
+        if (!have_snapshot_) {
+            std::fprintf(stderr, "dev: flag diff: no snapshot yet (Snapshot first)\n");
+            return out;
+        }
         const Flags& a = snapshot_;
         const Flags& b = seen_.flags;
         // Each changed bit: "story[3] bit 17 (flag 113): 0 -> 1".
@@ -213,6 +216,16 @@ public:
             words("letters_read", &a.misc[1], &b.misc[1], 1, false);
             words("stamps", &a.misc[2], &b.misc[2], 1, false);
         }
+        // Which groups were compared (both copies read), so "0 bits changed" is told apart from "nothing could be read".
+        std::string groups;
+        const auto group = [&](const char* name, bool x, bool y) {
+            groups += std::string(groups.empty() ? "" : ", ") + name + (x && y ? "" : " (not readable)");
+        };
+        group("items", a.have_items, b.have_items);
+        group("story", a.have_story, b.have_story);
+        group("tracks", a.have_tracks, b.have_tracks);
+        group("songs/letters/stamps", a.have_misc, b.have_misc);
+        std::fprintf(stderr, "dev: flag diff compared: %s\n", groups.c_str());
         return out;
     }
 
