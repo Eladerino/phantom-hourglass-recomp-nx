@@ -154,7 +154,7 @@ Live checks (fill in; BKIE first, BKIP if a dump is at hand):
 
 | Check | Result |
 |---|---|
-| Walk between rooms in Aboda: scene / room / spawn follow | |
+| Walk between rooms in Aboda: scene / room / spawn follow | Scene and health lines looked right (BKIE, PC, 2026-12-09); rooms not checked one by one yet |
 | Board the train: Train shows; off it: On foot | |
 | Enter the Tower of Spirits: scene changes | |
 | Take damage: health drops (units: quarter hearts?) | |
