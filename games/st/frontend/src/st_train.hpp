@@ -35,11 +35,11 @@ constexpr int kDragFrames = 10, kHoldFrames = 6;  // a drag of the lever or the 
 constexpr int kDetentFrames = 20;                  // at Stop this long before a step down enters Reverse
 constexpr int kDetentCueFrames = 120;              // the HUD's "Down: reverse" after a step down stopped at Stop
 
-// The game's train, read from its memory (zero `ctrl_ptr`: not verified for the release, nothing is read).
+// The game's train, read from its memory (zero `train_ptr`: not verified for the release, nothing is read). Main RAM
+// only: the frontend's reads of DTCM came back wrong in a test run, so the DTCM pointers to it are not used.
 struct Addresses {
-    uint32_t ctrl_ptr = 0;      // DTCM word: the train's controller object while on the train
-    uint32_t marker = 0;        // a word that holds `marker_value` only while the train runs
-    uint32_t marker_value = 0;
+    uint32_t train_ptr = 0;    // main RAM word (the train overlay's data): the train's object while on the train
+    uint32_t ctrl_offset = 0;  // its controller, at this offset in it
 };
 // The addresses for a release ("BKIE": USA verified; the European releases none yet).
 Addresses addresses_for(const std::string& game_code, int revision);

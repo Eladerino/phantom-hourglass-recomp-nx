@@ -7,11 +7,11 @@ namespace st::train {
 
 Addresses addresses_for(const std::string& game_code, int revision) {
     (void)revision;
-    // USA: the controller hangs off the train's object in DTCM, 0x027E0480, whose vtable is 0x0213560C only while the
-    // train runs. (0x02138CF0, 0x027E0478 in save states made on the train, is not it: in the frontend's frames
-    // between the game's it read otherwise.) Europe: not measured yet (no ROM to hand), so nothing is read there and
-    // the controls keep their own count.
-    if (game_code == "BKIE") return {0x027E04D8, 0x027E0480, 0x0213560C};
+    // USA: 0x0213F558 (in the train overlay's data) points to the train's object, its controller at +0x80 (also
+    // pointed to from DTCM, 0x027E04D8); on foot the overlay's place holds other code, which the checks in read()
+    // turn away. Europe: not measured yet (no ROM to hand), so nothing is read there and the controls keep their own
+    // count.
+    if (game_code == "BKIE") return {0x0213F558, 0x80};
     return {};
 }
 
@@ -24,10 +24,10 @@ const Addresses& release_addresses() { return g_release; }
 
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
     Readback r;
-    if (!a.ctrl_ptr || !peek) return r;
-    if (peek(a.marker) != a.marker_value) return r;
-    const uint32_t c = peek(a.ctrl_ptr);
-    if (c - 0x02000000u >= 0x400000u || (c & 3)) return r;
+    if (!a.train_ptr || !peek) return r;
+    const uint32_t t = peek(a.train_ptr);
+    if (t - 0x02000000u >= 0x400000u || (t & 3)) return r;
+    const uint32_t c = t + a.ctrl_offset;
     if (peek(c + 0x0C) != c + 0x10) return r;  // (the controller's own signature: its constructor sets it)
     const uint32_t gear = peek(c + 0x1FC);
     if (gear > kFast) return r;

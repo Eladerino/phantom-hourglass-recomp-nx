@@ -238,17 +238,16 @@ static void test_look() {
     CHECK(s2.step(x, y) && x == kLeverX);
 }
 
-// Reading the game: the marker and the controller's signature, else nothing.
+// Reading the game: the train's pointer and the controller's signature, else nothing.
 static void test_read() {
     const Addresses a = addresses_for("BKIE", 0);
-    CHECK(a.ctrl_ptr == 0x027E04D8);
-    CHECK(addresses_for("BKIP", 0).ctrl_ptr == 0 && addresses_for("BKIP", 1).ctrl_ptr == 0);
+    CHECK(a.train_ptr == 0x0213F558 && a.ctrl_offset == 0x80);
+    CHECK(addresses_for("BKIP", 0).train_ptr == 0 && addresses_for("BKIP", 1).train_ptr == 0);
     std::map<uint32_t, uint32_t> mem;
     auto peek = [&](uint32_t addr) { return mem.count(addr) ? mem[addr] : 0u; };
     CHECK(!read(a, peek).valid);
     const uint32_t c = 0x022C9DAC;
-    mem[a.marker] = a.marker_value;
-    mem[a.ctrl_ptr] = c;
+    mem[a.train_ptr] = c - 0x80;
     CHECK(!read(a, peek).valid);  // (no signature)
     mem[c + 0x0C] = c + 0x10;
     mem[c + 0x1FC] = kSlow;
@@ -259,7 +258,7 @@ static void test_read() {
     mem[c + 0x1FC] = 7;
     CHECK(!read(a, peek).valid);
     mem[c + 0x1FC] = kFast;
-    mem[a.marker] = 0;  // (on foot)
+    mem[a.train_ptr] = 0xE8BD8010;  // (on foot: the overlay's place holds code)
     CHECK(!read(a, peek).valid);
     CHECK(!read(Addresses{}, peek).valid);
 }

@@ -729,12 +729,12 @@ public:
             ntr::TouchPoint look;
             train_.step(in, rb, seq_, look);
             if (look.on && !touching) touching = true, tx = look.x, ty = look.y;
-            if ((rb.valid != train_readback_ || !on_train_) && st::pad_debug()) {
+            if ((rb.valid != train_readback_ || !on_train_ || f % 60 == 0) && st::pad_debug()) {
                 const st::train::Addresses& ta = st::train::release_addresses();
-                const uint32_t ctrl = ta.ctrl_ptr ? rt_->peek32(ta.ctrl_ptr) : 0;
-                std::fprintf(stderr, "pad: train read back %s (frame %llu; marker %08x, controller %08x, +0C %08x, gear %u)\n",
-                             rb.valid ? "on" : "off", (unsigned long long)f, ta.marker ? rt_->peek32(ta.marker) : 0u,
-                             ctrl, ctrl ? rt_->peek32(ctrl + 0x0C) : 0u, ctrl ? rt_->peek32(ctrl + 0x1FC) : 0u);
+                const uint32_t train = ta.train_ptr ? rt_->peek32(ta.train_ptr) : 0, ctrl = train + ta.ctrl_offset;
+                std::fprintf(stderr, "pad: train read back %s (frame %llu; train %08x, +0C %08x, gear %d, target %d)\n",
+                             rb.valid ? "on" : "off", (unsigned long long)f, train,
+                             ta.train_ptr ? rt_->peek32(ctrl + 0x0C) : 0u, rb.gear, train_.target());
             }
             train_readback_ = rb.valid;
             train_hud_ = train_.hud();
