@@ -68,8 +68,8 @@ For anyone who wants to join.
   Select + Start (either first) opens or closes the menu on PC and Android; L3 swaps the screen shown. With one screen
   shown, the touch screen comes up while the pointer is in use.
 - **Controller pointer** (a stylus for controller players): it comes up by itself where the touch screen must be
-  played, on any ROM (clean or D-pad patched) and with Button actions on or off, and stays away in cutscenes (for now a
-  choice inside a cutscene needs the right stick). The **right stick** brings it up anywhere, cutscenes too, to tap
+  played, on any ROM (clean or D-pad patched) and with Button actions on or off, and stays away in cutscenes and events
+  (a message box or a choice in one still brings it). The **right stick** brings it up anywhere, cutscenes too, to tap
   anything on the touch screen; B or a few seconds unused puts it away. While it is up the game does not also see A,
   B and the D-pad, so a tap is never an extra button press. **Pointer speed** (Buttons; launcher Controls): Slow,
   Normal or Fast.

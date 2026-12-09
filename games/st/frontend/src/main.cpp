@@ -701,8 +701,13 @@ public:
         // to touch); the right stick brings it up anywhere, a cutscene too (not on the train: there it is the
         // camera's).
         const bool cutscene = in_cutscene();
-        if (cutscene != last_cutscene_ && st::pad_debug())
-            std::fprintf(stderr, "pad: cutscene %s (frame %llu)\n", cutscene ? "on" : "off", (unsigned long long)f);
+        if (st::pad_debug()) {  // (checking the cutscene signals in game: pad-debug.txt)
+            const int demo = link_demo();
+            if (cutscene != last_cutscene_ || demo != last_demo_)
+                std::fprintf(stderr, "pad: cutscene %s, Link's PlayerDemo state %d (frame %llu)\n", cutscene ? "on" : "off",
+                             demo, (unsigned long long)f);
+            last_demo_ = demo;
+        }
         last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link; B is the item's then, not the back arrow)
         const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
@@ -1403,15 +1408,45 @@ private:
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
-    // A cutscene (the controller's pointer stays away; zeldaret/st): the scene state's isCS byte (UnkStruct_027e09a4
-    // +0x0C, the game's IsCutscene: the 43 cutscene scenes). Events inside an ordinary scene are not seen yet (the
-    // right stick still brings the pointer up there). Data only: the same on a patched ROM.
+    // A cutscene with nothing to touch (the controller's pointer stays away; zeldaret/st): a cutscene scene (the scene
+    // state's isCS byte, UnkStruct_027e09a4 +0x0C: the game's IsCutscene) or an event inside an ordinary one (Link in
+    // PlayerDemo 1 or 2), and no text box on either screen (st_text.hpp: a message, or a choice like Yes / No, still
+    // needs the pointer). Data only: the same on a patched ROM.
     bool in_cutscene() const {
+        bool event = false;
         const uint32_t p = rt_->peek32(st::kSceneState);
-        const bool main_ram = p >= 0x02000000 && p < 0x02400000, dtcm = p >= 0x027E0000 && p < 0x027E4000;
-        if (!main_ram && !dtcm) return false;  // (nothing yet)
-        return (rt_->peek32(p + 0x0C) & 0xFF) != 0;
+        if (in_ram(p) || in_dtcm(p)) event = (rt_->peek32(p + 0x0C) & 0xFF) != 0;
+        const int demo = link_demo();
+        if (demo == 1 || demo == 2) event = true;
+        if (!event) return false;
+        std::vector<st::TextBox> boxes;
+        for (int layer = 0; layer < 2; layer++) {
+            st::text_boxes(layer, boxes);
+            if (!boxes.empty()) return false;
+        }
+        return true;
     }
+    static bool in_ram(uint32_t a) { return a >= 0x02000000 && a < 0x02400000; }
+    static bool in_dtcm(uint32_t a) { return a >= 0x027E0000 && a < 0x027E4000; }
+    // Link's PlayerDemo state (1 to 4; 0: another state, or no Link): the vtable of his state now (PlayerLinkActor_A0
+    // +0x80), while overlay 113 (PlayerDemo) is loaded - another overlay in its place has other code there.
+    int link_demo() const {
+        bool loaded = false;
+        for (int i = 0; i < st::actions::kOverlaySlots && !loaded; i++)
+            loaded = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i)) == kOverlayPlayerDemo;
+        if (!loaded) return 0;
+        const uint32_t holder = rt_->peek32(st::kPlayerLink);
+        if (!in_ram(holder) && !in_dtcm(holder)) return 0;
+        const uint32_t a0 = rt_->peek32(holder + 4);
+        if (!in_ram(a0)) return 0;
+        const uint32_t state = rt_->peek32(a0 + 0x80);
+        if (!in_ram(state)) return 0;
+        const uint32_t vptr = rt_->peek32(state);
+        for (int i = 0; i < 4; i++)
+            if (vptr == st::addresses().player_demo[i]) return i + 1;
+        return 0;
+    }
+    static constexpr uint32_t kOverlayPlayerDemo = 113;  // (OverlayIndex, zeldaret/st System/OverlayManager.hpp)
     // The game's screen now, from the overlays it has loaded (st_actions.hpp).
     st::actions::Screen screen_now() const {
         uint32_t loaded[st::actions::kOverlaySlots];
@@ -1421,6 +1456,7 @@ private:
     }
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
+    int last_demo_ = 0;           // (the debug log's: link_demo)
     int map_input_quiet_ = 1000;  // frames since the player last moved Link (the minimap's cutscene check)
     int map_touch_frames_ = 0;    // frames the touch screen has been held (the same check)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
