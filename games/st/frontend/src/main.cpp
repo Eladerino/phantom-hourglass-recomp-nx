@@ -678,9 +678,9 @@ public:
         // when live.)
         const bool link_free = st::link_free_frame();
         const bool pad_play = s_.pad_play.load();
-        // (L or R held: an item held ready - its pointer starts on Link; B is the item's then, not the back arrow)
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free, ntr::KeyL | ntr::KeyR, held, pressed);
+        // (L or R held: an item held ready - its pointer starts on Link; B is the item's then, not the back arrow)
         const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
@@ -699,8 +699,7 @@ public:
         if (st::pad_debug()) {
             const std::string line = st::aim::debug_text() + " profile " + ntr::aim_profile_name(actx.profile) +
                                      (aiming ? " (aimed)" : "");
-            if (line != aim_debug_) std::fprintf(stderr, "aim: %s (frame %llu)
-", line.c_str(), (unsigned long long)f);
+            if (line != aim_debug_) std::fprintf(stderr, "aim: %s (frame %llu)\n", line.c_str(), (unsigned long long)f);
             aim_debug_ = line;
         }
         ntr::AimOut aim;

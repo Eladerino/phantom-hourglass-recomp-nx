@@ -747,11 +747,11 @@ public:
         // Where Link cannot move (the game's screens, a conversation): the pointer on the touch screen instead.
         const uint32_t pc = rt_->peek32(0x027E0FB8);  // gPlayerControl; +0x7C: Link moves this frame
         const bool link_free = pc >= 0x02000000 && pc < 0x02400000 && (rt_->peek32(pc + 0x7C) & 0xFF) != 0;
-        // (L or R held: an item held ready - its pointer starts on Link)
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again - not in
         // the temple's hall, where they choose the floor)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free && ph::temple::picker_text().empty(),
                    ntr::KeyL | ntr::KeyR, held, pressed);
+        // (L or R held: an item held ready - its pointer starts on Link)
         const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
@@ -766,8 +766,7 @@ public:
         if (ph::padhooks::debug()) {
             const std::string line = ph::aim::debug_text() + " profile " + ntr::aim_profile_name(actx.profile) +
                                      (aiming ? " (aimed)" : "");
-            if (line != aim_debug_) std::fprintf(stderr, "aim: %s (frame %llu)
-", line.c_str(), (unsigned long long)f);
+            if (line != aim_debug_) std::fprintf(stderr, "aim: %s (frame %llu)\n", line.c_str(), (unsigned long long)f);
             aim_debug_ = line;
         }
         ntr::AimOut aim;

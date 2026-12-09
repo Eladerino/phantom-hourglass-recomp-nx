@@ -216,7 +216,10 @@ void test_radial_bombs_throw_and_drop() {
     f = r.run(raw, 8);
     int on = 0;
     for (const AimOut& o : f)
-        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 100, 104})), on++;
+        if (o.touch.on) {
+            CHECK(o.touch == (TouchPoint{true, 100, 104}));
+            on++;
+        }
     CHECK(on == ntr::StrokeEmitter::kTap);
 }
 
@@ -387,7 +390,10 @@ void test_reticle_quick_tap() {
     for (const AimOut& o : r.run(raw, 8)) f.push_back(o);
     int on = 0;
     for (const AimOut& o : f)
-        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 144, 100})), on++;
+        if (o.touch.on) {
+            CHECK(o.touch == (TouchPoint{true, 144, 100}));
+            on++;
+        }
     CHECK(on == ntr::StrokeEmitter::kTap);
     CHECK(last_on(f) == on - 1);  // (one tap, unbroken)
 }
@@ -434,7 +440,10 @@ void test_reticle_lt_and_b() {
     auto f = r.run(raw, 8);
     int on = 0;
     for (const AimOut& o : f)
-        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 136, 100})), on++;
+        if (o.touch.on) {
+            CHECK(o.touch == (TouchPoint{true, 136, 100}));
+            on++;
+        }
     CHECK(on == ntr::StrokeEmitter::kTap);
     raw.lt = 0.0f;
     r.run(raw, 3);
@@ -471,7 +480,10 @@ void test_reticle_mouse_click() {
     for (const AimOut& o : r.run(raw, 8)) f.push_back(o);
     int on = 0;
     for (const AimOut& o : f)
-        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 200, 40})), on++;
+        if (o.touch.on) {
+            CHECK(o.touch == (TouchPoint{true, 200, 40}));
+            on++;
+        }
     CHECK(on == ntr::StrokeEmitter::kTap);
 }
 
@@ -516,7 +528,10 @@ void test_brush_self_lift_and_b() {
     auto f = r.run(raw, 8);
     int on = 0;
     for (const AimOut& o : f)
-        if (o.touch.on) CHECK(o.touch == (TouchPoint{true, 120, 106})), on++;
+        if (o.touch.on) {
+            CHECK(o.touch == (TouchPoint{true, 120, 106}));
+            on++;
+        }
     CHECK(on == ntr::StrokeEmitter::kTap);
     raw.lt = 0.0f;
     r.run(raw, 3);
