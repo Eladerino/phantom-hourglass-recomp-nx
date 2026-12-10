@@ -75,6 +75,9 @@ extern std::atomic<bool> debug_load_req;
 extern std::atomic<bool> sandbox_state;
 extern std::atomic<bool> sandbox_available;
 extern std::atomic<int> sandbox_req;         // 0: none, 1: on (the dev save afresh), 2: off (the player's save)
+// Dev states (dev_states.hpp): how many are kept, and what the menu asks for.
+extern std::atomic<int> dev_states_count;
+extern std::atomic<int> dev_state_req;       // 0: none, 1: quick save, 2: quick load
 
 extern std::mutex dev_data_mutex;
 extern std::vector<std::string> test_states_list;

@@ -253,6 +253,14 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSandbox)(JNI
     ntr::pad::sandbox_req.store(on != JNI_FALSE ? 1 : 2);
 }
 
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDevStates)(JNIEnv*, jclass) {
+    return jint(ntr::pad::dev_states_count.load());
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDevQuickState)(JNIEnv*, jclass, jboolean load) {
+    ntr::pad::dev_state_req.store(load != JNI_FALSE ? 2 : 1);
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeTestStates)(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
     jclass strCls = env->FindClass("java/lang/String");

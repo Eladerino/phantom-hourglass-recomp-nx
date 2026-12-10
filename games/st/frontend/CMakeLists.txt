@@ -73,7 +73,7 @@ if(ANDROID)
   endif()
 
   # SDL's Android activity loads the program as libmain.so and calls its SDL_main.
-  add_library(main SHARED src/main.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_warp.cpp src/st_stick.cpp src/st_pad.cpp src/st_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp src/st_text.cpp
+  add_library(main SHARED src/main.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_warp.cpp src/st_stick.cpp src/st_pad.cpp src/st_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp src/st_text.cpp
               ${ST_HD_FONT_SRC} ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp ${NTR_ENGINE_SRC}/gles_compat.cpp ${NTR_ENGINE_SRC}/log_file.cpp ${NTR_ENGINE_SRC}/perf_log.cpp ${NTR_ENGINE_SRC}/cpu_info.cpp ${NTR_ENGINE_SRC}/button_map.cpp src/st_actions.cpp)
   target_include_directories(main PRIVATE src ${NTR_ENGINE_SRC} ${NTR_ENGINE_DIR}/third_party/stb)
   ntr_dev_save(main)  # (developer builds: a save for the dev sandbox, cmake/DevSave.cmake)
@@ -140,7 +140,7 @@ else()
 endif()
 
 # ---- the program ----
-add_executable(SpiritTracks src/main.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_warp.cpp src/st_stick.cpp src/st_pad.cpp src/st_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp src/st_text.cpp
+add_executable(SpiritTracks src/main.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_warp.cpp src/st_stick.cpp src/st_pad.cpp src/st_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp src/st_text.cpp
                ${ST_HD_FONT_SRC} ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/gl_present.cpp src/menu.cpp ${NTR_ENGINE_SRC}/log_file.cpp ${NTR_ENGINE_SRC}/perf_log.cpp ${NTR_ENGINE_SRC}/button_map.cpp src/st_actions.cpp ${NTR_ENGINE_SRC}/bug_report.cpp ${NTR_ENGINE_SRC}/cpu_info.cpp)
 target_compile_definitions(SpiritTracks PRIVATE "ST_BUILD_LABEL=\"${ST_BUILD_LABEL}\"" "NTR_BUILD_LABEL=\"${ST_BUILD_LABEL}\"")
 target_include_directories(SpiritTracks PRIVATE src ${NTR_ENGINE_SRC} ${NTR_ENGINE_DIR}/third_party/stb)

@@ -60,6 +60,8 @@ std::atomic<bool> debug_load_req{false};
 std::atomic<bool> sandbox_state{false};
 std::atomic<bool> sandbox_available{false};
 std::atomic<int> sandbox_req{0};
+std::atomic<int> dev_states_count{0};
+std::atomic<int> dev_state_req{0};
 
 std::mutex dev_data_mutex;
 std::vector<std::string> test_states_list;

@@ -63,6 +63,8 @@
 #include "dev_menu.hpp"
 #include "save_sink.hpp"
 #include "dev_save.hpp"
+#include "dev_states.hpp"
+#include "game_info.hpp"  // (NTR_GAME_SHORT)
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
@@ -138,6 +140,7 @@ constexpr int kBothWide1610Extra = 179;  // stacked dual-screen 16:10: 256 + 2 x
 // Spirit Tracks's Menu button on the touch screen (DS pixels, the HUD's bottom band, at the right): a gamepad's
 // Start taps it, since the game opens its menu only by touch (issue #24).
 constexpr int kMenuButtonX = 236, kMenuButtonY = 182;
+constexpr int kDevSlot = 96;  // (save_slot_ while a dev state is taken: dev_states/, not a file slot)
 constexpr int kDebugSlot = 97;  // the developer debug state (debug.state: the menu's Debug save / load)
 constexpr int kTestSlot = 98;  // (load_slot_ while a developer test state loads: not a file slot)
 constexpr int kResumeSlot = 99;  // the state written at quit, for Continue (resume.*)
@@ -413,6 +416,7 @@ ntr::VideoSettings video_for(const Settings& s) {
 // ---- --input-script: scripted input and screenshots for unattended tests --------------------------------------------
 //   <frame> press A+Up [frames]   <frame> touch x,y [frames]   <frame> blow [frames]   <frame> shot file.png
 //   <frame> savestate N   <frame> loadstate N   <frame> quit
+//   <frame> devstate save|load   (a dev state, dev_states.hpp: a quick save, and the newest one back)
 struct ScriptStep {
     uint64_t frame = 0, frames = 4;
     uint32_t buttons = 0;
@@ -422,6 +426,7 @@ struct ScriptStep {
     bool blow = false;  // the microphone hears blowing
     int save_slot = 0, load_slot = 0;  // savestate N / loadstate N
     int sandbox = 0;  // sandbox on (1) / off (2): the dev sandbox (save_sink.hpp)
+    int dev_state = 0;  // devstate save (1) / load (2): a dev state (dev_states.hpp)
 };
 
 uint32_t button_bit(std::string name) {
@@ -463,6 +468,11 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
             if (!(ss >> slot) || slot < 1 || slot > kSlots)
                 return error = p.string() + ":" + std::to_string(n) + ": " + cmd + " needs a slot 1-12", false;
             (cmd == "savestate" ? s.save_slot : s.load_slot) = slot;
+        } else if (cmd == "devstate") {
+            ss >> arg;
+            if (arg != "save" && arg != "load")
+                return error = p.string() + ":" + std::to_string(n) + ": devstate needs save or load", false;
+            s.dev_state = arg == "save" ? 1 : 2;
         } else if (cmd == "shot") {
             std::getline(ss >> std::ws, s.shot);
         } else if (cmd == "press" || cmd == "touch") {
@@ -546,6 +556,11 @@ struct Shared {
     // of text shown over the game for a moment ("Saved to slot 3"); a count of changes to the slots' files.
     std::atomic<int> state_save{0}, state_load{0};
     fs::path state_dir;
+    // Dev states (developer: dev_states.hpp): the folder, a quick save (1) or the newest one back (2) asked for by the
+    // menu or a test script, and how many are kept (for the menu).
+    fs::path dev_state_dir;
+    std::atomic<int> dev_state_req{0};
+    std::atomic<int> dev_states{0};
     // A test state to load (developer: the menu's Jump to, or --load-state), by the main thread; empty: none.
     std::mutex test_state_mutex;
     fs::path test_state_load;
@@ -676,6 +691,7 @@ public:
             if (st.frame == f) {
                 if (st.quit) quit = true;
                 if (st.sandbox) s_.sandbox_req = st.sandbox;
+                if (st.dev_state) s_.dev_state_req = st.dev_state;
                 if (!st.shot.empty()) shot(st.shot);
                 if (st.save_slot) s_.state_save = st.save_slot;
                 if (st.load_slot) s_.state_load = st.load_slot;
@@ -779,6 +795,10 @@ public:
         }
         if (const int slot = s_.state_save.exchange(0)) start_save(slot);
         if (const int slot = s_.state_load.exchange(0)) start_load(slot);
+        if (const int want = s_.dev_state_req.exchange(0)) {
+            if (want == 1) start_save(kDevSlot);
+            else start_load_dev();
+        }
         {
             fs::path test;
             {
@@ -875,6 +895,7 @@ public:
         }
         if (resume_pending_) resume_pending_ = false, s_.state_save = kResumeSlot;  // (asked for during this one)
         if (state.empty()) return s_.say("Could not save now: try again in a moment");
+        if (slot == kDevSlot) return save_dev_state(state);
         if (!write_file_atomic(slot_file(s_.state_dir, slot, "state"), state))
             return s_.say("Could not write slot " + std::to_string(slot));
         if (!thumb_.empty()) ntr::write_png(slot_file(s_.state_dir, slot, "png").string(), thumb_.data(), kW, kH * 2);
@@ -938,7 +959,7 @@ private:
 
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
     void start_save(int slot) {
-        if (s_.sandboxed.load() && slot != kDebugSlot) {
+        if (s_.sandboxed.load() && slot != kDebugSlot && slot != kDevSlot) {  // (a dev state is marked as the sandbox's)
             // The dev sandbox: no resume state and no slot of the player's gets the sandbox's save memory.
             if (slot == kResumeSlot) return (void)(s_.resume_done = true);
             return s_.say("Dev sandbox: the slots are off (the debug state works)");
@@ -985,6 +1006,32 @@ private:
         load_hd_text_ = read_file(slot_file(s_.state_dir, slot, "hdtext"));  // (none for a state from before HD text)
         std::fprintf(stderr, "state: loading slot %d (%zu KB)\n", slot, data.size() / 1024);
         rt_->request_load_state(std::move(data));
+    }
+
+    // A dev state (dev_states.hpp): the state just taken, with its picture and what it is, in dev_states/.
+    void save_dev_state(const std::vector<uint8_t>& state) {
+        ntr::dev::DevStateInfo info;
+        info.game = NTR_GAME_SHORT;
+        info.sandbox = s_.sandboxed.load();
+        const ntr::dev::Where at = ntr::game::dev_tools()->where();
+        info.scene = at.scene, info.room = at.room;
+        const fs::path file = ntr::dev::new_dev_state(s_.dev_state_dir, std::time(nullptr), info);
+        if (file.empty() || !write_file_atomic(file, state)) return s_.say("Could not write the dev state");
+        if (!thumb_.empty()) ntr::write_png(fs::path(file).replace_extension(".png").string(), thumb_.data(), kW, kH * 2);
+        ntr::dev::write_dev_state_info(file, info);
+        ntr::dev::prune_quick_states(s_.dev_state_dir);
+        s_.dev_states = int(ntr::dev::list_dev_states(s_.dev_state_dir).size());
+        std::fprintf(stderr, "state: dev state %s written (%zu KB)\n", info.id.c_str(), state.size() / 1024);
+        s_.say("Dev state saved: " + info.id);
+    }
+
+    // The newest dev state taken on the save the game is on now (the sandbox's, or the player's).
+    void start_load_dev() {
+        if (load_slot_) return;
+        const bool boxed = s_.sandboxed.load();
+        for (const ntr::dev::DevState& d : ntr::dev::list_dev_states(s_.dev_state_dir))
+            if (d.info.sandbox == boxed) return start_load_test(d.file);
+        s_.say(boxed ? "No dev state taken in the dev sandbox yet" : "No dev state taken on your own save yet", 4000);
     }
 
     // A developer test state (teststates/, or --load-state): any file, not a slot (with its HD text, if beside it).
@@ -2288,6 +2335,8 @@ int main(int argc, char** argv) {
     if (std::error_code ec; fs::exists(data_dir / "pad-debug.txt", ec)) st::set_pad_debug(true);  // (testing)
     shared.shot_dir = data_dir / "screenshots";
     shared.state_dir = data_dir / "states";
+    shared.dev_state_dir = ntr::dev::dev_states_dir(data_dir);
+    shared.dev_states = int(ntr::dev::list_dev_states(shared.dev_state_dir).size());
     // Developer: the Dev rows on the menu (--dev, or dev=1), and a state to start from.
     const bool dev = dev_arg || settings.dev;
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
@@ -2462,6 +2511,7 @@ int main(int argc, char** argv) {
             ms.dev.speed = shared.debug_speed.load();
             ms.dev.sandbox = shared.sandboxed.load();
             ms.dev.sandbox_save = ntr::dev::has_sandbox_save(data_dir);
+            ms.dev.dev_states = shared.dev_states.load();
             ms.dev.warps = ntr::dev::warp_labels(ntr::game::dev_tools()->warps());  // (none yet: no warp rows)
             ms.dev.warp_armed = ntr::game::dev_tools()->warp_armed();
             std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);  // (for the game thread, which draws the menu)
@@ -2523,6 +2573,11 @@ int main(int argc, char** argv) {
         }
         if (act == ntr::dev::Action::SandboxOn || act == ntr::dev::Action::SandboxOff) {  // (the game starts again)
             shared.sandbox_req = act == ntr::dev::Action::SandboxOn ? 1 : 2;
+            menu.open = false;
+        }
+        if (act == ntr::dev::Action::DevQuickSave) shared.dev_state_req = 1;
+        if (act == ntr::dev::Action::DevQuickLoad) {  // (back to the game to see it)
+            shared.dev_state_req = 2;
             menu.open = false;
         }
         if (act == ntr::dev::Action::DebugSave) shared.state_save = kDebugSlot;
@@ -2902,6 +2957,8 @@ int main(int argc, char** argv) {
             if (const int want = ntr::pad::sandbox_req.exchange(0)) shared.sandbox_req = want;  // (the phone's menu)
             ntr::pad::sandbox_state.store(shared.sandboxed.load());
             ntr::pad::sandbox_available.store(ntr::dev::has_sandbox_save(data_dir));
+            if (const int want = ntr::pad::dev_state_req.exchange(0)) shared.dev_state_req = want;
+            ntr::pad::dev_states_count.store(shared.dev_states.load());
             if (ntr::pad::debug_save_req.exchange(false)) shared.state_save = kDebugSlot;
             if (ntr::pad::debug_load_req.exchange(false)) shared.state_load = kDebugSlot;
             if (ntr::pad::warp_cancel_req.exchange(false)) st::warp::disarm();

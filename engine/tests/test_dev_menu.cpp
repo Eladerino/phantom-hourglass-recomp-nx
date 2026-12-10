@@ -26,7 +26,7 @@ void rows_shown() {
     State s;
     for (int r = 0; r < kRowCount; r++) CHECK(!row_shown(r, s));  // (not a developer: nothing)
     s.on = true;
-    CHECK(row_shown(kSandbox, s) && row_shown(kJump, s) && row_shown(kOverlay, s) && row_shown(kSpeed, s) && row_shown(kActions, s));
+    CHECK(row_shown(kSandbox, s) && row_shown(kStates, s) && row_shown(kJump, s) && row_shown(kOverlay, s) && row_shown(kSpeed, s) && row_shown(kActions, s));
     CHECK(!row_shown(kWarp, s) && !row_shown(kWarpPlace, s));  // (a game without warps: no warp rows)
     s.warps = {"0 Sea", "11 Mercay Island"};
     CHECK(row_shown(kWarp, s) && row_shown(kWarpPlace, s));
@@ -170,11 +170,26 @@ void overlay() {
     CHECK(overlay_layout({}, 800, 600, 1).lines.empty());
 }
 
+void dev_states() {
+    State s;
+    s.on = true;
+    RowView v = row(kStates, s);  // (none kept: only a save)
+    CHECK(v.choices == std::vector<std::string>({"Quick save", "Quick load"}) && v.enabled == std::vector<bool>({true, false}));
+    CHECK(v.label.find("none yet") != std::string::npos);
+    CHECK(choose(kStates, 1, s) == Action::None);
+    CHECK(choose(kStates, 0, s) == Action::DevQuickSave && s.action == Action::DevQuickSave);
+    s.dev_states = 3;
+    v = row(kStates, s);
+    CHECK(v.enabled == std::vector<bool>({true, true}) && v.label.find("3 in dev_states") != std::string::npos);
+    CHECK(choose(kStates, 1, s) == Action::DevQuickLoad);
+}
+
 }  // namespace
 
 int main() {
     rows_shown();
     sandbox();
+    dev_states();
     test_states();
     debug_rows();
     warp_rows();

@@ -48,6 +48,11 @@ add_executable(test_dev_save ${NTR_ENGINE_DIR}/tests/test_dev_save.cpp ${NTR_ENG
 target_include_directories(test_dev_save PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME dev_save COMMAND test_dev_save)
 
+# Developer save states (frontend/src/dev_states.cpp): file names, descriptions, the list, the quick saves kept.
+add_executable(test_dev_states ${NTR_ENGINE_DIR}/tests/test_dev_states.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_states.cpp)
+target_include_directories(test_dev_states PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME dev_states COMMAND test_dev_states)
+
 # The CPU model in bug reports and the log (frontend/src/cpu_info.cpp): /proc/cpuinfo parsing, name tidying.
 add_executable(test_cpu_info ${NTR_ENGINE_DIR}/tests/test_cpu_info.cpp ${NTR_ENGINE_DIR}/frontend/src/cpu_info.cpp)
 target_include_directories(test_cpu_info PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)

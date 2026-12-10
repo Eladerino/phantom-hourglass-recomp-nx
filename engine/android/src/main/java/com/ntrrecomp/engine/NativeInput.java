@@ -157,6 +157,8 @@ public final class NativeInput {
     public static native boolean nativeSandbox();
     public static native boolean nativeSandboxAvailable();
     public static native void nativeSetSandbox(boolean on);
+    public static native int nativeDevStates();
+    public static native void nativeDevQuickState(boolean load);
     public static native String[] nativeTestStates();
     public static native void nativeLoadTestState(String name);
     public static native String[] nativeWarpCourses();

@@ -366,6 +366,14 @@ final class GameMenu {
             NativeInput.nativeSetSandbox(i == 0);
             close();
         }, new boolean[] {sandboxSave, sandbox});
+        // Dev states: a save state of this moment kept apart from the player's slots, and the newest one back.
+        final int devStates = NativeInput.nativeDevStates();
+        list.addView(label("Dev states", devStates > 0 ? devStates + " kept in dev_states/ (the newest quick saves stay)."
+                                                       : "None yet. A quick save keeps this moment, apart from your slots."));
+        chips(list, new String[] {"Quick save", "Quick load"}, -1, i -> {
+            NativeInput.nativeDevQuickState(i == 1);
+            close();
+        }, new boolean[] {true, devStates > 0});
         toggle(list, "Debug overlay", "Show renderer, timing, and position info on screen.",
                 NativeInput.nativeDebugOverlay(), on -> {
                     NativeInput.nativeSetDebugOverlay(on);
