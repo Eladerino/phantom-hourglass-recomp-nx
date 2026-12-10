@@ -976,7 +976,9 @@ public:
             if (live) s_.vtouch.take(vraw_);  // (the touch zones: Go, Stop, Jump, the view's taps and drags)
             if (sea_fire && !pointing && ph::padhooks::debug())
                 std::fprintf(stderr, "pad: A at sea, the sight not up (frame %llu)\n", (unsigned long long)f);
-            if (sea_fire && pointing) {  // (the sight and A: the cannon fires there, or the game's button there acts)
+            // (the ship's Fire button - the left face button, F - with the sight up fires at the sight too)
+            const bool fire_btn = (vraw_.buttons & ntr::kVbFire) && !vraw_.aim_valid;
+            if ((sea_fire || fire_btn) && pointing) {  // (the cannon fires at the sight, or the game's button there acts)
                 int px = int(std::lround(pointer_.x()));
                 const int py = int(std::lround(pointer_.y()));
                 if (wide_layer == 1 && wide_extra > 0) {
@@ -986,8 +988,11 @@ public:
                 vraw_.buttons |= ntr::kVbFire;
                 vraw_.aim_valid = true, vraw_.aim_x = float(std::clamp(px, 0, kW - 1)), vraw_.aim_y = float(py);
                 if (ph::padhooks::debug())
-                    std::fprintf(stderr, "pad: ship fires at the sight %d,%d (frame %llu)\n", px, py, (unsigned long long)f);
+                    if (!(fire_btn && !sea_fire && (last_vb_ & ntr::kVbFire)))
+                        std::fprintf(stderr, "pad: ship fires at the sight %d,%d (%s, frame %llu)\n", px, py,
+                                     sea_fire ? "A" : "Fire", (unsigned long long)f);
             }
+            last_vb_ = vraw_.buttons;
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
             ntr::TouchPoint look;
             boat_.step(in, boat_rb, seq_, look);
@@ -1688,6 +1693,7 @@ private:
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
     bool on_boat_ = false;          // the ship's controls ran last frame
     bool boat_going_ = false;       // ...the lever as last read (for the debug log)
+    uint32_t last_vb_ = 0;     // the ship's buttons last frame (the debug log: one line a Fire press)
     bool sea_a_held_ = false;  // A held last frame (at sea A fires at the sight on going down)
     bool boat_answers_ = false;     // a conversation's answers were up last frame (the ship's buttons give way)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens

@@ -609,7 +609,7 @@ final class GameMenu {
             toggle(list, "Ship: controller controls", "At sea the buttons under Ship buttons below (the D-pad's Up "
                     + "and Down, then the face buttons) go and stop, jump, fire the cannon ahead and open the sea "
                     + "chart; the triggers go and stop too, the right stick looks around, the left stick moves the "
-                    + "cannon's sight and A fires there. Only at sea: on foot the controls are as before. On the touch screen the ship is the game's own: its lever, Jump and Route, a tap on "
+                    + "cannon's sight and the fire button shoots there. Only at sea: on foot the controls are as before. On the touch screen the ship is the game's own: its lever, Jump and Route, a tap on "
                     + "the sea fires.",
                     prefs.getBoolean("ship_controls", true), on -> {
                         prefs.edit().putBoolean("ship_controls", on).apply();
