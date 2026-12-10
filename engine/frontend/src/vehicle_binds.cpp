@@ -11,7 +11,7 @@ namespace ntr {
 namespace {
 
 // SDL scancodes (USB HID usage ids).
-constexpr int kKeySpace = 44, kKeyRight = 79, kKeyLeft = 80, kKeyDown = 81, kKeyUp = 82;
+constexpr int kKeyF = 9, kKeyR = 21, kKeySpace = 44, kKeyRight = 79, kKeyLeft = 80, kKeyDown = 81, kKeyUp = 82;
 
 // The train (st_train.hpp): the lever's notches, the next junction, the whistle. (The triggers move the lever too,
 // the right stick looks around, the pointer and A tap: fixed, not here.)
@@ -22,11 +22,15 @@ const VehicleAction kTrain[] = {
     {kVbSwitchRight, "Switch track right", "Sw>", kPadRight, kKeyRight},
     {kVbWhistle, "Whistle", "Toot", kPadWest, kKeySpace},
 };
-// The ship (Phantom Hourglass; its controls to come): go, stop, jump.
+// The ship (ph_boat.hpp): go, stop, jump, the cannon straight ahead, the sea chart. (The triggers go and stop too,
+// the right stick looks around, the pointer and A tap - the cannon fires where it points: fixed, not here. Jump is
+// not on the right face button: that is the pointer's A.)
 const VehicleAction kBoat[] = {
     {kVbGearUp, "Go", "Go", kPadUp, kKeyUp},
     {kVbGearDown, "Stop", "Stop", kPadDown, kKeyDown},
-    {kVbJump, "Jump", "Jump", kPadEast, kKeySpace},
+    {kVbJump, "Jump", "Jump", kPadSouth, kKeySpace},
+    {kVbFire, "Fire the cannon ahead", "Fire", kPadWest, kKeyF},
+    {kVbMap, "Sea chart (draw a route)", "Chart", kPadNorth, kKeyR},
 };
 
 bool action_ok(VehicleSet set, int a) { return a >= 0 && a < vehicle_action_count(set); }

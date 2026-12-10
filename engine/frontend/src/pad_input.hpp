@@ -36,7 +36,7 @@ extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change
 extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -1: no change
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
-extern std::atomic<int> train_opts;        // Spirit Tracks' Train controls (bits: 1 on, 2 reverse detent, 4 queued switches); -1: no change
+extern std::atomic<int> train_opts;        // Spirit Tracks' Train controls (bits: 1 on, 2 reverse detent, 4 queued switches), or Phantom Hourglass's Ship controls (bit 1 on); -1: no change
 extern std::atomic<int> pad_play;          // Button actions (0 off, 1 on); -1: no change
 // The vehicle controls on the touch screen (touch_zones.hpp). The game sets the mode (ntr::VehicleMode, 0 none) every
 // frame; DsPad.java asks for it (nativeVehicleMode) and steps aside while it is set, so every finger is the game's.

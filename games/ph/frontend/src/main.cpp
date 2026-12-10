@@ -99,6 +99,7 @@
 #include "ph_actions.hpp"
 #include "item_aim.hpp"
 #include "ph_aim.hpp"
+#include "ph_boat.hpp"
 #include "ph_pad_hooks.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
@@ -318,8 +319,10 @@ struct Settings {
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
     bool pad_play = true;  // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
-    // The ship's buttons (vehicle_binds.hpp; the launcher's Controls tab): kept for the ship's controls to come.
+    // The ship's own buttons and keys (vehicle_binds.hpp; the launcher's Controller Mapping, Boat): while it sails
+    // they are the ship's (ph_boat.hpp), not the DS buttons the On foot map makes them.
     ntr::VehicleBinds boat_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Boat);
+    int boat = 1;  // the ship's controls (ph_boat.hpp), bits: 1 on ("ship_controls")
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
     bool dev = false;       // developer only, by hand (dev=1): the test state library on the menu (--dev for one run)
     bool join_screens = false;  // a test, off by default: two-screen 3D joined as in Spirit Tracks (join_screens=1)
@@ -363,6 +366,7 @@ Settings load_settings(const fs::path& p) {
 #endif
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
+        else if (k == "ship_controls") s.boat = (s.boat & ~1) | (v == "1" ? 1 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
@@ -408,6 +412,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
+    f << "ship_controls=" << (s.boat & 1) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pointer_speed=" << s.pointer_speed << "\n";
     f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
@@ -544,6 +549,9 @@ struct Shared {
     std::atomic<int> trigger_l{0}, trigger_r{0};  // 0..1000, the farthest pulled
     std::atomic<int> mouse_dx{0}, mouse_dy{0};    // relative mouse motion not yet taken by the game thread, 1/256 px
     ntr::VehicleTouchLink vtouch;                 // the vehicle's touch zones: the main loop's fingers (touch_zones.hpp)
+    std::atomic<bool> mouse_right{false};         // the right mouse button held (the mouse turns the ship's view then)
+    std::atomic<int> boat{1};                     // the Ship controls settings (Settings::boat)
+    std::atomic<uint32_t> boat_buttons{0};        // the ship's actions held (VehicleButton bits; the main loop, by boat_map)
     // Button actions' pointer is up (ph_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
@@ -731,8 +739,6 @@ public:
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
         // The vehicle controls' input (vehicle_input.hpp), taken every frame: nothing uses it on foot, but the mouse's
         // motion would pile up.
-        // (no vehicle in this game yet: the ship's touch zones come with its controls)
-        ntr::pad::vehicle_mode.store(int(ntr::VehicleMode::None));
         vraw_ = {};
         {
             const float mdx = float(s_.mouse_dx.exchange(0)) / 256.0f, mdy = float(s_.mouse_dy.exchange(0)) / 256.0f;
@@ -742,8 +748,24 @@ public:
                 vraw_.rx = float(s_.right_x.load()) / 1000.0f, vraw_.ry = float(s_.right_y.load()) / 1000.0f;
                 vraw_.lt = float(s_.trigger_l.load()) / 1000.0f, vraw_.rt = float(s_.trigger_r.load()) / 1000.0f;
                 vraw_.mouse_dx = mdx, vraw_.mouse_dy = mdy;
+                vraw_.mouse_right = s_.mouse_right.load();
             }
         }
+        // The ship (ph_boat.hpp): at sea with its lever on the touch screen, its own buttons and keys (boat_map) go,
+        // stop, jump, fire and open the chart, whatever the ROM and without Button actions (the main loop sends them as
+        // boat_buttons and keeps them from the DS meanwhile). The sea without the lever (the chart, a scene, the Ghost
+        // Ship's wheel) is Map: the touch screen is the stylus's, the pointer's on a controller. The mode is published
+        // for the main loop (its keys, the touch zones) and drawn from on the next frame.
+        // (dev_tools()->frame below reads the course; last frame's is used here)
+        const ph::boat::Readback boat_rb =
+            ph::boat::read(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
+        ntr::VehicleMode boat_mode = (s_.boat.load() & 1) ? ph::boat::mode(ph::warp::current_course(), boat_rb)
+                                                          : ntr::VehicleMode::None;
+        // (a conversation's answers up: the buttons are the choice selector's, the game's)
+        if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
+        ntr::pad::vehicle_mode.store(int(boat_mode));
+        const bool boat_on = boat_mode == ntr::VehicleMode::Boat;
+        ntr::set_hud_edge_controls(boat_on);  // (widescreen: the lever goes to the edge with the HUD)
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
         const bool pad_play = s_.pad_play.load();
@@ -833,6 +855,7 @@ public:
             } else {
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
             }
+            boat_answers_ = !answers.empty();
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
             if (choice_.active) vraw_.lx = vraw_.ly = 0.0f;
@@ -851,11 +874,12 @@ public:
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming));
-        pin.can_summon = pointer_on && live && !aiming;  // (aiming: the right stick is the item's)
+        // (on the ship the right stick is the view's: the pointer comes up by itself there, Link cannot move)
+        pin.can_summon = pointer_on && live && !aiming && !boat_on;  // (aiming: the right stick is the item's)
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         if (live) {
             if (!choice_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
-            pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
+            if (!boat_on) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         }
         pointer_.set_speed(s_.pointer_speed.load());
         const bool was_pointing = pointer_.shown();
@@ -889,6 +913,25 @@ public:
             touching = true, tx = px, ty = pt.y;
         }
         if (int x = 0, y = 0; ph::padhooks::tap(x, y) && !touching) touching = true, tx = x, ty = y;  // (A: a tap)
+        if (boat_on) {
+            vraw_.buttons |= live ? s_.boat_buttons.load() : 0u;
+            if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
+            if (live) s_.vtouch.take(vraw_);  // (the touch zones: Go, Stop, Jump, the view's taps and drags)
+            const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
+            ntr::TouchPoint look;
+            boat_.step(in, boat_rb, seq_, look);
+            if (look.on && !touching) touching = true, tx = look.x, ty = look.y;
+            if ((boat_rb.going != boat_going_ || !on_boat_) && ph::padhooks::debug())
+                std::fprintf(stderr, "pad: ship %s, lever %s (frame %llu)\n", boat_rb.valid ? "read back" : "not read",
+                             !boat_rb.lever ? "not shown" : boat_rb.going ? "go" : "stop", (unsigned long long)f);
+            boat_going_ = boat_rb.going;
+            on_boat_ = true;
+        } else if (on_boat_) {  // (off the ship, or its controls turned off: the next trip starts afresh)
+            boat_.reset();
+            vehicle_.reset();
+            seq_.cancel();
+            on_boat_ = boat_going_ = false;
+        }
         if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
             const float sx = touching ? 0.0f : float(s_.stick_x.load()) / 1000.0f;
@@ -1507,6 +1550,11 @@ private:
     ph::actions::Layout play_;    // Button actions (ph_actions.hpp)
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
+    ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
+    ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
+    bool on_boat_ = false;          // the ship's controls ran last frame
+    bool boat_going_ = false;       // ...the lever as last read (for the debug log)
+    bool boat_answers_ = false;     // a conversation's answers were up last frame (the ship's buttons give way)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
     ntr::ItemAim aim_;
@@ -1630,12 +1678,16 @@ static_assert(ntr::kPadSouth == SDL_GAMEPAD_BUTTON_SOUTH && ntr::kPadEast == SDL
               ntr::ButtonMap{}.blow_key == SDL_SCANCODE_M && ntr::ButtonMap{}.lid_key == SDL_SCANCODE_C);
 static_assert(SDL_SCANCODE_X == 27 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_RSHIFT == 229 && SDL_SCANCODE_BACKSPACE == 42);
 
-uint32_t keyboard_buttons(const ntr::ButtonMap& m) {
+// `boat`: on the ship, its own keys (vehicle_binds.hpp) are not the DS buttons.
+uint32_t keyboard_buttons(const ntr::ButtonMap& m, const ntr::VehicleBinds* boat = nullptr) {
     const bool* k = SDL_GetKeyboardState(nullptr);
+    const auto down = [&](int sc) {
+        return sc > 0 && sc < SDL_SCANCODE_COUNT && k[sc] && !(boat && ntr::vehicle_key_bits(*boat, ntr::VehicleSet::Boat, sc));
+    };
     uint32_t b = 0;
     for (int i = 0; i < ntr::kDsButtons; i++)
-        if (const int sc = m.key[size_t(i)]; sc > 0 && sc < SDL_SCANCODE_COUNT && k[sc]) b |= ntr::ds_bit(i);
-    if (m.select_key2 > 0 && m.select_key2 < SDL_SCANCODE_COUNT && k[m.select_key2]) b |= ntr::KeySelect;
+        if (down(m.key[size_t(i)])) b |= ntr::ds_bit(i);
+    if (down(m.select_key2)) b |= ntr::KeySelect;
     return b;
 }
 
@@ -1644,12 +1696,15 @@ uint32_t key_bit(const ntr::ButtonMap& m, SDL_Scancode sc) { return ntr::key_bit
 // Gamepad: by position by default (the DS's A is the right face button, as on a Nintendo pad), else as remapped.
 uint32_t pad_button_bit(const ntr::ButtonMap& m, int button) { return ntr::pad_bits(m, button); }
 
-// `stick`: the left stick is the analog stick (ph_stick.hpp), not the D-pad.
-uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m) {
+// `stick`: the left stick is the analog stick (ph_stick.hpp), not the D-pad. `boat`: on the ship, its own buttons
+// (vehicle_binds.hpp) are not the DS buttons.
+uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, const ntr::VehicleBinds* boat = nullptr) {
     if (!pad) return 0;
     uint32_t b = 0;
     for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
-        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i))) b |= pad_button_bit(m, i);
+        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i)) &&
+            !(boat && ntr::vehicle_pad_bits(*boat, ntr::VehicleSet::Boat, i)))
+            b |= pad_button_bit(m, i);
     if (stick) return b;
     const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
     const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
@@ -2433,6 +2488,7 @@ int main(int argc, char** argv) {
 
     // ---- the game, on its own thread with a large stack (the recompiled code nests deeply) ----
     const bool is_europe = std::strcmp(known->game_code, "AZEP") == 0;
+    ph::boat::set_release(known->game_code, known->revision);
     // A D-pad or button-controls patched ROM plays Link with its own code: then no Button actions here.
     // (PH_PAD_HOOKS_ON_PATCHED=1, for testing: our own code at the patch's places, which it then replaces - each of
     // them as on a clean ROM.)
@@ -2836,6 +2892,8 @@ int main(int argc, char** argv) {
 #ifndef __ANDROID__
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif
+        // On the ship (the game thread says, ntr::pad::vehicle_mode): its own buttons and keys are the ship's.
+        const bool on_boat = ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Boat);
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
                 case SDL_EVENT_QUIT: request_quit(); break;
@@ -2948,7 +3006,8 @@ int main(int argc, char** argv) {
                     }
 #endif
                     if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !menu_open && !testing) shared.blow_pressed = true;
-                    shared.pressed |= pad_button_bit(settings.buttons, b);
+                    if (!(on_boat && ntr::vehicle_pad_bits(settings.boat_binds, ntr::VehicleSet::Boat, b)))
+                        shared.pressed |= pad_button_bit(settings.buttons, b);  // (on the ship: the ship's)
                     break;
                 }
 #ifndef __ANDROID__
@@ -3007,7 +3066,8 @@ int main(int argc, char** argv) {
                         break;
                     }
 #endif
-                    shared.pressed |= key_bit(settings.buttons, k);
+                    if (!(on_boat && ntr::vehicle_key_bits(settings.boat_binds, ntr::VehicleSet::Boat, k)))
+                        shared.pressed |= key_bit(settings.buttons, k);  // (on the ship: the ship's)
                     const bool is_blow_key =
                         (settings.buttons.blow_key > 0 && int(k) == settings.buttons.blow_key) ||
                         (k == SDL_SCANCODE_N && settings.buttons.blow_key == SDL_SCANCODE_M &&
@@ -3059,7 +3119,21 @@ int main(int argc, char** argv) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
         shared.pad_connected = !pads.empty();
         uint32_t pad_held = 0;
-        for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons);
+        const ntr::VehicleBinds* boat_binds = on_boat ? &settings.boat_binds : nullptr;
+        for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons, boat_binds);
+        {  // the ship's actions held: its own buttons and keys (vehicle_binds.hpp)
+            uint32_t bb = 0;
+            if (on_boat && !menu_open) {
+                for (int a = 0; a < ntr::vehicle_action_count(ntr::VehicleSet::Boat); a++) {
+                    const int sc = settings.boat_binds.key[size_t(a)], pb = settings.boat_binds.pad[size_t(a)];
+                    bool on = sc > 0 && sc < SDL_SCANCODE_COUNT && keys[sc];
+                    for (SDL_Gamepad* p : pads)
+                        if (pb >= 0 && SDL_GetGamepadButton(p, SDL_GamepadButton(pb))) on = true;
+                    if (on) bb |= ntr::vehicle_action(ntr::VehicleSet::Boat, a).bit;
+                }
+            }
+            shared.boat_buttons = bb;
+        }
         if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
@@ -3067,7 +3141,7 @@ int main(int argc, char** argv) {
         shared.aim_mode = settings.aim_mode;
         shared.aim_speed = settings.aim_speed;
         shared.item_hold = settings.item_hold;
-        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
+        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons, boat_binds) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
 #ifndef __ANDROID__
@@ -3079,6 +3153,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) settings.stick = want != 0;
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
+        shared.boat = settings.boat;
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
             if (settings.stick) {
@@ -3115,6 +3190,7 @@ int main(int argc, char** argv) {
             shared.trigger_r = menu_open ? 0 : int(std::clamp(tr, 0.0f, 1.0f) * 1000.0f);
             float mdx = 0, mdy = 0;
             SDL_GetRelativeMouseState(&mdx, &mdy);  // (since the last call: taken every loop, kept while playing)
+            shared.mouse_right = !menu_open && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
             if (!menu_open) {
                 shared.mouse_dx.fetch_add(int(std::lround(mdx * 256.0f)));
                 shared.mouse_dy.fetch_add(int(std::lround(mdy * 256.0f)));
@@ -3158,6 +3234,7 @@ int main(int argc, char** argv) {
         }
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
+        if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.boat = want & 1, changed = true;
         if (ntr::pad::vehicle_map_new[int(ntr::VehicleSet::Boat)].exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_vehicle_binds(ntr::pad::vehicle_map_text[int(ntr::VehicleSet::Boat)], ntr::VehicleSet::Boat,

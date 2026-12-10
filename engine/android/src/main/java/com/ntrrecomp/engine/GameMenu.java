@@ -523,6 +523,29 @@ final class GameMenu {
      * a time (tap it, then press the controller button it becomes). The same map as the PC's Buttons menu.
      */
     /** The train's settings to the game (NativeInput.nativeSetTrainOptions), as saved. */
+    // The touch controls' settings, one vehicle's words (DsPad's prefs: the same for both games).
+    private void vehicleTouchToggles(LinearLayout list, String who, String touchHelp, String byHand, String leftHelp) {
+        toggle(list, who + ": touch controls", touchHelp, prefs.getBoolean("vehicle_touch", true), on -> {
+            prefs.edit().putBoolean("vehicle_touch", on).apply();
+            pad.sendVehicleOverlay();
+        });
+        toggle(list, who + ": classic stylus", "With the touch controls, the touch screen is the stylus as on the DS "
+                + byHand + "; the drawn controls still work beside it.",
+                prefs.getBoolean("classic_stylus", false), on -> {
+                    prefs.edit().putBoolean("classic_stylus", on).apply();
+                    pad.sendVehicleOverlay();
+                });
+        toggle(list, who + ": throttle on the left", leftHelp, prefs.getBoolean("throttle_left", false), on -> {
+            prefs.edit().putBoolean("throttle_left", on).apply();
+            pad.sendVehicleOverlay();
+        });
+    }
+
+    // Phantom Hourglass's Ship controls (bit 1 on), through the same call as the train's (the game knows its own).
+    static void sendShipOptions(SharedPreferences prefs) {
+        NativeInput.nativeSetTrainOptions(prefs.getBoolean("ship_controls", true) ? 1 : 0);
+    }
+
     static void sendTrainOptions(SharedPreferences prefs) {
         NativeInput.nativeSetTrainOptions((prefs.getBoolean("train_controls", true) ? 1 : 0)
                 | (prefs.getBoolean("reverse_detent", true) ? 2 : 0)
@@ -557,25 +580,25 @@ final class GameMenu {
                         prefs.edit().putBoolean("queued_switches", on).apply();
                         sendTrainOptions(prefs);
                     });
-            toggle(list, "Train: touch controls", "On the train a throttle rail, a whistle and the switch's arrows "
+            vehicleTouchToggles(list, "Train", "On the train a throttle rail, a whistle and the switch's arrows "
                     + "are drawn over the picture; tap the view to tap the game (the cannon), drag it to look around. "
                     + "Every finger works at once. Off: the on-screen pad as everywhere else.",
-                    prefs.getBoolean("vehicle_touch", true), on -> {
-                        prefs.edit().putBoolean("vehicle_touch", on).apply();
-                        pad.sendVehicleOverlay();
+                    "(the lever and the cord by hand)", "The throttle rail on the left side, the whistle and the "
+                    + "switch on the right.");
+        }
+        if (cfg.boatControls) {
+            toggle(list, "Ship: controller controls", "At sea the buttons under Ship buttons below (the D-pad's Up "
+                    + "and Down, then the face buttons) go and stop, jump, fire the cannon ahead and open the sea "
+                    + "chart; the triggers go and stop too, the right stick looks around, the pointer and A fire where "
+                    + "it points.",
+                    prefs.getBoolean("ship_controls", true), on -> {
+                        prefs.edit().putBoolean("ship_controls", on).apply();
+                        sendShipOptions(prefs);
                     });
-            toggle(list, "Train: classic stylus", "With the touch controls, the touch screen is the stylus as on the "
-                    + "DS (the lever and the cord by hand); the drawn controls still work beside it.",
-                    prefs.getBoolean("classic_stylus", false), on -> {
-                        prefs.edit().putBoolean("classic_stylus", on).apply();
-                        pad.sendVehicleOverlay();
-                    });
-            toggle(list, "Train: throttle on the left", "The throttle rail on the left side, the whistle and the "
-                    + "switch on the right.",
-                    prefs.getBoolean("throttle_left", false), on -> {
-                        prefs.edit().putBoolean("throttle_left", on).apply();
-                        pad.sendVehicleOverlay();
-                    });
+            vehicleTouchToggles(list, "Ship", "At sea Go, Stop and Jump are drawn over the picture; tap the view to "
+                    + "fire the cannon there (or tap the game's buttons), drag it to look around. Every finger works "
+                    + "at once; the sea chart is the stylus's. Off: the on-screen pad as everywhere else.",
+                    "(the lever and the sea by hand)", "Go and Stop on the left side, Jump on the right.");
         }
         list.addView(label("Controls", "Auto: a controller in use brings the pointer for menus and hides the on-screen "
                 + "buttons; a touch brings them back. Controller: always (Select + Start opens this menu). Touch: never."));
@@ -633,7 +656,9 @@ final class GameMenu {
                         ? game + ": while the train runs these buttons are its own, whatever they are on foot; "
                         + "the rest work as on foot. The triggers move the lever too, the right stick looks around. "
                         + "Tap one to change it."
-                        : game + ": saved for the ship's controls, still to come. Tap one to change it."));
+                        : game + ": while the ship sails these buttons are its own, whatever they are on foot; "
+                        + "the rest work as on foot. The triggers go and stop too, the right stick looks around, the "
+                        + "pointer and A fire where it points. Tap one to change it."));
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
             row(list, vm.label(i) + ":  " + PadMap.label(vm.pad[i]), () -> captureVehicle(vm, action));

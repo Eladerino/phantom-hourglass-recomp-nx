@@ -83,13 +83,16 @@ VehicleLayout vehicle_layout(VehicleMode mode, float win_w, float win_h, const R
         if (have_view) l.add(area_zone(view, touch));
         return l;
     }
-    // The ship (V4 places its controls finally): jump on the right, the floating stick on the left side.
-    const float bw = 1.8f * u;
-    l.add(button_zone({o.throttle_left ? m : win_w - m - bw, cy + 0.6f * u, bw, 1.3f * u}, kVbJump, "JUMP"));
-    Zone stick;
-    stick.kind = ZoneKind::LeftControl;
-    stick.rect = o.throttle_left ? Rect{win_w * 0.6f, 0, win_w * 0.4f, win_h} : Rect{0, 0, win_w * 0.4f, win_h};
-    l.add(stick);
+    // The ship (ph_boat.hpp): it keeps to the drawn route, so no stick - GO and STOP on the throttle's side, JUMP and
+    // the stylus toggle on the other; the view between them fires the cannon where it is tapped and looks around when
+    // dragged. (The sea chart needs no toggle: with the lever gone the game is in Map mode, the stylus's.)
+    const float bw = 2.2f * u, xt = o.throttle_left ? m : win_w - m - bw, xb = o.throttle_left ? win_w - m - bw : m;
+    l.add(button_zone({xt, cy - 1.5f * u, bw, 1.3f * u}, kVbGearUp, "GO"));
+    l.add(button_zone({xt, cy + 0.2f * u, bw, 1.3f * u}, kVbGearDown, "STOP"));
+    l.add(button_zone({xb, cy - 1.5f * u, bw, 1.3f * u}, kVbJump, "JUMP"));
+    Zone pen = button_zone({xb, cy + 0.2f * u, bw, 1.0f * u}, kVbMap, "STYLUS");
+    pen.toggle = true;
+    l.add(pen);
     if (have_view) l.add(area_zone(view, touch));
     return l;
 }

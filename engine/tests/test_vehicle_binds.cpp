@@ -30,12 +30,15 @@ static void test_defaults() {
     CHECK(vehicle_key_bits(t, VehicleSet::Train, kSpace) == kVbWhistle);
     CHECK(vehicle_key_bits(t, VehicleSet::Train, 0) == 0);
     CHECK(vehicle_binds_string(t, VehicleSet::Train) == "up:82,down:81,left:80,right:79,west:44");
-    // The ship: its own, Jump on the right face button and Space.
+    // The ship: its own, Jump on the bottom face button and Space (the right one is the pointer's A), the cannon on the
+    // left one and F, the chart on the top one and R.
     const VehicleBinds b = default_vehicle_binds(VehicleSet::Boat);
-    CHECK(vehicle_action_count(VehicleSet::Boat) == 3);
-    CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadEast) == kVbJump);
-    CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadWest) == 0);
-    CHECK(vehicle_binds_string(b, VehicleSet::Boat) == "up:82,down:81,east:44");
+    CHECK(vehicle_action_count(VehicleSet::Boat) == 5);
+    CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadSouth) == kVbJump);
+    CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadEast) == 0);
+    CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadWest) == kVbFire);
+    CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadNorth) == kVbMap);
+    CHECK(vehicle_binds_string(b, VehicleSet::Boat) == "up:82,down:81,south:44,west:9,north:21");
     CHECK(vehicle_action_of_pad(t, VehicleSet::Train, kPadWest) == 4);
     CHECK(vehicle_action_of_pad(t, VehicleSet::Train, kPadNone) == -1);
 }
@@ -58,7 +61,7 @@ static void test_bind() {
     CHECK(!bind_vehicle_pad(t, VehicleSet::Train, 0, kPadRightStick));  // (reserved: R3 blows)
     CHECK(!bind_vehicle_pad(t, VehicleSet::Train, 5, kPadSouth));       // (no sixth action)
     CHECK(!bind_vehicle_key(t, VehicleSet::Train, 0, 0));
-    CHECK(!bind_vehicle_pad(t, VehicleSet::Boat, 3, kPadSouth));        // (the ship has three)
+    CHECK(!bind_vehicle_pad(t, VehicleSet::Boat, 5, kPadSouth));        // (the ship has five)
     // The train's and the ship's are apart.
     const VehicleBinds b = default_vehicle_binds(VehicleSet::Boat);
     CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadUp) == kVbGearUp);

@@ -373,7 +373,7 @@ public final class DsPad extends View {
     private final RectF[] fluteSongRects = {
             new RectF(), new RectF(), new RectF(), new RectF(), new RectF()
     };
-    // The vehicle controls (the train; the ship later): while the game is in a vehicle and its touch controls are on, the
+    // The vehicle controls (the train, the ship): while the game is in a vehicle and its touch controls are on, the
     // game draws its own (touch_zones.hpp) and takes every finger, so this view steps aside but for the menu and tools.
     private boolean vehicleActive;
 
