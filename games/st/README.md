@@ -57,11 +57,20 @@ For anyone who wants to join.
   your clean dump has them too
 - Button actions (on by default, in the Buttons settings): where Link cannot move (the game's screens, a conversation
   and its choices, the map, the train), the D-pad or stick moves a pointer on the touch screen, A touches there (hold
-  to drag) and B taps the back arrow, so the whole game plays on a controller. Holding L or R (an item out) brings
-  the pointer on Link to aim it: A draws the boomerang's path, aims the bow, places a bomb. On the train B leaves the corner
+  to drag) and B taps the back arrow, so the whole game plays on a controller. Holding L or R (an item out) aims
+  that item (Item aiming, below). On the train B leaves the corner
   alone (it is Route there); on the Spirit Flute Left / Right (or the stick) slide the flute and L, R or X blows (R3 /
   N blow anywhere; X elsewhere is the spin attack, as Y + B). On the train, d0k3's QoL overdrive natively: 2nd gear and reverse 1.5 times faster, L
   or R held a boost (4 times), L + R in 2nd gear then either held 8 times
+- **Item aiming** (Buttons settings, *Item-aware* by default): an item held ready with L or R is used its own way
+  instead of with the pointer, anchored on Link. The right stick aims (or the mouse, wherever it is over the touch
+  screen), RT uses the item (A or the left mouse button too), LT is its quick action (the right mouse button too) and
+  B cancels. Bow and Whirlwind: RT held aims around Link, let go to shoot (the Whirlwind blows by itself). Bombs: RT throws where the stick points
+  (pushed further, further), LT drops one at Link's feet. Boomerang: RT puts the pen on Link, the stick draws
+  the path (LT held: slower), let go to throw; B takes the pen back. Whip: a reticle near Link; tap RT to use it
+  there; hold RT, move and let go to drag (a crack of the whip along the way). Sand Wand: hold RT to raise sand at the reticle and draw it on with the stick; LT is Self-Lift (sand under Link's feet). Link walks with the left stick while the pen is up.
+  *Classic pointer* keeps the pointer for items too. **Aim speed** sets how fast the stick draws or moves the
+  reticle; **Item hold** *Toggle* makes a press of L or R hold the item ready until the next press.
 - **Controls** setting (Buttons): *Auto* (a controller in use brings the pointer and hides the phone's on-screen
   buttons; a touch brings them back), *Controller* (always: handhelds with built-in controls such as the AYN Thor or
   Odin), *Touch* (never). Xbox button layout by default (the button labelled A is the DS's A); Nintendo is a choice.
@@ -308,7 +317,8 @@ M (hold) = blow into the microphone, C (hold) = close the lid. F1 or Esc opens t
 Tab/F2 switch screens, F3 sharp/smooth, F4 FPS counter, F11 fullscreen, F12 screenshot, \` (hold) fast-forward.
 Gamepads work too (the menu can make the left stick an analog stick).
 
-**Gamepad (PC):** Start taps the game's Menu button (on the touch screen), Select + Start opens the menu (on Android too, which a controller then drives the same way), L3 swaps the screen shown, R3 blows into the microphone. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
+**Gamepad (PC):** with an item held ready (L / R), the right stick aims, RT uses it and LT is its quick action
+(Item aiming, in Features). Start taps the game's Menu button (on the touch screen), Select + Start opens the menu (on Android too, which a controller then drives the same way), L3 swaps the screen shown, R3 blows into the microphone. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
 
 **Android:** touch is the stylus. The small buttons are the menu (≡), TOP (the top screen), ⟳ (portrait), MAP (the
 minimap), MIC, BLOW and LID. The menu has the renderer, widescreen, HD text, save states, the analog stick and

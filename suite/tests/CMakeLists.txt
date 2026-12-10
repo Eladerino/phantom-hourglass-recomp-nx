@@ -9,6 +9,13 @@ add_test(NAME touch_seq COMMAND test_touch_seq)
 add_executable(test_vehicle_input ${NTR_ENGINE_DIR}/tests/test_vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_vehicle_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME vehicle_input COMMAND test_vehicle_input)
+# Item-aware aiming (frontend/src/stroke.hpp, item_aim.hpp): the pen's timing rules and each profile (no SDL needed).
+add_executable(test_stroke ${NTR_ENGINE_DIR}/tests/test_stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_stroke PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME stroke COMMAND test_stroke)
+add_executable(test_item_aim ${NTR_ENGINE_DIR}/tests/test_item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_item_aim PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME item_aim COMMAND test_item_aim)
 
 add_executable(test_suite_launcher
   ${NTR_ENGINE_DIR}/tests/test_suite_launcher.cpp

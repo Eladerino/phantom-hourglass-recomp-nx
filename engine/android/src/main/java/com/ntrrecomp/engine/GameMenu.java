@@ -538,6 +538,24 @@ final class GameMenu {
             pad.setMode(i);
             refresh();
         }, null);
+        list.addView(label("Item aiming", "Item-aware: an item held ready (L or R) is aimed its own way: the right "
+                + "stick or the mouse aims, RT (or A, or the left mouse button) uses it, LT is its quick action, B "
+                + "cancels. Classic pointer: the pointer, as on the game's screens."));
+        chips(list, new String[] {"Item-aware", "Classic pointer"}, prefs.getInt("aim_mode", 0), i -> {
+            prefs.edit().putInt("aim_mode", i).apply();
+            NativeInput.nativeSetAimMode(i);
+        }, null);
+        list.addView(label("Aim speed", "How fast the right stick draws an item's path or moves its reticle."));
+        chips(list, new String[] {"1", "2", "3", "4", "5"}, prefs.getInt("aim_speed", 2), i -> {
+            prefs.edit().putInt("aim_speed", i).apply();
+            NativeInput.nativeSetAimSpeed(i);
+        }, null);
+        list.addView(label("Item hold", "Hold: the item is ready while L or R is held. Toggle: a press of L or R "
+                + "holds it ready until the next press."));
+        chips(list, new String[] {"Hold", "Toggle"}, prefs.getInt("item_hold", 0), i -> {
+            prefs.edit().putInt("item_hold", i).apply();
+            NativeInput.nativeSetItemHold(i);
+        }, null);
         list.addView(label("Layout", "Nintendo: the right face button is the DS's A (by position). Xbox: the button "
                 + "labeled A is the DS's A. Or tap a button below to change it."));
         chips(list, new String[] {"Nintendo", "Xbox", "Custom"}, map.layout(), i -> {

@@ -86,10 +86,13 @@
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "aim_hud.hpp"
 #include "touch_seq.hpp"
 #include "choice_select.hpp"
 #include "vehicle_input.hpp"
 #include "st_actions.hpp"
+#include "item_aim.hpp"
+#include "st_aim.hpp"
 #include "menu.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
@@ -303,6 +306,9 @@ struct Settings {
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
+    int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
+    int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
+    int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
@@ -343,6 +349,9 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
+        else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
+        else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
+        else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
 #ifndef __ANDROID__
@@ -390,6 +399,9 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pointer_speed=" << s.pointer_speed << "\n";
     f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
+    f << "aim_mode=" << s.aim_mode << "\n";
+    f << "aim_speed=" << s.aim_speed << "\n";
+    f << "item_hold=" << s.item_hold << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
     f << "blow_key=" << s.buttons.blow_key << "\n";
@@ -524,12 +536,20 @@ struct Shared {
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
+    // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
+    // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
+    std::atomic<bool> aim_active{false};
+    std::atomic<int> aim_mouse_x{0}, aim_mouse_y{0};
+    std::atomic<bool> aim_mouse_valid{false}, aim_mouse_l{false}, aim_mouse_r{false};
     std::atomic<bool> flute_active{false};
     std::atomic<int> flute_pipe{-1};
     std::atomic<bool> pad_connected{false};
     std::atomic<int> pointer_speed{1};  // the Pointer speed setting (pointer.hpp)
     std::atomic<bool> choice_select{true};  // the Choices with D-pad setting (choice_select.hpp)
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
+    std::atomic<int> aim_mode{0};  // the Item aiming setting: 0 Item-aware, 1 Classic pointer
+    std::atomic<int> aim_speed{2};  // the Aim speed setting: 0..4 (item_aim.hpp, aim_speed_px)
+    std::atomic<int> item_hold{0};  // the Item hold setting: 0 Hold, 1 Toggle (item_aim.hpp, ItemHold)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
@@ -713,6 +733,8 @@ public:
         // when live.)
         const bool link_free = st::link_free_frame();
         const bool pad_play = s_.pad_play.load();
+        // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again)
+        hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free, ntr::KeyL | ntr::KeyR, held, pressed);
         // The controller's pointer (pointer.hpp): a stylus, on any ROM and with or without Button actions. Up by
         // itself where Link cannot move (the game's screens, a conversation, the train), not in a cutscene (nothing
         // to touch); the right stick brings it up anywhere, a cutscene too (not on the train: there it is the
@@ -736,13 +758,44 @@ public:
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
         // the pointer, hidden, would otherwise still take the on-screen A and D-pad)
         const bool pointer_on = mode == 1 || (mode == 0 && s_.pad_connected.load());
+        // Item-aware aiming (item_aim.hpp, st_aim.hpp): the item held ready used its own way, by the gamepad or the
+        // mouse, instead of the pointer - unless the setting is Classic, the Controls are Touch, or the item has no
+        // way of its own (then the pointer, as before).
+        uint32_t loaded[st::actions::kOverlaySlots];
+        for (int i = 0; i < st::actions::kOverlaySlots; i++)
+            loaded[i] = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i));
+        const ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, held,
+                                                  pad_play && link_free, loaded, st::actions::kOverlaySlots);
+        const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
+        if (st::pad_debug()) {
+            const std::string line = st::aim::debug_text() + " profile " + ntr::aim_profile_name(actx.profile) +
+                                     (aiming ? " (aimed)" : "");
+            if (line != aim_debug_) std::fprintf(stderr, "aim: %s (frame %llu)\n", line.c_str(), (unsigned long long)f);
+            aim_debug_ = line;
+        }
+        ntr::AimOut aim;
+        if (aiming) {
+            ntr::AimRaw ar;
+            ar.lx = vraw_.lx, ar.ly = vraw_.ly, ar.rx = vraw_.rx, ar.ry = vraw_.ry, ar.lt = vraw_.lt, ar.rt = vraw_.rt;
+            ar.a_held = held & ntr::KeyA, ar.b_pressed = pressed & ntr::KeyB;
+            if (live) {
+                ar.mouse_valid = s_.aim_mouse_valid.load();
+                ar.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f, ar.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
+                ar.mouse_left = s_.aim_mouse_l.load(), ar.mouse_right = s_.aim_mouse_r.load();
+            }
+            aim = aim_.step(actx, ar, aim_tuning());
+        } else if (aim_.profile() != ntr::AimProfile::None) {
+            aim_.reset();
+        }
+        aim_hud_ = aim.hud, aim_active_ = aiming;
+        s_.aim_active = aiming;
         if (item && !pointer_.shown())
             if (int lx = 0, ly = 0; st::link_on_screen(lx, ly)) pointer_.place(float(lx), float(ly));
         // The screen (st_actions.hpp, screen_of): on the train B touches nothing (the corner is "Route" there); on
         // the Spirit Flute Left / Right (or the stick) slide the flute, and L, R or X blows (X: else the spin attack).
         // (the flute's overlay stays loaded after the flute is put away: its screen only while the flute's update runs)
         const bool flute_out = st::flute_frame();
-        st::actions::Screen screen = screen_now();
+        st::actions::Screen screen = st::actions::screen_of(loaded, st::actions::kOverlaySlots);
         if (screen == st::actions::Screen::Flute && !flute_out) screen = st::actions::Screen::Other;
         if (screen != last_screen_ && st::pad_debug())
             std::fprintf(stderr, "pad: screen %d (frame %llu)\n", int(screen), (unsigned long long)f);
@@ -821,8 +874,8 @@ public:
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
-        pin.needed = pointer_on && !scene && ((!link_free && settled) || item);
-        pin.can_summon = pointer_on && live && !train;
+        pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming));
+        pin.can_summon = pointer_on && live && !train && !aiming;  // (aiming: the right stick is the item's)
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
         pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
         if (!flute) pin.stick_x = stick_x, pin.stick_y = stick_y;
@@ -840,9 +893,12 @@ public:
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
         st::set_pad_active(pad_play && !pointing);
         st::set_pad_play(pad_play);
-        s_.pointer_shown = pointer_.visible(pointer_on);
+        s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
+        bool aim_touch = false;  // (the touch is the aiming's: Link may still walk, if the item lets him)
+        if (aim.touch.on && !touching) touching = aim_touch = true, tx = aim.touch.x, ty = aim.touch.y;
+        if (aim.blow) blow_sample = true;
         if (pt.on && !touching) {
             int px = pt.x;
             if (!pt.is_ds && wide_layer == 1 && wide_extra > 0) {  // (a moved HUD button: where the game has it)
@@ -874,15 +930,17 @@ public:
         // padhooks): the D-pad's moves decide from a direction held whether Link moves at all, the stick then the
         // exact way and speed. Without Button actions (a patched ROM: the patch's own code reads the game's D-pad)
         // the game gets that direction itself.
-        if (live && s_.stick_on.load() && !touching && !pointing) {
+        if (live && s_.stick_on.load() && (!touching || aim_touch) && !pointing && !aim.suppress_move) {
             const float sx = float(s_.stick_x.load()) / 1000.0f, sy = float(s_.stick_y.load()) / 1000.0f;
             st::set_stick(sx, sy);
             if (!pad_play) held |= st::stick_dpad(sx, sy);
         } else {
             st::set_stick(0.0f, 0.0f);
         }
-        // The hooks get the player's buttons, then the game what Layout leaves it.
-        st::set_buttons(held, pressed);
+        // The hooks get the player's buttons, then the game what Layout leaves it. (Aiming: A and B are the item's,
+        // not Link's.)
+        constexpr uint32_t kItemKeys = ntr::KeyA | ntr::KeyB;
+        st::set_buttons(aiming ? held & ~kItemKeys : held, aiming ? pressed & ~kItemKeys : pressed);
         if (pad_play) play_.step(held, pressed);
         else play_.reset();
         // (the pointer up: the game does not also see its buttons - Button actions' Layout already takes them away)
@@ -1038,7 +1096,7 @@ public:
 
 private:
     // Button actions' pointer (st_actions.hpp), on the touch screen drawn at `bottom` (`extra`: its wide pixels each
-    // side): a ring with a dot, dark edged. While the choice selector is up (choice_select.hpp), its highlight on the
+    // side): a ring with a dot, dark edged (aim_hud.hpp). While the choice selector is up (choice_select.hpp), its highlight on the
     // answer instead (`moves`: the HUD clusters the widescreen moved).
     void draw_pointer(const ntr::Rect& bottom, int extra, const ntr::HudMove* moves = nullptr, int count = 0) {
         if (ntr::ChoiceBox b; choice_.active && choice_sel_.highlighted(b)) {
@@ -1047,21 +1105,9 @@ private:
             for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
             return;
         }
+        if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_);  // (the item-aware aiming's marks)
         if (!s_.pointer_shown.load()) return;
-        const float sx = bottom.w / (256.0f + 2.0f * float(extra)), sy = bottom.h / 192.0f;
-        const float cx = bottom.x + (pointer_.x() + float(extra)) * sx;
-        const float cy = bottom.y + pointer_.y() * sy;
-        const float u = std::max(1.0f, sy);  // one DS pixel
-        auto ring = [&](float r, float t, uint32_t argb) {
-            gl_->fill({cx - r, cy - r, 2 * r, t}, argb);
-            gl_->fill({cx - r, cy + r - t, 2 * r, t}, argb);
-            gl_->fill({cx - r, cy - r, t, 2 * r}, argb);
-            gl_->fill({cx + r - t, cy - r, t, 2 * r}, argb);
-        };
-        ring(6.0f * u, 3.0f * u, 0xC0000000u);
-        ring(5.0f * u, 1.0f * u, 0xFFFFFFFFu);
-        gl_->fill({cx - 1.5f * u, cy - 1.5f * u, 3.0f * u, 3.0f * u}, 0xC0000000u);
-        gl_->fill({cx - 0.5f * u, cy - 0.5f * u, 1.0f * u, 1.0f * u}, 0xFFFFFFFFu);
+        ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
     }
 
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
@@ -1415,6 +1461,9 @@ private:
             ms.pad_mode = view.pad_mode;
             ms.pointer_speed = view.pointer_speed;
             ms.choice_select = view.choice_select;
+            ms.aim_mode = view.aim_mode;
+            ms.aim_speed = view.aim_speed;
+            ms.item_hold = view.item_hold;
             ms.rom_patched = s_.rom_patched;
             ms.unpaced = ntr::pad::unpaced.load();
             ms.language = view.language;
@@ -1511,6 +1560,17 @@ private:
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
     size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
+    // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
+    ntr::ItemAim aim_;
+    ntr::ItemHold hold_;  // (the Item hold setting's Toggle)
+    ntr::AimHud aim_hud_;
+    bool aim_active_ = false;
+    std::string aim_debug_;  // (the ST_PAD_DEBUG line last written)
+    ntr::AimTuning aim_tuning() const {
+        ntr::AimTuning t;
+        t.trace_speed = t.reticle_speed = ntr::aim_speed_px(s_.aim_speed.load());
+        return t;
+    }
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
@@ -2639,6 +2699,9 @@ int main(int argc, char** argv) {
         ms.pad_mode = settings.pad_mode;
         ms.pointer_speed = settings.pointer_speed;
         ms.choice_select = settings.choice_select;
+        ms.aim_mode = settings.aim_mode;
+        ms.aim_speed = settings.aim_speed;
+        ms.item_hold = settings.item_hold;
         ms.rom_patched = rom_patched;
         ms.unpaced = ntr::pad::unpaced.load();
         ms.language = settings.language;
@@ -2677,6 +2740,9 @@ int main(int argc, char** argv) {
         settings.pad_mode = ms.pad_mode;
         settings.pointer_speed = ms.pointer_speed;
         settings.choice_select = ms.choice_select;
+        settings.aim_mode = ms.aim_mode;
+        settings.aim_speed = ms.aim_speed;
+        settings.item_hold = ms.item_hold;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
         settings.textures = ms.textures;
@@ -3023,6 +3089,9 @@ int main(int argc, char** argv) {
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
         shared.choice_select = settings.choice_select;
+        shared.aim_mode = settings.aim_mode;
+        shared.aim_speed = settings.aim_speed;
+        shared.item_hold = settings.item_hold;
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
@@ -3125,6 +3194,9 @@ int main(int argc, char** argv) {
         }
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
+        if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
+        if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;
+        if (const int want = ntr::pad::item_hold.exchange(-1); want >= 0 && want <= 1) settings.item_hold = want, changed = true;
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
@@ -3259,11 +3331,15 @@ int main(int argc, char** argv) {
             ntr::pad::map_hot = map_edit ? 2 : (map_capture || over) ? 1 : 0;
         }
 #endif
-        // The stylus: the mouse's left button or the finger, where the touch screen is shown.
-        // (Not a press that began on the minimap: that one is the minimap's.)
+        // The stylus: the mouse's left button or the finger, where the touch screen is shown. (Not a press that began
+        // on the minimap: that one is the minimap's. With the item-aware aiming on, the mouse is the item's aim and its
+        // buttons the item's - published below - and a finger is still the stylus.)
         float mx = 0, my = 0;
-        bool down = !menu_open && !map_capture && (SDL_GetMouseState(&mx, &my) & SDL_BUTTON_LMASK) && SDL_GetMouseFocus() == window;
+        const SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(&mx, &my);
+        const bool mouse_here = !menu_open && !map_capture && SDL_GetMouseFocus() == window;
+        bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load();
         mx *= density, my *= density;  // (window coordinates to pixels)
+        const float hover_x = mx, hover_y = my;
         if (finger_down && !menu_open && !map_capture) down = true, mx = finger_x, my = finger_y;
         const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         ntr::Views views;
@@ -3286,6 +3362,17 @@ int main(int argc, char** argv) {
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
             views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
+        }
+        {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
+            // shape, layout or widescreen width - the margins included, for the direction)
+            float ax = 0, ay = 0;
+            const bool over = mouse_here && !flute_single && views.bottom_shown && views.bottom.w > 0 &&
+                              views.bottom.contains(hover_x, hover_y);
+            if (over) ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, hover_x, hover_y, ax, ay);
+            shared.aim_mouse_x = int(std::lround(ax * 16.0f)), shared.aim_mouse_y = int(std::lround(ay * 16.0f));
+            shared.aim_mouse_valid = over;
+            shared.aim_mouse_l = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK);
+            shared.aim_mouse_r = mouse_here && (mouse_buttons & SDL_BUTTON_RMASK);
         }
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
             on_touch = true, touch_rect = views.bottom;

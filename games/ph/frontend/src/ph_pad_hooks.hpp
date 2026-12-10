@@ -24,6 +24,8 @@ void set_stick(float x, float y);
 bool tap(int& x, int& y);
 // Where Link was on the touch screen when he last could move (DS pixels); false: not known yet.
 bool link_on_screen(int& x, int& y);
+// The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
+bool link_facing(float& x, float& y);
 
 }  // namespace ph::padhooks
 
