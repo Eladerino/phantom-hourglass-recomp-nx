@@ -929,7 +929,10 @@ public:
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         // (at sea A is the ship's: a short tap where the sight points - below - not the pointer's touch held with A,
         // which the game takes for the view's drag)
-        const bool sea_fire = boat_on && (pressed & ntr::KeyA);
+        // (A going down: the phone's controller gives A as held only, no press of its own)
+        const bool a_down = (held & ntr::KeyA) != 0;
+        const bool sea_fire = boat_on && ((pressed & ntr::KeyA) || (a_down && !sea_a_held_));
+        sea_a_held_ = a_down;
         if (boat_on) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
         if (live) {
             if (!choice_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
@@ -971,6 +974,8 @@ public:
             vraw_.buttons |= live ? s_.boat_buttons.load() : 0u;
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
             if (live) s_.vtouch.take(vraw_);  // (the touch zones: Go, Stop, Jump, the view's taps and drags)
+            if (sea_fire && !pointing && ph::padhooks::debug())
+                std::fprintf(stderr, "pad: A at sea, the sight not up (frame %llu)\n", (unsigned long long)f);
             if (sea_fire && pointing) {  // (the sight and A: the cannon fires there, or the game's button there acts)
                 int px = int(std::lround(pointer_.x()));
                 const int py = int(std::lround(pointer_.y()));
@@ -1683,6 +1688,7 @@ private:
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
     bool on_boat_ = false;          // the ship's controls ran last frame
     bool boat_going_ = false;       // ...the lever as last read (for the debug log)
+    bool sea_a_held_ = false;  // A held last frame (at sea A fires at the sight on going down)
     bool boat_answers_ = false;     // a conversation's answers were up last frame (the ship's buttons give way)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
