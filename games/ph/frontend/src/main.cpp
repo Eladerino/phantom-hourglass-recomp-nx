@@ -2456,6 +2456,8 @@ int main(int argc, char** argv) {
             ms.dev.test_state = dev_pick.test_state;
             ms.dev.overlay = shared.debug_overlay.load();
             ms.dev.speed = shared.debug_speed.load();
+            ms.dev.sandbox = shared.sandboxed.load();
+            ms.dev.sandbox_save = ntr::dev::has_sandbox_save(data_dir);
             ms.dev.warps = ntr::dev::warp_labels(dev_tools.warps());
             ms.dev.warp = dev_pick.warp, ms.dev.warp_room = dev_pick.warp_room, ms.dev.warp_entrance = dev_pick.warp_entrance;
             ms.dev.warp_armed = dev_tools.warp_armed();
@@ -2532,6 +2534,10 @@ int main(int argc, char** argv) {
         }
         if (act == ntr::dev::Action::WarpCancel) dev_tools.cancel_warp();
         if (dev) menu_state();  // (the rows as changed, for the menu drawn next)
+        if (act == ntr::dev::Action::SandboxOn || act == ntr::dev::Action::SandboxOff) {  // (the game starts again)
+            shared.sandbox_req = act == ntr::dev::Action::SandboxOn ? 1 : 2;
+            menu.open = false;
+        }
         if (act == ntr::dev::Action::DebugSave) shared.state_save = kDebugSlot;
         if (act == ntr::dev::Action::DebugLoad) {
             shared.state_load = kDebugSlot;
@@ -2906,6 +2912,9 @@ int main(int argc, char** argv) {
             if (const int want = ntr::pad::debug_speed_req.exchange(-1); want >= 0 && want <= 3) shared.debug_speed = want;
             if (const int want = ntr::pad::debug_hold_req.exchange(-1); want >= 0) shared.debug_hold = (want != 0);
             if (ntr::pad::debug_step_req.exchange(0) > 0 && shared.debug_hold.load()) shared.debug_step = true;
+            if (const int want = ntr::pad::sandbox_req.exchange(0)) shared.sandbox_req = want;  // (the phone's menu)
+            ntr::pad::sandbox_state.store(shared.sandboxed.load());
+            ntr::pad::sandbox_available.store(ntr::dev::has_sandbox_save(data_dir));
             if (ntr::pad::debug_save_req.exchange(false)) shared.state_save = kDebugSlot;
             if (ntr::pad::debug_load_req.exchange(false)) shared.state_load = kDebugSlot;
             if (ntr::pad::warp_cancel_req.exchange(false)) ph::warp::disarm();

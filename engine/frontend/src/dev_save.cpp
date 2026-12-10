@@ -64,6 +64,13 @@ bool has_embedded_save() {
 
 fs::path base_save_file(const fs::path& data_dir) { return data_dir / "dev" / "base.sav"; }
 
+bool has_sandbox_save(const fs::path& data_dir) {
+    if (has_embedded_save()) return true;
+    std::error_code ec;
+    const auto n = fs::file_size(base_save_file(data_dir), ec);
+    return !ec && n >= 512 && (n & (n - 1)) == 0;
+}
+
 std::vector<uint8_t> sandbox_save(const fs::path& data_dir) {
     std::vector<uint8_t> image;
 #ifdef NTR_DEV_SAVE

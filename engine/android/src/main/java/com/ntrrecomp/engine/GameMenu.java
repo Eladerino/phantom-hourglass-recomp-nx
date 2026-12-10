@@ -355,6 +355,17 @@ final class GameMenu {
 
     private void devSection(LinearLayout list) {
         section(list, "Dev Menu");
+        // The dev sandbox: the game starts again on the dev save (a 100% save); the player's save is not written.
+        final boolean sandbox = NativeInput.nativeSandbox();
+        final boolean sandboxSave = NativeInput.nativeSandboxAvailable();
+        list.addView(label(sandbox ? "DEV SANDBOX SAVE" : "Dev sandbox",
+                sandbox ? "The game is on the dev save. Your own save is not touched."
+                        : sandboxSave ? "Start the game again on a 100% save. Your own save is not touched."
+                                      : "No dev save: put one in the data folder as dev/base.sav."));
+        chips(list, new String[] {sandbox ? "Load 100% again" : "Load 100% dev save", "Back to my save"}, sandbox ? 0 : -1, i -> {
+            NativeInput.nativeSetSandbox(i == 0);
+            close();
+        }, new boolean[] {sandboxSave, sandbox});
         toggle(list, "Debug overlay", "Show renderer, timing, and position info on screen.",
                 NativeInput.nativeDebugOverlay(), on -> {
                     NativeInput.nativeSetDebugOverlay(on);

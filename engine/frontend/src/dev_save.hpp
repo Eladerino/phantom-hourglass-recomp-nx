@@ -20,6 +20,8 @@ bool unpack_save(const uint8_t* packed, size_t packed_size, size_t raw_size, std
 bool has_embedded_save();
 // <data>/dev/base.sav: the save file used when the build has none.
 std::filesystem::path base_save_file(const std::filesystem::path& data_dir);
+// Whether sandbox_save() would give one (looks at the file's size only: for the menu, every frame).
+bool has_sandbox_save(const std::filesystem::path& data_dir);
 // The sandbox's save image: the build's, else base_save_file()'s contents; empty if there is neither (or the file is
 // not a save chip's image: a power of two bytes, at least 512).
 std::vector<uint8_t> sandbox_save(const std::filesystem::path& data_dir);

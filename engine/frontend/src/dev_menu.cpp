@@ -16,6 +16,15 @@ bool row_shown(int row, const State& s) {
 
 RowView row(int row, const State& s) {
     switch (row) {
+        // The dev sandbox: the game starts again on the dev save (a 100% save), and saves go to the sandbox's own
+        // file; "My save" starts it again on the player's. The player's save file is not written while it is on.
+        case kSandbox:
+            return {s.sandbox ? "DEV SANDBOX SAVE (your own save is not touched)"
+                              : s.sandbox_save ? "Dev sandbox (a 100% save; your own save is not touched)"
+                                               : "Dev sandbox (no dev save: put one in dev/base.sav)",
+                    {s.sandbox ? "Load 100% again" : "Load 100% dev save", "Back to my save"},
+                    s.sandbox ? 0 : -1,
+                    {s.sandbox_save, s.sandbox}};
         // Jump to a test state (teststates/ in the data folder): previous, the chosen one, next, load it.
         case kJump: {
             const int n = int(s.test_states.size());
@@ -55,6 +64,10 @@ RowView row(int row, const State& s) {
 Action choose(int row, int choice, State& s) {
     Action a = Action::Changed;
     switch (row) {
+        case kSandbox:
+            a = choice == 0 && s.sandbox_save ? Action::SandboxOn : choice == 1 && s.sandbox ? Action::SandboxOff
+                                                                                             : Action::None;
+            break;
         case kJump: {
             const int n = int(s.test_states.size());
             if (n == 0) a = Action::None;

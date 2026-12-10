@@ -62,6 +62,7 @@ void base_file() {
     CHECK(base_save_file(dir) == dir / "dev" / "base.sav");
     if (has_embedded_save()) return;  // (a developer build: the build's save comes first)
     CHECK(sandbox_save(dir).empty());  // (no file)
+    CHECK(!has_sandbox_save(dir));
     {
         std::ofstream f(base_save_file(dir), std::ios::binary);
         const std::vector<char> bytes(1000, 'x');  // (not a save chip's size)
@@ -75,6 +76,7 @@ void base_file() {
     }
     const std::vector<uint8_t> image = sandbox_save(dir);
     CHECK(image.size() == 8192 && image[0] == 'y' && image[8191] == 'y');
+    CHECK(has_sandbox_save(dir));
 }
 
 }  // namespace
