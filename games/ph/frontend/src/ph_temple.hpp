@@ -13,7 +13,7 @@
 
 namespace ph::temple {
 
-// Where the floors reached are kept (the data folder); loads them.
+// Where the floors reached are kept (the data folder; the dev sandbox's own folder while it is on); loads them.
 void set_dir(const std::filesystem::path& dir);
 
 // Once a frame (game thread): reads where Link is (peek32 reads the game's memory) and takes the DS buttons held

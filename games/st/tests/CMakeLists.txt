@@ -43,6 +43,22 @@ add_executable(test_dev_menu ${NTR_ENGINE_DIR}/tests/test_dev_menu.cpp ${NTR_ENG
 target_include_directories(test_dev_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME dev_menu COMMAND test_dev_menu)
 
+# Where the game's saves are written (frontend/src/save_sink.cpp): the player's file or the dev sandbox's; the
+# sandbox never writes the player's file (no SDL needed).
+add_executable(test_save_sink ${NTR_ENGINE_DIR}/tests/test_save_sink.cpp ${NTR_ENGINE_DIR}/frontend/src/save_sink.cpp)
+target_include_directories(test_save_sink PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME save_sink COMMAND test_save_sink)
+
+# The dev sandbox's save (frontend/src/dev_save.cpp): unpacking what tools/embed_dev_save.py packs (no SDL needed).
+add_executable(test_dev_save ${NTR_ENGINE_DIR}/tests/test_dev_save.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_save.cpp)
+target_include_directories(test_dev_save PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME dev_save COMMAND test_dev_save)
+
+# Developer save states (frontend/src/dev_states.cpp): file names, descriptions, the list, the quick saves kept.
+add_executable(test_dev_states ${NTR_ENGINE_DIR}/tests/test_dev_states.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_states.cpp)
+target_include_directories(test_dev_states PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME dev_states COMMAND test_dev_states)
+
 # The CPU model in bug reports and the log (frontend/src/cpu_info.cpp): /proc/cpuinfo parsing, name tidying.
 add_executable(test_cpu_info ${NTR_ENGINE_DIR}/tests/test_cpu_info.cpp ${NTR_ENGINE_DIR}/frontend/src/cpu_info.cpp)
 target_include_directories(test_cpu_info PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)

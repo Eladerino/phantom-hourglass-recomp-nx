@@ -203,11 +203,20 @@ public:
     // only when the game next saves (Host::on_save).
     virtual void request_save_state() = 0;
     virtual void request_load_state(std::vector<uint8_t> state) = 0;
+    // Marks the states taken from now on (kStateSandbox...; 0, the start value: none). A state with no marks is
+    // written as before, so other builds read it; one with marks is read only by builds that know them.
+    virtual void set_state_flags(uint32_t flags) = 0;
 
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
 };
+
+// A save state's marks (Runtime::set_state_flags).
+constexpr uint32_t kStateSandbox = 1u << 0;  // taken in the developer sandbox: its save memory is not the player's
+// The marks of the save state in `data` (0: none, as in every state from before there were marks), or -1 if `data` is
+// not a save state. Reads its header only.
+int state_flags(const uint8_t* data, size_t size);
 
 // The microphone: while on, the DS's mic hears loud noise, as when the player blows into it or shouts (a button can
 // stand in for the mic). Thread-safe.

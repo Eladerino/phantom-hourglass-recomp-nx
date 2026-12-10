@@ -17,6 +17,23 @@ bool row_shown(int row, const State& s) {
 
 RowView row(int row, const State& s) {
     switch (row) {
+        // The dev sandbox: the game starts again on the dev save (a 100% save), and saves go to the sandbox's own
+        // file; "My save" starts it again on the player's. The player's save file is not written while it is on.
+        case kSandbox:
+            return {s.sandbox ? "DEV SANDBOX SAVE (your own save is not touched)"
+                              : s.sandbox_save ? "Dev sandbox (a 100% save; your own save is not touched)"
+                                               : "Dev sandbox (no dev save: put one in dev/base.sav)",
+                    {s.sandbox ? "Load 100% again" : "Load 100% dev save", "Back to my save"},
+                    s.sandbox ? 0 : -1,
+                    {s.sandbox_save, s.sandbox}};
+        // Dev states (dev_states.hpp): a save state of this moment kept apart from the player's slots (the newest few
+        // quick saves are kept), and the newest one taken on the save the game is on now.
+        case kStates:
+            return {s.dev_states > 0 ? "Dev states (" + std::to_string(s.dev_states) + " in dev_states/)"
+                                     : std::string("Dev states (none yet)"),
+                    {"Quick save", "Quick load"},
+                    -1,
+                    {true, s.dev_states > 0}};
         // Jump to a test state (teststates/ in the data folder): previous, the chosen one, next, load it.
         case kJump: {
             const int n = int(s.test_states.size());
@@ -64,6 +81,13 @@ RowView row(int row, const State& s) {
 Action choose(int row, int choice, State& s) {
     Action a = Action::Changed;
     switch (row) {
+        case kSandbox:
+            a = choice == 0 && s.sandbox_save ? Action::SandboxOn : choice == 1 && s.sandbox ? Action::SandboxOff
+                                                                                             : Action::None;
+            break;
+        case kStates:
+            a = choice == 0 ? Action::DevQuickSave : choice == 1 && s.dev_states > 0 ? Action::DevQuickLoad : Action::None;
+            break;
         case kJump: {
             const int n = int(s.test_states.size());
             if (n == 0) a = Action::None;

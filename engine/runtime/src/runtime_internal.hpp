@@ -74,6 +74,7 @@ public:
     unsigned render_between(double x) override;
     void request_save_state() override;
     void request_load_state(std::vector<uint8_t> state) override;
+    void set_state_flags(uint32_t flags) override { state_flags_ = flags; }
     uint32_t peek32(uint32_t address) const override;
 
     // ---- save states (savestate.cpp) ----
@@ -172,6 +173,7 @@ private:
     int halt_known_ = 0;      // OS_Halt recognised (1) or not (-1), logged once
     bool save_requested_ = false;
     int save_wait_frames_ = 0;
+    u32 state_flags_ = 0;           // the marks of the states taken (set_state_flags)
     bool load_requested_ = false;   // at the end of this frame
     bool load_pending_ = false;     // on the root fiber (run())
     std::vector<uint8_t> load_data_;
