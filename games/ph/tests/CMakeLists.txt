@@ -43,6 +43,11 @@ add_executable(test_save_sink ${NTR_ENGINE_DIR}/tests/test_save_sink.cpp ${NTR_E
 target_include_directories(test_save_sink PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME save_sink COMMAND test_save_sink)
 
+# The dev sandbox's save (frontend/src/dev_save.cpp): unpacking what tools/embed_dev_save.py packs (no SDL needed).
+add_executable(test_dev_save ${NTR_ENGINE_DIR}/tests/test_dev_save.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_save.cpp)
+target_include_directories(test_dev_save PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME dev_save COMMAND test_dev_save)
+
 # The CPU model in bug reports and the log (frontend/src/cpu_info.cpp): /proc/cpuinfo parsing, name tidying.
 add_executable(test_cpu_info ${NTR_ENGINE_DIR}/tests/test_cpu_info.cpp ${NTR_ENGINE_DIR}/frontend/src/cpu_info.cpp)
 target_include_directories(test_cpu_info PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
