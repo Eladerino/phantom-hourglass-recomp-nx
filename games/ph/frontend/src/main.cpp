@@ -921,8 +921,9 @@ public:
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
-        pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming));
-        // (on the ship the right stick is the view's: the pointer comes up by itself there, Link cannot move)
+        // (at sea it is the cannon's sight: up whenever a controller is in use, the left stick - free there, the ship
+        // keeps to its route - moves it and A fires where it points; the right stick is the view's)
+        pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming) || boat_on);
         pin.can_summon = pointer_on && live && !aiming && !boat_on;  // (aiming: the right stick is the item's)
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         if (live) {
