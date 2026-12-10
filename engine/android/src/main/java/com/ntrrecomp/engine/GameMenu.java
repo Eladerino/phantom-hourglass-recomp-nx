@@ -608,12 +608,15 @@ final class GameMenu {
         if (set < 0) return;
         final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
         section(list, set == VehicleMap.TRAIN ? "Train buttons" : "Ship buttons");
+        // (the game's name: the last line of its title, from the game's own config)
+        final String game = cfg.title.substring(cfg.title.lastIndexOf('
+') + 1);
         list.addView(label(set == VehicleMap.TRAIN ? "On the train" : "On the ship",
                 set == VehicleMap.TRAIN
-                        ? "Spirit Tracks: while the train runs these buttons are its own, whatever they are on foot; "
+                        ? game + ": while the train runs these buttons are its own, whatever they are on foot; "
                         + "the rest work as on foot. The triggers move the lever too, the right stick looks around. "
                         + "Tap one to change it."
-                        : "Phantom Hourglass: saved for the ship's controls, still to come. Tap one to change it."));
+                        : game + ": saved for the ship's controls, still to come. Tap one to change it."));
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
             row(list, vm.label(i) + ":  " + PadMap.label(vm.pad[i]), () -> captureVehicle(vm, action));
