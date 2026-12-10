@@ -8,11 +8,13 @@
 // Whether Link can move: the game's touch movement (func_ov017_020be44c, st_pad_field in st_pad.cpp) is told each
 // field update whether the player controls Link now; not called, or told no, the pointer shows.
 //
-// The pointer is the same as Phantom Hourglass's (its ph_actions.hpp): keep the two alike.
+// The pointer is the engine's, shared with Phantom Hourglass (pointer.hpp).
 #pragma once
 
 #include <algorithm>
 #include <cstdint>
+
+#include "pointer.hpp"
 
 namespace st::actions {
 
@@ -33,34 +35,9 @@ private:
     int select_tap_ = 0;                               // frames left of a Select let go alone
 };
 
-// The pointer on the touch screen, where Link cannot move (see above).
-class Pointer {
-public:
-    struct Touch {
-        bool on = false;  // the touch screen is touched this frame
-        int x = 0, y = 0;  // where (DS pixels)
-    };
-    // One frame. `active`: Link cannot move now (else the pointer is hidden and touches nothing). `held`, `pressed`:
-    // the player's DS buttons; `stick_x`, `stick_y`: the analog stick, -1..1 (y down; 0 if none). `item`: an item is
-    // held (B is the item's then, not the back arrow).
-    Touch step(bool active, uint32_t held, uint32_t pressed, float stick_x, float stick_y, bool item = false);
-    void place(float x, float y) { x_ = std::clamp(x, 0.0f, 255.0f), y_ = std::clamp(y, 0.0f, 191.0f); }
-    bool shown() const { return shown_; }
-    // Drawn (and the touch screen brought up for it): a controller is connected, or the pointer's keys were used since
-    // it came up (the keyboard, the phone's on-screen buttons). Touch and mouse players never see it otherwise.
-    bool visible(bool controller) const { return shown_ && (controller || used_); }
-    float x() const { return x_; }
-    float y() const { return y_; }
-
-    static constexpr int kBackX = 16, kBackY = 180;  // the back arrow, in the bottom left corner of the game's screens
-
-private:
-    bool shown_ = false;
-    bool used_ = false;  // moved, touched or B since it came up
-    float x_ = 128.0f, y_ = 96.0f;
-    int dpad_frames_ = 0;  // frames the D-pad has been held (the pointer speeds up)
-    int back_frames_ = 0;  // frames left of B's touch on the back arrow
-};
+// The pointer on the touch screen, where Link cannot move (see above): the engine's (pointer.hpp), shared with
+// Phantom Hourglass. In widescreen it reaches the margins too (a moved HUD button: main.cpp maps the touch back).
+using Pointer = ntr::Pointer;
 
 // Spirit Tracks only (below): the screens where the buttons play differently.
 //

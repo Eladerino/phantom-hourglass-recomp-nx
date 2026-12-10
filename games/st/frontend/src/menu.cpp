@@ -27,8 +27,8 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kStick, kLanguage, kTrain, kTrainDetent, kTrainQueue,
-             kPadPlay, kPadMode, kPadLayout, kBindFace, kBindMove, kBindReset,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kTrain, kTrainDetent, kTrainQueue,
+             kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
              kContinue, kReport, kQuit, kRowCount };
@@ -46,10 +46,10 @@ constexpr int kCaptureBlow = ntr::kDsButtons, kCaptureLid = ntr::kDsButtons + 1,
 // The category a Settings row is in (-1: on every one).
 int row_category(int row) {
     switch (row) {
-        case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: return 0;
+        case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
         case kStick: case kLanguage: case kTrain: case kTrainDetent: case kTrainQueue: return 2;
-        case kPadPlay: case kPadMode: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
+        case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
         default: return row >= kDevFirst && row <= kDevLast ? kDevCategory : -1;
@@ -132,6 +132,10 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kFps] = {"FPS counter", {"Off", "Top L", "Top R", "Bot L", "Bot R"}, s.fps ? s.fps_corner + 1 : 0,
                {true, true, true, true, true}, {}, {}};
     r[kFullscreen] = {"Fullscreen", {"Off", "On"}, s.fullscreen ? 1 : 0, {true, true}, {}, {}};
+    // The minimap (minimap.hpp; F6): the screen not shown, small in a corner. The mouse moves it anytime; the button
+    // closes the menu into its edit mode for a controller (not with both screens shown: no minimap then).
+    r[kMinimap] = {"Minimap (F6)", {"Off", "On"}, s.minimap ? 1 : 0, {true, true}, {}, {}};
+    r[kMinimapEdit] = {"", {"Move and resize minimap"}, -1, {s.minimap && s.layout != ntr::Layout::Both}, {}, {}};
     r[kStick] = {"Gamepad's left stick", {"D-pad", "Analog"}, s.stick ? 1 : 0, {true, true}, {}, {}};
     {
         const int* codes = s.europe ? kEurLanguages : kUsaLanguages;
@@ -159,6 +163,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
                    {true, !s.rom_patched}, {}, {}};
     // The pad editor: a preset, or one DS button at a time (choose it, then press the gamepad button or key it becomes).
     r[kPadMode] = {"Controls", {"Auto", "Controller", "Touch"}, s.pad_mode, {true, true, true}, {}, {}};
+    // The controller's pointer (pointer.hpp): how fast the stick and the D-pad move it.
+    r[kPointerSpeed] = {"Pointer speed", {"Slow", "Normal", "Fast"}, s.pointer_speed, {true, true, true}, {}, {}};
+    r[kChoiceSelect] = {"Choices with D-pad", {"Off", "On"}, s.choice_select ? 1 : 0, {true, true}, {}, {}};
     r[kPadLayout] = {"Gamepad layout", {"Nintendo", "Xbox", "Custom"}, int(pad_layout(s.buttons)), {true, true, false}, {}, {}};
     {
         const int lit = capture >= 0 ? capture : focus;  // (the chip waiting for its button, else the chosen one)
@@ -330,6 +337,10 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             if (choice) s.fps_corner = choice - 1;
             break;
         case kFullscreen: s.fullscreen = choice == 1; break;
+        case kMinimap: s.minimap = choice == 1; break;
+        case kMinimapEdit:
+            if (!s.minimap || s.layout == ntr::Layout::Both) return MenuResult::None;
+            return MenuResult::MinimapEdit;
         case kStick: s.stick = choice == 1; break;
         case kLanguage: s.language = (s.europe ? kEurLanguages : kUsaLanguages)[choice]; break;
         case kPadPlay:
@@ -340,6 +351,8 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kTrain: s.train = (s.train & ~1) | (choice == 1 ? 1 : 0); break;
         case kTrainDetent: s.train = (s.train & ~2) | (choice == 1 ? 2 : 0); break;
         case kTrainQueue: s.train = (s.train & ~4) | (choice == 1 ? 4 : 0); break;
+        case kPointerSpeed: s.pointer_speed = choice; break;
+        case kChoiceSelect: s.choice_select = choice == 1; break;
         case kPadLayout:
             if (choice == 0) s.buttons.pad = ntr::nintendo_button_map().pad;
             else if (choice == 1) s.buttons.pad = ntr::xbox_button_map().pad;
@@ -440,7 +453,8 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
     if (key == SDL_SCANCODE_LEFT) return step(-1);
     if (key == SDL_SCANCODE_RIGHT) return step(1);
     if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_SPACE) {
-        if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset || selected == kKeyReset)
+        if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset || selected == kKeyReset ||
+            selected == kMinimapEdit)
             return choose(selected, 0, s);  // (buttons)
         return step(1);
     }
@@ -794,7 +808,7 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
                      : s.unpaced ? "Unpaced (testing only): no frame limit, no sound; gameplay bugs may happen."
                      : category == kDevCategory && s.dev.on ? ntr::dev::hint()
                      : category == kDevCategory ? "Developer options are for testing only: gameplay bugs may happen."
-                     : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own button controls."
+                     : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own controls. Right stick: pointer."
                      : category == kButtonsCategory && s.pad_play ? "Screens: D-pad/stick move the pointer, A taps, B back."
                      : category == kButtonsCategory ? "A button already in use swaps places."
                      : category == kKeyboardCategory ? "A key already in use swaps places."
