@@ -375,7 +375,7 @@ void RuntimeImpl::mic_fast_frame() {
     else if (mode & 0x3) why = "not 8-bit unsigned";
     else if (buf != kBuffer || size != kSize) why = "buffer differs";
     else if ((t3.Cnt & 0xC0) != 0xC0) why = "timer 3 off or no IRQ";
-    else if (ntr::mic_blow() || ntr::mic_sample_active()) why = "mic input";
+    else if (ntr::mic_blow() || ntr::mic_sample_active() || ntr::mic_shout()) why = "mic input";
     const int want = why ? 0 : 1;
     if (want != mic_fast_state_ || (why && why != mic_fast_why_)) {
         if (mic_fast_frames_ < 36000 || (frames_ % 60) == 0)  // (rate limit: a flapping cause logs once a second)

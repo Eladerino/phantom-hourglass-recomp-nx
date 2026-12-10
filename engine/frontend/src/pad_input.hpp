@@ -11,7 +11,7 @@ namespace ntr::pad {
 
 extern std::atomic<uint32_t> held;  // DS buttons held on the pad (ntr::Key bits)
 extern std::atomic<uint32_t> pressed;  // DS buttons pressed on the pad since the frontend last took them
-extern std::atomic<bool> blow;      // the Mic button: the microphone hears blowing
+extern std::atomic<bool> blow;      // the Mic button: the microphone hears a shout
 extern std::atomic<bool> blow_sample; // the Blow button: the microphone hears the bundled blow sample
 extern std::atomic<bool> lid;       // the Lid button: the DS is closed
 extern std::atomic<int> show;       // a screen layout asked for (0 touch screen, 1 top screen, 2 both); -1: none
@@ -86,6 +86,13 @@ extern std::atomic<int> debug_hold_req;      // -1: none, 0: run, 1: hold/pause
 extern std::atomic<int> debug_step_req;      // >0: step N frames
 extern std::atomic<bool> debug_save_req;
 extern std::atomic<bool> debug_load_req;
+// The dev sandbox (save_sink.hpp): on or not, whether there is a dev save to start it on, and what the menu asks for.
+extern std::atomic<bool> sandbox_state;
+extern std::atomic<bool> sandbox_available;
+extern std::atomic<int> sandbox_req;         // 0: none, 1: on (the dev save afresh), 2: off (the player's save)
+// Dev states (dev_states.hpp): how many are kept, and what the menu asks for.
+extern std::atomic<int> dev_states_count;
+extern std::atomic<int> dev_state_req;       // 0: none, 1: quick save, 2: quick load
 
 extern std::mutex dev_data_mutex;
 extern std::vector<std::string> test_states_list;

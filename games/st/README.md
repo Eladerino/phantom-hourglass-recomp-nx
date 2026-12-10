@@ -60,7 +60,7 @@ For anyone who wants to join.
   to drag) and B taps the back arrow, so the whole game plays on a controller. Holding L or R (an item out) aims
   that item (Item aiming, below). On the train B leaves the corner
   alone (it is Route there); on the Spirit Flute Left / Right (or the stick) slide the flute and L, R or X blows (R3 /
-  N blow anywhere; X elsewhere is the spin attack, as Y + B). On the train, d0k3's QoL overdrive natively: 2nd gear and reverse 1.5 times faster, L
+  M blow anywhere; X elsewhere is the spin attack, as Y + B). On the train, d0k3's QoL overdrive natively: 2nd gear and reverse 1.5 times faster, L
   or R held a boost (4 times), L + R in 2nd gear then either held 8 times
 - **Item aiming** (Buttons settings, *Item-aware* by default): an item held ready with L or R is used its own way
   instead of with the pointer, anchored on Link. The right stick aims (or the mouse, wherever it is over the touch
@@ -139,7 +139,7 @@ are tried on a phone first, so the PC column can lag behind; this table is kept 
 | Screens | One screen (Tab / F2 swaps), or both side by side (menu: Screen) | One screen, the other as a **minimap** in the corner; both in portrait |
 | Second display (dual-screen handhelds, a TV) | No | One screen on each display (≡ → Display); untested on a device |
 | Minimap | No (yet) | Yes: tap to swap, hold to move, pinch to resize, MAP hides it |
-| Microphone / blow, lid | Hold M / C | MIC, BLOW and LID buttons |
+| Microphone (blow, shout), lid | Hold M, N / C | BLOW, MIC and LID buttons |
 | Movable on-screen controls | No (not needed) | Yes ("Move and resize controls") |
 | Fullscreen, screenshot, fast-forward | F11, F12, hold \` | No (always fullscreen) |
 | 120 Hz mode, Android performance hint | No (follows the monitor) | Yes |
@@ -321,12 +321,12 @@ phone: `android build`, then `android install` over USB with your ROM. Every com
 ## Controls
 
 **PC:** the mouse is the stylus. Arrows = D-pad, X/Z/S/A = A/B/X/Y, Q/W = L/R, Enter/Right Shift = Start/Select.
-M (hold) = blow into the microphone, C (hold) = close the lid. F1 or Esc opens the menu. F5/F8 save/load a state.
+M (hold) = blow into the microphone, N (hold) = shout into it, C (hold) = close the lid. F1 or Esc opens the menu. F5/F8 save/load a state.
 Tab/F2 switch screens, F3 sharp/smooth, F4 FPS counter, F11 fullscreen, F12 screenshot, \` (hold) fast-forward.
 Gamepads work too (the menu can make the left stick an analog stick).
 
 **Gamepad (PC):** with an item held ready (L / R), the right stick aims, RT uses it and LT is its quick action
-(Item aiming, in Features). Start taps the game's Menu button (on the touch screen), Select + Start opens the menu (on Android too, which a controller then drives the same way), L3 swaps the screen shown, R3 blows into the microphone. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
+(Item aiming, in Features). Start taps the game's Menu button (on the touch screen), Select + Start opens the menu (on Android too, which a controller then drives the same way), L3 swaps the screen shown, R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
 
 **Android:** touch is the stylus. The small buttons are the menu (≡), TOP (the top screen), ⟳ (portrait), MAP (the
 minimap), MIC, BLOW and LID. The menu has the renderer, widescreen, HD text, save states, the analog stick and

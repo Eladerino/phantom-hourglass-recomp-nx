@@ -14,7 +14,7 @@ public final class NativeInput {
     /** Every DS button held on the pad now. */
     public static native void nativeSetButtons(int held);
 
-    /** The Mic button: while on, the microphone hears blowing. */
+    /** The Mic button: while on, the microphone hears a shout (not a blow: the Blow button). */
     public static native void nativeSetMic(boolean on);
     /** Plays the bundled blow sample while held. */
     public static native void nativeSetMicSample(boolean on);
@@ -169,6 +169,11 @@ public final class NativeInput {
     public static native void nativeDebugStep();
     public static native void nativeDebugSave();
     public static native void nativeDebugLoad();
+    public static native boolean nativeSandbox();
+    public static native boolean nativeSandboxAvailable();
+    public static native void nativeSetSandbox(boolean on);
+    public static native int nativeDevStates();
+    public static native void nativeDevQuickState(boolean load);
     public static native String[] nativeTestStates();
     public static native void nativeLoadTestState(String name);
     public static native String[] nativeWarpCourses();

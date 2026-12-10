@@ -26,11 +26,32 @@ void rows_shown() {
     State s;
     for (int r = 0; r < kRowCount; r++) CHECK(!row_shown(r, s));  // (not a developer: nothing)
     s.on = true;
-    CHECK(row_shown(kJump, s) && row_shown(kOverlay, s) && row_shown(kSpeed, s) && row_shown(kActions, s));
+    CHECK(row_shown(kSandbox, s) && row_shown(kStates, s) && row_shown(kJump, s) && row_shown(kOverlay, s) && row_shown(kSpeed, s) && row_shown(kActions, s));
     CHECK(!row_shown(kWarp, s) && !row_shown(kWarpPlace, s));  // (a game without warps: no warp rows)
     s.warps = {"0 Sea", "11 Mercay Island"};
     CHECK(row_shown(kWarp, s) && row_shown(kWarpPlace, s));
     CHECK(!row_shown(-1, s) && !row_shown(kRowCount, s));
+}
+
+void sandbox() {
+    State s;
+    s.on = true;
+    RowView v = row(kSandbox, s);  // (no dev save: nothing to choose)
+    CHECK(v.choices.size() == 2 && v.enabled == std::vector<bool>({false, false}) && v.chosen == -1);
+    CHECK(v.label.find("no dev save") != std::string::npos);
+    CHECK(choose(kSandbox, 0, s) == Action::None && choose(kSandbox, 1, s) == Action::None);
+    s.sandbox_save = true;
+    v = row(kSandbox, s);
+    CHECK(v.enabled == std::vector<bool>({true, false}) && v.choices[0] == "Load 100% dev save");
+    CHECK(choose(kSandbox, 0, s) == Action::SandboxOn && s.action == Action::SandboxOn);
+    CHECK(choose(kSandbox, 1, s) == Action::None);  // (not on: nothing to leave)
+    s.sandbox = true;
+    v = row(kSandbox, s);
+    CHECK(v.enabled == std::vector<bool>({true, true}) && v.chosen == 0);
+    CHECK(v.label.find("DEV SANDBOX SAVE") == 0);
+    CHECK(choose(kSandbox, 0, s) == Action::SandboxOn);  // (again: the dev save afresh)
+    CHECK(choose(kSandbox, 1, s) == Action::SandboxOff);
+    CHECK(choose(kSandbox, 2, s) == Action::None);
 }
 
 void test_states() {
@@ -149,6 +170,20 @@ void overlay() {
     CHECK(overlay_layout({}, 800, 600, 1).lines.empty());
 }
 
+void dev_states() {
+    State s;
+    s.on = true;
+    RowView v = row(kStates, s);  // (none kept: only a save)
+    CHECK(v.choices == std::vector<std::string>({"Quick save", "Quick load"}) && v.enabled == std::vector<bool>({true, false}));
+    CHECK(v.label.find("none yet") != std::string::npos);
+    CHECK(choose(kStates, 1, s) == Action::None);
+    CHECK(choose(kStates, 0, s) == Action::DevQuickSave && s.action == Action::DevQuickSave);
+    s.dev_states = 3;
+    v = row(kStates, s);
+    CHECK(v.enabled == std::vector<bool>({true, true}) && v.label.find("3 in dev_states") != std::string::npos);
+    CHECK(choose(kStates, 1, s) == Action::DevQuickLoad);
+}
+
 // The flag diff row: only for a game that has it; Snapshot and Compare; the count once compared.
 void flag_diff_row() {
     State s;
@@ -170,6 +205,8 @@ void flag_diff_row() {
 
 int main() {
     rows_shown();
+    sandbox();
+    dev_states();
     test_states();
     debug_rows();
     warp_rows();
