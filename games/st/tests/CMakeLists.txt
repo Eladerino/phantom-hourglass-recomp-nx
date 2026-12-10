@@ -18,10 +18,24 @@ add_executable(test_button_map ${NTR_ENGINE_DIR}/tests/test_button_map.cpp ${NTR
 target_include_directories(test_button_map PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME button_map COMMAND test_button_map)
 
+# The PC minimap's place and mouse (frontend/src/minimap.hpp, header only): placement, clamp, settings text, drag/resize.
+add_executable(test_minimap ${NTR_ENGINE_DIR}/tests/test_minimap.cpp)
+target_include_directories(test_minimap PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME minimap COMMAND test_minimap)
+
 # Button actions: the pointer on the game's screens (no game needed).
-add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp ${NTR_ENGINE_DIR}/frontend/src/pointer.cpp)
+add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp)
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME actions COMMAND test_actions)
+# The controller's pointer (frontend/src/pointer.hpp): on demand with the right stick, its speed (no game needed).
+add_executable(test_pointer ${NTR_ENGINE_DIR}/tests/test_pointer.cpp)
+target_include_directories(test_pointer PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME pointer COMMAND test_pointer)
+
+# The dialogue choice selector (frontend/src/choice_select.hpp): the answers among the text boxes, Up / Down, A's tap.
+add_executable(test_choice_select ${NTR_ENGINE_DIR}/tests/test_choice_select.cpp)
+target_include_directories(test_choice_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME choice_select COMMAND test_choice_select)
 
 # The developer menu both games share (frontend/src/dev_menu.cpp): its rows, the test state library, the debug
 # overlay's layout at every window shape (no SDL needed).

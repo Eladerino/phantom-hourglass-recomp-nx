@@ -36,7 +36,7 @@ private:
 };
 
 // The pointer on the touch screen, where Link cannot move (see above): the engine's (pointer.hpp), shared with
-// Phantom Hourglass. Its touches here are always DS pixels (no wide-view margin: step's `wide_extra` stays 0).
+// Phantom Hourglass. In widescreen it reaches the margins too (a moved HUD button: main.cpp maps the touch back).
 using Pointer = ntr::Pointer;
 
 // Spirit Tracks only (below): the screens where the buttons play differently.
