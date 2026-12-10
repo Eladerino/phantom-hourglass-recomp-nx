@@ -169,13 +169,41 @@ int prune_quick_states(const fs::path& dir, int keep) {
             kept++;
             continue;
         }
-        std::error_code ec;
-        fs::remove(d.file, ec);
-        fs::remove(beside(d.file, ".json"), ec);
-        fs::remove(beside(d.file, ".png"), ec);
+        delete_dev_state(d.file);
         removed++;
     }
     return removed;
+}
+
+std::string dev_state_label(const DevStateInfo& info) {
+    // ("YYYY-MM-DD HH:MM:SS": the month, day, hour and minute are enough to tell a few states apart on a menu chip)
+    std::string out = info.created.size() >= 16 ? info.created.substr(5, 11) + " " + info.name : info.id;
+    if (info.sandbox) out += " [sandbox]";
+    if (info.scene >= 0) {
+        out += " scene " + std::to_string(info.scene);
+        if (info.room >= 0) out += "/" + std::to_string(info.room);
+    }
+    return out;
+}
+
+bool keep_dev_state(const fs::path& state_file) {
+    std::error_code ec;
+    if (!fs::is_regular_file(state_file, ec)) return false;
+    DevStateInfo info;
+    const bool described = read_dev_state_info(state_file, info);
+    if (described && info.name != kQuickStateName) return true;  // (kept already)
+    if (!described) info = DevStateInfo{};                         // (a loose .state: what its file name says)
+    info.id = state_file.stem().string();
+    info.name = "kept";
+    return write_dev_state_info(state_file, info);
+}
+
+bool delete_dev_state(const fs::path& state_file) {
+    std::error_code ec;
+    fs::remove(state_file, ec);
+    fs::remove(beside(state_file, ".json"), ec);
+    fs::remove(beside(state_file, ".png"), ec);
+    return !fs::exists(state_file, ec);
 }
 
 }  // namespace ntr::dev

@@ -1138,6 +1138,8 @@ public:
 #endif
         if (slot == kResumeSlot) return s_.say(ok ? "Continued from where you left off" : "Could not continue: " + why);
         if (slot == kDebugSlot) return s_.say(ok ? "Debug state loaded" : "Debug state not loaded: " + why);
+        if (slot == kTestSlot && test_is_dev_)
+            return s_.say(ok ? "Dev state " + test_name_ + " loaded" : "Dev state " + test_name_ + " not loaded: " + why);
         if (slot == kTestSlot) return s_.say(ok ? "Test state " + test_name_ : "Test state " + test_name_ + " not loaded: " + why);
         s_.say(ok ? "Loaded slot " + std::to_string(slot) : "Slot " + std::to_string(slot) + " not loaded: " + why);
     }
@@ -1238,10 +1240,14 @@ private:
     // A developer test state (teststates/, or --load-state): any file, not a slot (with its HD text, if beside it).
     void start_load_test(const fs::path& file) {
         std::vector<uint8_t> data = read_file(file);
-        if (data.empty()) return s_.say("Test state not loaded: cannot read " + file.filename().string());
+        // (a dev state from the menu's list or a quick load comes this way too: said as a dev state, not a test state)
+        const bool dev_file = file.parent_path() == s_.dev_state_dir;
+        if (data.empty())
+            return s_.say(std::string(dev_file ? "Dev" : "Test") + " state not loaded: cannot read " + file.filename().string());
         if (!state_fits(data)) return;
         load_slot_ = kTestSlot;
         test_name_ = file.stem().string();
+        test_is_dev_ = dev_file;
         fs::path hd = file;
         load_hd_text_ = read_file(hd.replace_extension(".hdtext"));
         std::fprintf(stderr, "state: loading test state %s (%zu KB)\n", file.string().c_str(), data.size() / 1024);
@@ -1646,6 +1652,7 @@ private:
     int save_slot_ = 0, load_slot_ = 0;  // a save or load under way
     std::vector<uint8_t> load_hd_text_;  // the HD text saved beside the state being loaded (st_text.hpp)
     std::string test_name_;  // the developer test state loading (kTestSlot)
+    bool test_is_dev_ = false;  // ...is a dev state (from dev_states/: it is announced as one)
     bool continue_ = false, resume_ = false;  // (set_resume)
     int start_slot_ = 0;                     // (set_start_slot)
     bool resume_cleared_ = false;  // the resume state was deleted as older than a cartridge save
@@ -2658,7 +2665,8 @@ int main(int argc, char** argv) {
     ntr::game::dev_tools()->set_on(dev);
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
                                                        : std::vector<ntr::dev::TestState>{};
-    [[maybe_unused]] ntr::dev::State dev_pick;  // (the Dev category's choices: the test state)
+    std::vector<ntr::dev::DevState> dev_state_list;  // (the Dev category's list of dev states, newest first)
+    [[maybe_unused]] ntr::dev::State dev_pick;  // (the Dev category's choices: the test state, the dev state)
     ntr::pad::dev_enabled.store(dev);
     if (dev) {  // (the Android menu's list of test states)
         std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
@@ -2845,6 +2853,9 @@ int main(int argc, char** argv) {
             ms.dev.sandbox = shared.sandboxed.load();
             ms.dev.sandbox_save = ntr::dev::has_sandbox_save(data_dir);
             ms.dev.dev_states = shared.dev_states.load();
+            if (menu.category == ntr::Menu::dev_category()) dev_state_list = ntr::dev::list_dev_states(shared.dev_state_dir);
+            for (const ntr::dev::DevState& d : dev_state_list) ms.dev.dev_state_labels.push_back(ntr::dev::dev_state_label(d.info));
+            ms.dev.dev_state = dev_pick.dev_state;
             ms.dev.warps = ntr::dev::warp_labels(ntr::game::dev_tools()->warps());  // (none yet: no warp rows)
             ms.dev.warp_armed = ntr::game::dev_tools()->warp_armed();
             ms.dev.flag_diff = ntr::game::dev_tools()->has_flag_diff();
@@ -2927,6 +2938,7 @@ int main(int argc, char** argv) {
         }
         if (dev) {
             dev_pick.test_state = ms.dev.test_state;
+            dev_pick.dev_state = ms.dev.dev_state;
             shared.debug_overlay = ms.dev.overlay;
             shared.debug_speed = ms.dev.speed;
             menu_state();  // (the rows as changed, for the menu drawn next)
@@ -2956,6 +2968,31 @@ int main(int argc, char** argv) {
             std::lock_guard<std::mutex> lock(shared.test_state_mutex);
             shared.test_state_load = test_states[at].file;
             menu.open = false;
+        }
+        // A dev state from the list (dev_states.hpp): loaded as a test state is (the state's own mark refuses one taken
+        // on the other save), kept (no longer one of the quick saves replaced) or deleted.
+        if (act == ntr::dev::Action::LoadDevState && !dev_state_list.empty()) {  // (back to the game to see it)
+            const size_t at = size_t(std::clamp(ms.dev.dev_state, 0, int(dev_state_list.size()) - 1));
+            std::lock_guard<std::mutex> lock(shared.test_state_mutex);
+            shared.test_state_load = dev_state_list[at].file;
+            menu.open = false;
+        }
+        if ((act == ntr::dev::Action::KeepDevState || act == ntr::dev::Action::DeleteDevState) && !dev_state_list.empty()) {
+            const size_t at = size_t(std::clamp(ms.dev.dev_state, 0, int(dev_state_list.size()) - 1));
+            const ntr::dev::DevState d = dev_state_list[at];
+            if (act == ntr::dev::Action::KeepDevState) {
+                const bool quick = d.info.name == ntr::dev::kQuickStateName;
+                shared.say(!ntr::dev::keep_dev_state(d.file) ? "Dev state " + d.info.id + " not kept: cannot write its .json"
+                           : quick ? "Dev state " + d.info.id + " kept (quick saves no longer replace it)"
+                                   : "Dev state " + d.info.id + " is kept already");
+            } else {
+                shared.say(ntr::dev::delete_dev_state(d.file) ? "Dev state " + d.info.id + " deleted"
+                                                               : "Dev state " + d.info.id + " not deleted");
+            }
+            dev_state_list = ntr::dev::list_dev_states(shared.dev_state_dir);
+            shared.dev_states = int(dev_state_list.size());
+            dev_pick.dev_state = std::clamp(dev_pick.dev_state, 0, std::max(0, int(dev_state_list.size()) - 1));
+            menu_state();  // (the list as it is now, for the menu drawn next)
         }
         if (r == ntr::MenuResult::ReportBug) {
             // The report file in the data folder, then the folder and GitHub's new-issue page (the browser over a

@@ -28,6 +28,9 @@ void rows_shown() {
     s.on = true;
     CHECK(row_shown(kSandbox, s) && row_shown(kStates, s) && row_shown(kJump, s) && row_shown(kOverlay, s) && row_shown(kSpeed, s) && row_shown(kActions, s));
     CHECK(!row_shown(kWarp, s) && !row_shown(kWarpPlace, s));  // (a game without warps: no warp rows)
+    CHECK(!row_shown(kStateList, s));                           // (no dev states: no list)
+    s.dev_state_labels = {"12-10 08:59 quick"};
+    CHECK(row_shown(kStateList, s));
     s.warps = {"0 Sea", "11 Mercay Island"};
     CHECK(row_shown(kWarp, s) && row_shown(kWarpPlace, s));
     CHECK(!row_shown(-1, s) && !row_shown(kRowCount, s));
@@ -201,12 +204,40 @@ void flag_diff_row() {
     CHECK(!row_shown(kFlagDiff, s));
 }
 
+void dev_state_list() {
+    State s;
+    s.on = true;
+    RowView v = row(kStateList, s);  // (none: nothing to choose; the row is not shown then)
+    CHECK(v.label.empty() && v.choices.size() == 6 && v.choices[1] == "No dev states");
+    CHECK(v.enabled == std::vector<bool>({false, false, false, false, false, false}));
+    for (int c = 0; c < 6; c++) CHECK(choose(kStateList, c, s) == Action::None);
+    s.dev_state_labels = {"12-10 09:01 quick", "12-10 09:00 kept [sandbox] scene 53/0"};
+    v = row(kStateList, s);
+    CHECK(v.label.empty() && v.chosen == -1);
+    CHECK(v.choices == std::vector<std::string>({"<", "12-10 09:01 quick (1/2)", ">", "Load", "Keep", "Delete"}));
+    CHECK(v.enabled == std::vector<bool>({true, true, true, true, true, true}));
+    CHECK(choose(kStateList, 0, s) == Action::Changed && s.dev_state == 1);  // (back from the first: the last)
+    CHECK(row(kStateList, s).choices[1] == "12-10 09:00 kept [sandbox] scene 53/0 (2/2)");
+    CHECK(choose(kStateList, 2, s) == Action::Changed && s.dev_state == 0);
+    CHECK(choose(kStateList, 3, s) == Action::LoadDevState && s.action == Action::LoadDevState);
+    CHECK(choose(kStateList, 1, s) == Action::LoadDevState);  // (the name loads it too)
+    CHECK(choose(kStateList, 4, s) == Action::KeepDevState && s.action == Action::KeepDevState);
+    CHECK(choose(kStateList, 5, s) == Action::DeleteDevState);
+    CHECK(choose(kStateList, 6, s) == Action::None);
+    s.dev_state_labels.pop_back();  // (one left: nothing to cycle through)
+    s.dev_state = 1;               // (past the end, as after a delete: the last one)
+    v = row(kStateList, s);
+    CHECK(v.choices[1] == "12-10 09:01 quick (1/1)" && v.enabled == std::vector<bool>({false, true, false, true, true, true}));
+    CHECK(choose(kStateList, 2, s) == Action::Changed && s.dev_state == 0);
+}
+
 }  // namespace
 
 int main() {
     rows_shown();
     sandbox();
     dev_states();
+    dev_state_list();
     test_states();
     debug_rows();
     warp_rows();
