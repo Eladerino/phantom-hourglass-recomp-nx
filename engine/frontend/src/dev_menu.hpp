@@ -76,7 +76,8 @@ public:
 
 // What a choice asks the program to do (MenuResult::Dev; the program reads State::action).
 enum class Action { None, Changed, LoadTestState, DebugSave, DebugLoad, ReportBug, OpenLog, WarpArm, WarpCancel,
-                    SandboxOn, SandboxOff, DevQuickSave, DevQuickLoad, FlagSnapshot, FlagCompare };
+                    SandboxOn, SandboxOff, DevQuickSave, DevQuickLoad, FlagSnapshot, FlagCompare, LoadDevState,
+                    KeepDevState, DeleteDevState };
 
 // What the Dev category shows and changes: part of ntr::MenuState. The main thread builds it (menu_state()); the game
 // thread draws the menu from a copy.
@@ -85,6 +86,8 @@ struct State {
     bool sandbox = false;                  // the dev sandbox is on: the game is on the dev save (save_sink.hpp)
     bool sandbox_save = false;             // there is a dev save to start it on (dev_save.hpp)
     int dev_states = 0;                    // how many dev states are kept (dev_states.hpp)
+    std::vector<std::string> dev_state_labels;  // the dev states, newest first (labels: dev_state_label())
+    int dev_state = 0;                     // the one chosen
     std::vector<std::string> test_states;  // the test state library (labels; list_test_states())
     int test_state = 0;                    // the one chosen
     bool overlay = false;                  // the debug overlay
@@ -98,7 +101,7 @@ struct State {
 };
 
 // The rows, in the order shown (each game's menu.cpp places them in its Dev category).
-enum Row { kSandbox, kStates, kJump, kOverlay, kSpeed, kActions, kFlagDiff, kWarp, kWarpPlace, kRowCount };
+enum Row { kSandbox, kStates, kStateList, kJump, kOverlay, kSpeed, kActions, kFlagDiff, kWarp, kWarpPlace, kRowCount };
 
 // A row as the menu lays it out: its label (over or beside its chips), its choices (one choice: a button), the one lit
 // (-1: none) and which can be chosen.

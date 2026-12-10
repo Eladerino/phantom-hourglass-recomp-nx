@@ -12,6 +12,7 @@ bool row_shown(int row, const State& s) {
     if (!s.on || row < 0 || row >= kRowCount) return false;
     if (row == kWarp || row == kWarpPlace) return !s.warps.empty();  // (a game without warps yet: no warp rows)
     if (row == kFlagDiff) return s.flag_diff;
+    if (row == kStateList) return !s.dev_state_labels.empty();
     return true;
 }
 
@@ -34,6 +35,16 @@ RowView row(int row, const State& s) {
                     {"Quick save", "Quick load"},
                     -1,
                     {true, s.dev_states > 0}};
+        // The dev states one by one (newest first): previous, the chosen one, next; load it, keep it (a quick save is
+        // no longer among the few that are replaced) or delete it.
+        case kStateList: {
+            const int n = int(s.dev_state_labels.size());
+            const int at = n ? std::clamp(s.dev_state, 0, n - 1) : 0;
+            const std::string name = n ? s.dev_state_labels[size_t(at)] + " (" + std::to_string(at + 1) + "/" +
+                                             std::to_string(n) + ")"
+                                       : std::string("No dev states");
+            return {"", {"<", name, ">", "Load", "Keep", "Delete"}, -1, {n > 1, n > 0, n > 1, n > 0, n > 0, n > 0}};
+        }
         // Jump to a test state (teststates/ in the data folder): previous, the chosen one, next, load it.
         case kJump: {
             const int n = int(s.test_states.size());
@@ -88,6 +99,16 @@ Action choose(int row, int choice, State& s) {
         case kStates:
             a = choice == 0 ? Action::DevQuickSave : choice == 1 && s.dev_states > 0 ? Action::DevQuickLoad : Action::None;
             break;
+        case kStateList: {
+            const int n = int(s.dev_state_labels.size());
+            if (n == 0) a = Action::None;
+            else if (choice == 0 || choice == 2) s.dev_state = (std::clamp(s.dev_state, 0, n - 1) + (choice == 0 ? n - 1 : 1)) % n;
+            else if (choice == 1 || choice == 3) a = Action::LoadDevState;  // (the name or Load)
+            else if (choice == 4) a = Action::KeepDevState;
+            else if (choice == 5) a = Action::DeleteDevState;
+            else a = Action::None;
+            break;
+        }
         case kJump: {
             const int n = int(s.test_states.size());
             if (n == 0) a = Action::None;
