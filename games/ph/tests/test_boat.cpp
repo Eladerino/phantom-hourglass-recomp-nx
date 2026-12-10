@@ -2,6 +2,7 @@
 // only when it shows the other way, the jump, the chart, the cannon, the view, and the mode at sea.
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 
 #include "ph_boat.hpp"
@@ -229,6 +230,23 @@ static void test_mode() {
     CHECK(mode(-1, none_read) == ntr::VehicleMode::None);
 }
 
+static void test_sight_tap() {
+    int x = 0, y = 0;
+    sight_tap(128, 125, 100, 60, x, y);  // inside the box: where it points
+    CHECK(x == 100 && y == 60);
+    sight_tap(128, 125, 0, 125, x, y);  // the left edge, level with the cannon: kept off the view's strip
+    CHECK(x == kSightEdge && y == 125);
+    sight_tap(128, 125, 255, 59, x, y);  // the right edge, ahead: along the same line, inside
+    CHECK(x == 255 - kSightEdge && y > 59 && y < 125);
+    CHECK(std::abs((x - 128) * (59 - 125) - (y - 125) * (255 - 128)) < 140);  // (same direction, within a pixel)
+    sight_tap(128, 125, 128, 0, x, y);  // straight ahead at the top: just below the top strip
+    CHECK(x == 128 && y == kSightTop);
+    sight_tap(128, 125, -80, 70, x, y);  // widescreen, beside the DS's pixels: inside, same side
+    CHECK(x == kSightEdge && y < 125 && y > 70);
+    sight_tap(128, 125, 340, 100, x, y);
+    CHECK(x == 255 - kSightEdge && y < 125 && y > 100);
+}
+
 int main() {
     test_lever();
     test_lever_gives_up();
@@ -239,6 +257,7 @@ int main() {
     test_look();
     test_read();
     test_mode();
+    test_sight_tap();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

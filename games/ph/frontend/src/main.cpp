@@ -979,18 +979,26 @@ public:
             // (the ship's Fire button - the left face button, F - with the sight up fires at the sight too)
             const bool fire_btn = (vraw_.buttons & ntr::kVbFire) && !vraw_.aim_valid;
             if ((sea_fire || fire_btn) && pointing) {  // (the cannon fires at the sight, or the game's button there acts)
-                int px = int(std::lround(pointer_.x()));
-                const int py = int(std::lround(pointer_.y()));
+                const int sx = int(std::lround(pointer_.x()));
+                const int sy = int(std::lround(pointer_.y()));
+                int px = sx, py = sy;
                 if (wide_layer == 1 && wide_extra > 0) {
                     std::lock_guard<std::mutex> lock(s_.hud_mutex);
-                    px = ntr::unmove_hud_x(px, py, s_.hud.data(), s_.hud_count);
+                    px = ntr::unmove_hud_x(sx, py, s_.hud.data(), s_.hud_count);
+                }
+                // (on a HUD cluster moved out for widescreen: its button, where the game has it; else the sea - the
+                // tap on the line from Link to the sight, kept off the screen's edges, ph_boat.hpp)
+                if (px == sx) {
+                    int lx = 128, ly = 125;  // (Link on the deck, as the aim log shows it at sea, until known)
+                    ph::padhooks::link_on_screen(lx, ly);
+                    ph::boat::sight_tap(float(lx), float(ly), float(sx), float(sy), px, py);
                 }
                 vraw_.buttons |= ntr::kVbFire;
                 vraw_.aim_valid = true, vraw_.aim_x = float(std::clamp(px, 0, kW - 1)), vraw_.aim_y = float(py);
                 if (ph::padhooks::debug())
                     if (!(fire_btn && !sea_fire && (last_vb_ & ntr::kVbFire)))
-                        std::fprintf(stderr, "pad: ship fires at the sight %d,%d (%s, frame %llu)\n", px, py,
-                                     sea_fire ? "A" : "Fire", (unsigned long long)f);
+                        std::fprintf(stderr, "pad: ship fires at the sight %d,%d -> tap %d,%d (%s, frame %llu)\n", sx,
+                                     sy, px, py, sea_fire ? "A" : "Fire", (unsigned long long)f);
             }
             last_vb_ = vraw_.buttons;
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);

@@ -53,6 +53,15 @@ struct Readback {
 // Reads it through `peek` (a 32-bit read of the game's memory).
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
+// The cannon's tap for the controller's sight. Tested on the Pixel 8, 2026-12-10: a tap at the touch screen's very edge
+// (x 0 or 255, y near 0) is the game's "turn the view" strip, so a shot there turned the camera and went off at an
+// angle. In widescreen the sight can also be beside the DS's 256 pixels, where the game takes no touch. So a sight
+// outside the safe box below is moved toward the cannon (`ox`,`oy`: Link on the deck, DS pixels) along the line to it
+// until it is inside: the shot keeps its direction on the sea (a straight line on the sea is straight on the screen)
+// and lands nearer. A sight inside the box is tapped where it is.
+constexpr int kSightEdge = 16, kSightTop = 12;  // the safe box: x 16..239, y 12..191
+void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty);
+
 // What the ship's controls are for this frame, from the course (ph_warp.hpp: 0 the sea) and the lever: the ship
 // (Boat), the stylus's own (Map: the chart, a scene at sea, the Ghost Ship's wheel), or nothing (None).
 ntr::VehicleMode mode(int course, const Readback& rb);
