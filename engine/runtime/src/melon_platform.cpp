@@ -21,6 +21,7 @@ namespace ntr {
 namespace {
 std::atomic<bool> g_mic_blow{false};
 std::atomic<bool> g_mic_sample{false};
+std::atomic<bool> g_mic_shout{false};
 std::atomic<bool> g_lid_closed{false};
 }
 void set_mic_blow(bool on) { g_mic_blow.store(on, std::memory_order_relaxed); }
@@ -28,6 +29,8 @@ void set_render_timing(bool on) { melonDS::FfccRenderTiming = on ? 1 : 0; }
 bool mic_blow() { return g_mic_blow.load(std::memory_order_relaxed); }
 void set_mic_sample(bool on) { g_mic_sample.store(on, std::memory_order_relaxed); }
 bool mic_sample_active() { return g_mic_sample.load(std::memory_order_relaxed); }
+void set_mic_shout(bool on) { g_mic_shout.store(on, std::memory_order_relaxed); }
+bool mic_shout() { return g_mic_shout.load(std::memory_order_relaxed); }
 void set_lid_closed(bool closed) { g_lid_closed.store(closed, std::memory_order_relaxed); }
 bool lid_closed() { return g_lid_closed.load(std::memory_order_relaxed); }
 }  // namespace ntr
@@ -211,10 +214,11 @@ void Camera_Stop(int, void*) {}
 void Camera_CaptureFrame(int, u32*, int, int, bool, void*) {}
 void Mic_Start(void*) {}
 void Mic_Stop(void*) {}
-// The microphone hears loud blow audio while the frontend holds its blow or sample input. Otherwise it hears nothing.
+// The microphone hears a shout, the blow recording or noise while the frontend holds that input. Otherwise it hears
+// nothing.
 int Mic_ReadInput(s16* data, int maxlength, void*) {
     static ntr::MicGenerator gen;
-    return gen.read(data, maxlength, ntr::mic_sample_active(), ntr::mic_blow());
+    return gen.read(data, maxlength, ntr::mic_sample_active(), ntr::mic_blow(), ntr::mic_shout());
 }
 AACDecoder* AAC_Init() { return nullptr; }
 void AAC_DeInit(AACDecoder*) {}

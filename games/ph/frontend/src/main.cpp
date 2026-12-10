@@ -452,6 +452,7 @@ ntr::VideoSettings video_for(const Settings& s) {
 
 // ---- --input-script: scripted input and screenshots for unattended tests --------------------------------------------
 //   <frame> press A+Up [frames]   <frame> touch x,y [frames]   <frame> blow [frames]   <frame> shot file.png
+//   <frame> shout [frames]
 //   <frame> savestate N   <frame> loadstate N   <frame> quit
 //   <frame> devstate save|load   (a dev state, dev_states.hpp: a quick save, and the newest one back)
 struct ScriptStep {
@@ -461,6 +462,7 @@ struct ScriptStep {
     std::string shot;
     bool quit = false;
     bool blow = false;  // the microphone hears blowing
+    bool shout = false;  // ...or a shout
     int save_slot = 0, load_slot = 0;  // savestate N / loadstate N
     int sandbox = 0;  // sandbox on (1) / off (2): the dev sandbox (save_sink.hpp)
     int dev_state = 0;  // devstate save (1) / load (2): a dev state (dev_states.hpp)
@@ -496,8 +498,8 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
             s.sandbox = arg == "on" ? 1 : 2;
         } else if (cmd == "quit") {
             s.quit = true;
-        } else if (cmd == "blow") {
-            s.blow = true;
+        } else if (cmd == "blow" || cmd == "shout") {
+            (cmd == "blow" ? s.blow : s.shout) = true;
             uint64_t frames;
             if (ss >> frames) s.frames = frames;
         } else if (cmd == "savestate" || cmd == "loadstate") {
@@ -546,6 +548,7 @@ struct Shared {
     std::atomic<bool> join_screens{false};  // two-screen 3D joined (ffcc_join_screens): a test, off by default
     std::atomic<bool> blow{false};         // the player's "blow into the mic" input is held
     std::atomic<bool> blow_sample{false};  // held while playing the recorded blow sample
+    std::atomic<bool> shout{false};        // the player's "shout into the mic" input is held (not a blow)
     std::atomic<bool> blow_pressed{false}; // latches a quick press of R3 / M / N for at least one frame
     std::atomic<bool> stick_on{false};       // the analog stick moves Link (ph_stick.hpp)
     std::atomic<bool> pad_play{false};       // the buttons act (ph_actions.hpp): on, and the ROM not patched
@@ -743,6 +746,7 @@ public:
         bool blow = live && s_.blow.load();
         const bool blow_tap = live && s_.blow_pressed.exchange(false);
         bool blow_sample = (live && s_.blow_sample.load()) || blow_tap;
+        bool shout = live && s_.shout.load();
         bool quit = false;
         for (const ScriptStep& st : script_) {
             if (st.frame == f) {
@@ -758,6 +762,7 @@ public:
                 if (f == st.frame) pressed |= st.buttons;
                 if (st.tx >= 0) touching = true, tx = st.tx, ty = st.ty;
                 if (st.blow) blow = true, blow_sample = true;
+                if (st.shout) shout = true;
             }
         }
         // A touch sequence in progress (touch_seq.hpp: the vehicle controls' taps and drags) comes first: nothing else
@@ -959,8 +964,11 @@ public:
         if (any_blow != last_blow_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: blow %s\n", any_blow ? "on" : "off");
         last_blow_ = any_blow;
+        if (shout != last_shout_ && ph::padhooks::debug()) std::fprintf(stderr, "pad: shout %s\n", shout ? "on" : "off");
+        last_shout_ = shout;
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
+        ntr::set_mic_shout(shout);  // (a shout comes first: the engine plays nothing else with it)
         // (developer: where Link is, for the debug overlay and the warp; dev_menu.hpp)
         ntr::game::dev_tools()->frame([this](uint32_t a) { return rt_->peek32(a); });
         if (const uint32_t picker = ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, live ? held | pressed : 0u))
@@ -1625,6 +1633,7 @@ private:
         return ram(handler) && (rt_->peek32(handler) & 1);
     }
     bool last_blow_ = false;        // (the debug log's blow on / off)
+    bool last_shout_ = false;
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
@@ -2965,6 +2974,8 @@ int main(int argc, char** argv) {
     SDL_FingerID finger = 0;
     bool finger_down = false;
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
+    Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
+    bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
     bool hold_back_start = false;        // the menu closed by Start: the game doesn't get it until it is let go
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
     float finger_x = 0, finger_y = 0;  // window pixels
@@ -3069,7 +3080,18 @@ int main(int argc, char** argv) {
                         }
                         break;
                     }
+                    // R3 with L3 held: L3 came first and swapped the screen, but the two together are a shout, so the
+                    // screen is put back.
+                    if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !testing && l3_swapped && event_pad &&
+                        SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
+                        const bool to_both = l3_before == Layout::Both;
+                        settings.layout = l3_before, l3_swapped = false;
+                        publish(settings.wide && to_both);
+                    }
                     if (b == SDL_GAMEPAD_BUTTON_LEFT_STICK && !testing) {  // L3: swap the screen shown (issue #28)
+                        // (not with R3 held: L3 + R3 is a shout)
+                        if (event_pad && SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) break;
+                        l3_before = settings.layout, l3_swapped = true;
                         const bool was_both = settings.layout == Layout::Both;
                         settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
                         publish(settings.wide && was_both);
@@ -3086,7 +3108,10 @@ int main(int argc, char** argv) {
                             menu_tap = 6;
                     }
 #endif
-                    if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !menu_open && !testing) shared.blow_pressed = true;
+                    if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !menu_open && !testing) {
+                        const bool l3 = event_pad && SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+                        if (!l3) shared.blow_pressed = true;  // (L3 + R3 is a shout, not a blow)
+                    }
                     shared.pressed |= pad_button_bit(settings.buttons, b);
                     break;
                 }
@@ -3147,10 +3172,7 @@ int main(int argc, char** argv) {
                     }
 #endif
                     shared.pressed |= key_bit(settings.buttons, k);
-                    const bool is_blow_key =
-                        (settings.buttons.blow_key > 0 && int(k) == settings.buttons.blow_key) ||
-                        (k == SDL_SCANCODE_N && settings.buttons.blow_key == SDL_SCANCODE_M &&
-                         key_bit(settings.buttons, k) == 0 && int(k) != settings.buttons.lid_key);
+                    const bool is_blow_key = settings.buttons.blow_key > 0 && int(k) == settings.buttons.blow_key;
                     if (is_blow_key && !menu_open) shared.blow_pressed = true;
                     bool layout_video = false;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
@@ -3260,18 +3282,24 @@ int main(int argc, char** argv) {
             }
         }
         shared.fast_forward = !menu_open && keys[SDL_SCANCODE_GRAVE];
-        // The microphone: M, N, and right stick click (R3) trigger the clean blow sample (starting at its attack)
-        // so both keyboard and gamepad blow checks succeed reliably across puzzles.
-        bool pad_blow = false;
+        // The microphone, two sounds (mic_input.hpp: each fails the other's check). A blow, the clean blow sample from
+        // its attack: the Blow key (M by default), the right stick's click (R3), the pad's BLOW. A shout: N, L3 + R3
+        // together, the pad's MIC.
+        bool pad_blow = false, pad_shout = false;
         if (!menu_open)
             for (SDL_Gamepad* p : pads)
-                if (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) { pad_blow = true; break; }
+                if (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+                    (SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_LEFT_STICK) ? pad_shout : pad_blow) = true;
+                    break;
+                }
         const bool key_blow = !menu_open && settings.buttons.blow_key > 0 && keys[settings.buttons.blow_key];
-        const bool secondary_n_blow = !menu_open && settings.buttons.blow_key == SDL_SCANCODE_M &&
-                                      key_bit(settings.buttons, SDL_SCANCODE_N) == 0 &&
-                                      settings.buttons.lid_key != SDL_SCANCODE_N && keys[SDL_SCANCODE_N];
-        shared.blow = key_blow || pad_blow || ntr::pad::blow.load();
-        shared.blow_sample = secondary_n_blow || key_blow || pad_blow || ntr::pad::blow_sample.load();
+        // (N shouts unless the player gave N another job)
+        const bool key_shout = !menu_open && settings.buttons.blow_key != SDL_SCANCODE_N &&
+                               key_bit(settings.buttons, SDL_SCANCODE_N) == 0 &&
+                               settings.buttons.lid_key != SDL_SCANCODE_N && keys[SDL_SCANCODE_N];
+        shared.blow = key_blow || pad_blow;
+        shared.blow_sample = key_blow || pad_blow || ntr::pad::blow_sample.load();
+        shared.shout = key_shout || pad_shout || ntr::pad::blow.load();
         // The lid: closed while the Lid key is held (or the pad's Lid button is on).
         ntr::set_lid_closed((!menu_open && settings.buttons.lid_key > 0 && keys[settings.buttons.lid_key]) ||
                             ntr::pad::lid.load());
