@@ -14,7 +14,7 @@ final class VehicleMap {
             {"Speed up", "up", "82"}, {"Slow down / reverse", "down", "81"}, {"Switch track left", "left", "80"},
             {"Switch track right", "right", "79"}, {"Whistle", "west", "44"}};
     private static final String[][] BOAT_ACTIONS = {
-            {"Go", "up", "82"}, {"Stop", "down", "81"}, {"Jump", "south", "44"}, {"Fire the cannon ahead", "west", "9"},
+            {"Go", "up", "82"}, {"Stop", "down", "81"}, {"Jump", "west", "44"}, {"Fire the cannon (at the sight)", "south", "9"},
             {"Sea chart (draw a route)", "north", "21"}};
 
     final int set;

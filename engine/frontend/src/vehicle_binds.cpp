@@ -22,14 +22,14 @@ const VehicleAction kTrain[] = {
     {kVbSwitchRight, "Switch track right", "Sw>", kPadRight, kKeyRight},
     {kVbWhistle, "Whistle", "Toot", kPadWest, kKeySpace},
 };
-// The ship (ph_boat.hpp): go, stop, jump, the cannon straight ahead, the sea chart. (The triggers go and stop too,
-// the right stick looks around, the pointer and A tap - the cannon fires where it points: fixed, not here. Jump is
-// not on the right face button: that is the pointer's A.)
+// The ship (ph_boat.hpp): go, stop, jump, the cannon, the sea chart. (The triggers go and stop too, the right stick
+// looks around, the left stick moves the cannon's sight: fixed, not here.) Fire is A, the bottom face button: it
+// shoots at the sight (straight ahead without one).
 const VehicleAction kBoat[] = {
     {kVbGearUp, "Go", "Go", kPadUp, kKeyUp},
     {kVbGearDown, "Stop", "Stop", kPadDown, kKeyDown},
-    {kVbJump, "Jump", "Jump", kPadSouth, kKeySpace},
-    {kVbFire, "Fire the cannon ahead", "Fire", kPadWest, kKeyF},
+    {kVbJump, "Jump", "Jump", kPadWest, kKeySpace},
+    {kVbFire, "Fire the cannon (at the sight)", "Fire", kPadSouth, kKeyF},
     {kVbMap, "Sea chart (draw a route)", "Chart", kPadNorth, kKeyR},
 };
 
