@@ -80,8 +80,8 @@ For anyone who wants to join.
   Up / Down (or the triggers) go and stop, the bottom face button (Space) jumps, the left one (F) fires the cannon
   straight ahead, the top one (R) opens the sea chart; the right stick (or the mouse with its right button held)
   looks around, the pointer and A (or a click) fire where they point. Rebind them on the launcher's Controller
-  Mapping, Boat (the phone: Ship buttons). On a touch screen Go, Stop and Jump are drawn over the picture, a tap on the
-  sea fires there and a drag looks around. The chart and the Ghost Ship's wheel are the stylus's as on the DS. In
+  Mapping, Boat (the phone: Ship buttons). On a touch screen the ship is played as on the DS (its lever, Jump and
+  Route, a tap on the sea fires); the chart and the Ghost Ship's wheel are the stylus's too. In
   widescreen the lever sits at the picture's edge with the rest of the HUD.
 - Android: movable on-screen controls, portrait mode with both screens stacked
 - Android: dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each

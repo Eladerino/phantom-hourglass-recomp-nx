@@ -237,21 +237,14 @@ void test_stylus() {
 
 // The ship: GO / STOP on the throttle's side, JUMP and the stylus toggle on the other, the view under them.
 void test_layout_boat() {
-    const VehicleLayout l = vehicle_layout(VehicleMode::Boat, kWinW, kWinH, kTouch, {});
-    const int go = l.find(ZoneKind::Button, kVbGearUp), stop = l.find(ZoneKind::Button, kVbGearDown);
-    const int jump = l.find(ZoneKind::Button, kVbJump), pen = l.find(ZoneKind::Button, kVbMap);
-    CHECK(go >= 0 && stop >= 0 && jump >= 0 && pen >= 0 && l.find(ZoneKind::Viewport) >= 0);
-    CHECK(l.find(ZoneKind::LeftControl) < 0);
-    CHECK(l.zones[size_t(go)].rect.x > kWinW / 2 && l.zones[size_t(jump)].rect.x < kWinW / 2);
-    CHECK(l.zones[size_t(pen)].toggle);
-    CHECK(l.hit(cx(l.zones[size_t(go)].rect), cy(l.zones[size_t(go)].rect)) == go);  // (over the view: the button)
-    VehicleOverlay left;
-    left.throttle_left = true;
-    const VehicleLayout m = vehicle_layout(VehicleMode::Boat, kWinW, kWinH, kTouch, left);
-    CHECK(m.zones[size_t(m.find(ZoneKind::Button, kVbGearUp))].rect.x < kWinW / 2);
-    // The chart: the touch screen is the stylus, nothing drawn.
-    const VehicleLayout c = vehicle_layout(VehicleMode::Map, kWinW, kWinH, kTouch, {});
-    CHECK(c.count == 1 && c.find(ZoneKind::DsPassthrough) == 0);
+    // The ship's controls are the game's own touch controls: at sea, as on the chart, the touch screen is the stylus,
+    // nothing drawn (its controller and keys are the vehicle controls). Only the train has touch controls of its own.
+    for (VehicleMode m : {VehicleMode::Boat, VehicleMode::Map}) {
+        const VehicleLayout l = vehicle_layout(m, kWinW, kWinH, kTouch, {});
+        CHECK(l.count == 1 && l.find(ZoneKind::DsPassthrough) == 0);
+        CHECK(!vehicle_touch_controls(m));
+    }
+    CHECK(vehicle_touch_controls(VehicleMode::Train) && !vehicle_touch_controls(VehicleMode::None));
 }
 
 void test_stick() {

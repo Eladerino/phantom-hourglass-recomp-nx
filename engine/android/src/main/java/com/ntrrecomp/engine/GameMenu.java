@@ -609,15 +609,12 @@ final class GameMenu {
             toggle(list, "Ship: controller controls", "At sea the buttons under Ship buttons below (the D-pad's Up "
                     + "and Down, then the face buttons) go and stop, jump, fire the cannon ahead and open the sea "
                     + "chart; the triggers go and stop too, the right stick looks around, the pointer and A fire where "
-                    + "it points.",
+                    + "it points. On the touch screen the ship is the game's own: its lever, Jump and Route, a tap on "
+                    + "the sea fires.",
                     prefs.getBoolean("ship_controls", true), on -> {
                         prefs.edit().putBoolean("ship_controls", on).apply();
                         sendShipOptions(prefs);
                     });
-            vehicleTouchToggles(list, "Ship", "At sea Go, Stop and Jump are drawn over the picture; tap the view to "
-                    + "fire the cannon there (or tap the game's buttons), drag it to look around. Every finger works "
-                    + "at once; the sea chart is the stylus's. Off: the on-screen pad as everywhere else.",
-                    "(the lever and the sea by hand)", "Go and Stop on the left side, Jump on the right.");
         }
         list.addView(label("Controls", "Auto: a controller in use brings the pointer for menus and hides the on-screen "
                 + "buttons; a touch brings them back. Controller: always (Select + Start opens this menu). Touch: never."));

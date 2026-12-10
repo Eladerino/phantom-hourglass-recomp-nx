@@ -376,10 +376,12 @@ public final class DsPad extends View {
     // The vehicle controls (the train, the ship): while the game is in a vehicle and its touch controls are on, the
     // game draws its own (touch_zones.hpp) and takes every finger, so this view steps aside but for the menu and tools.
     private boolean vehicleActive;
+    private static final int VEHICLE_TRAIN = 4;  // ntr::VehicleMode::Train: the one vehicle with on-screen touch controls
+                                                 // (vehicle_touch_controls; the ship's are the game's own)
 
     /** The vehicle's touch controls are in use (a vehicle, the setting on, Controls not set to Controller). */
     private boolean vehicleTouch(int vehicleMode) {
-        return vehicleMode != 0 && prefs.getBoolean("vehicle_touch", true) && mode != 1;
+        return vehicleMode == VEHICLE_TRAIN && prefs.getBoolean("vehicle_touch", true) && mode != 1;
     }
 
     /** The vehicle's touch controls' settings to the game: the controls' size and opacity (the same as this view's),

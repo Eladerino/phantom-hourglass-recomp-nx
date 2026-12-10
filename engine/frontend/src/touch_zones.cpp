@@ -59,7 +59,7 @@ VehicleLayout vehicle_layout(VehicleMode mode, float win_w, float win_h, const R
     const float block_h = 4.6f * u;  // (the rail; the buttons beside it reach 2.6 units under the middle)
     const float cy = below >= 5.4f * u + 2 * m ? touch.y + touch.h + below / 2 : win_h / 2;
 
-    if (mode == VehicleMode::Map) {  // (the route is drawn with the stylus)
+    if (mode != VehicleMode::Train) {  // (the chart, the ship: the stylus, as on the DS)
         if (have_view) l.add(area_zone(ZoneKind::DsPassthrough, touch));
         return l;
     }
@@ -83,17 +83,8 @@ VehicleLayout vehicle_layout(VehicleMode mode, float win_w, float win_h, const R
         if (have_view) l.add(area_zone(view, touch));
         return l;
     }
-    // The ship (ph_boat.hpp): it keeps to the drawn route, so no stick - GO and STOP on the throttle's side, JUMP and
-    // the stylus toggle on the other; the view between them fires the cannon where it is tapped and looks around when
-    // dragged. (The sea chart needs no toggle: with the lever gone the game is in Map mode, the stylus's.)
-    const float bw = 2.2f * u, xt = o.throttle_left ? m : win_w - m - bw, xb = o.throttle_left ? win_w - m - bw : m;
-    l.add(button_zone({xt, cy - 1.5f * u, bw, 1.3f * u}, kVbGearUp, "GO"));
-    l.add(button_zone({xt, cy + 0.2f * u, bw, 1.3f * u}, kVbGearDown, "STOP"));
-    l.add(button_zone({xb, cy - 1.5f * u, bw, 1.3f * u}, kVbJump, "JUMP"));
-    Zone pen = button_zone({xb, cy + 0.2f * u, bw, 1.0f * u}, kVbMap, "STYLUS");
-    pen.toggle = true;
-    l.add(pen);
-    if (have_view) l.add(area_zone(view, touch));
+    // The ship and the rest (vehicle_touch_controls): the touch screen is the stylus, nothing drawn.
+    if (have_view) l.add(area_zone(ZoneKind::DsPassthrough, touch));
     return l;
 }
 

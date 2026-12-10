@@ -3635,7 +3635,7 @@ int main(int argc, char** argv) {
         // the window, and touch in use (Controls not set to Controller). Their stylus ("Classic stylus") is the stylus.
         {
             const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
-            const bool want = vmode != 0 && (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
+            const bool want = ntr::vehicle_touch_controls(ntr::VehicleMode(vmode)) && (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
                               !ntr::second::active() && views.bottom_shown && views.bottom.w > 0;
             if (want != zones_on) zones.clear();
             zones_on = want;
