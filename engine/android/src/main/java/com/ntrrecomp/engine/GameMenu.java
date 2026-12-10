@@ -627,8 +627,7 @@ final class GameMenu {
         final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
         section(list, set == VehicleMap.TRAIN ? "Train buttons" : "Ship buttons");
         // (the game's name: the last line of its title, from the game's own config)
-        final String game = cfg.title.substring(cfg.title.lastIndexOf('
-') + 1);
+        final String game = cfg.title.substring(cfg.title.lastIndexOf('\n') + 1);
         list.addView(label(set == VehicleMap.TRAIN ? "On the train" : "On the ship",
                 set == VehicleMap.TRAIN
                         ? game + ": while the train runs these buttons are its own, whatever they are on foot; "
