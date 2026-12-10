@@ -867,7 +867,9 @@ public:
                 for (const ph::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
                 for (const ph::TextBox& b : bottom_lines) lines.push_back({b.x0, b.y0, b.x1, b.y1});
                 answers = ntr::find_answers(boxes, lines, int(top.size()), true);
-                if (cutscene || dialogue) page = ntr::message_box(boxes), turn_page = true;
+                // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
+                // it is - a shop's wares, a map - and its A is its own)
+                if ((cutscene || dialogue) && !pointer_.shown()) page = ntr::message_box(boxes), turn_page = true;
                 if (ph::padhooks::debug()) log_choices(boxes, lines, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
