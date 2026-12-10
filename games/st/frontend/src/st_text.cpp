@@ -30,6 +30,10 @@ constexpr uint32_t kPowCnt1 = 0x04000304u;
 constexpr uint32_t kObjPalA = 0x05000200u;
 constexpr uint32_t kObjPalB = 0x05000600u;
 
+// RecordedGlyph::color_idx bit: written with HD text off, so the DS drew it - never drawn in HD too (text_lines
+// only). (A bit of a field, not a field of its own: the struct is kept in save states as it is.)
+constexpr uint8_t kDsDrawn = 0x80;
+
 struct RecordedGlyph {
     uint16_t codepoint = 0;
     int16_t x = 0;          // local canvas X (after NFTR left bearing)
@@ -38,7 +42,7 @@ struct RecordedGlyph {
     uint8_t baseline = 14;
     uint8_t glyph_w = 8;
     int8_t char_w = 8;
-    uint8_t color_idx = 1;  // `cl` argument passed to NNS_G2dCharCanvasDrawChar
+    uint8_t color_idx = 1;  // `cl` argument passed to NNS_G2dCharCanvasDrawChar (low 4 bits), kDsDrawn
     uint8_t bpp = 2;
 };
 
@@ -80,6 +84,8 @@ std::vector<HdGlyph> g_visible[2];       // indexed by screen layer (0 = top, 1 
 std::vector<DrawnText> g_drawn_pending[2];  // every text object drawn this frame, by 2D engine
 std::vector<TextBox> g_box_pending[2];   // the text boxes drawn this frame, by 2D engine
 std::vector<TextBox> g_box_visible[2];   // ... as shown, by screen layer
+std::vector<TextBox> g_line_pending[2];  // the lines of text in them, by 2D engine (text_lines)
+std::vector<TextBox> g_line_visible[2];  // ... as shown, by screen layer
 std::atomic<bool> g_dual_3d{false};      // two-screen 3D: engine B's text is not shown (set_dual_screen_3d)
 
 stbtt_fontinfo g_font{};
@@ -296,6 +302,13 @@ void text_boxes(int layer, std::vector<TextBox>& out) {
     out = g_box_visible[layer];
 }
 
+void text_lines(int layer, std::vector<TextBox>& out) {
+    out.clear();
+    if (layer < 0 || layer > 1) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    out = g_line_visible[layer];
+}
+
 void set_dual_screen_3d(bool on) { g_dual_3d.store(on, std::memory_order_relaxed); }
 
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) {
@@ -369,7 +382,8 @@ extern "C" void st_text_clear_area(NtrCpu* c) {
 // records the glyph and skips 1x bitmap rasterization (returning the exact DS charWidth so line wrap and timing
 // remain bit-identical to the original game).
 extern "C" int st_text_draw_char(NtrCpu* c) {
-    if (!st::g_enabled.load(std::memory_order_relaxed)) return 0;
+    // (HD text off: the glyph is still recorded, for text_lines, and the DS draws it as ever)
+    const bool hd = st::g_enabled.load(std::memory_order_relaxed);
 
     const uint32_t pCC = c->r[0];
     const uint32_t pFont = c->r[1];
@@ -382,12 +396,12 @@ extern "C" int st_text_draw_char(NtrCpu* c) {
     // Never intercept Private Use Area symbols (custom Nintendo/Zelda button & icon glyphs).
     if (ccode >= 0xE000u && ccode <= 0xF8FFu) return 0;
 
-    const stbtt_fontinfo* font = st::ensure_font();
-    if (!font) return 0;
+    const stbtt_fontinfo* font = hd ? st::ensure_font() : nullptr;
+    if (hd && !font) return 0;
 
     const uint16_t render_code = st::remap_codepoint(ccode);
     const bool space = st::is_whitespace(render_code);
-    if (!space && stbtt_FindGlyphIndex(font, int(render_code)) == 0) return 0;
+    if (hd && !space && stbtt_FindGlyphIndex(font, int(render_code)) == 0) return 0;
 
     st::NftrMetrics m;
     if (!st::lookup_nftr_metrics(c, pFont, ccode, m)) return 0;
@@ -408,10 +422,12 @@ extern "C" int st_text_draw_char(NtrCpu* c) {
             g.char_w = m.char_w;
             g.color_idx = static_cast<uint8_t>(cl & 0xFu);
             g.bpp = m.bpp > 0 ? m.bpp : 2;
+            if (!hd) g.color_idx |= st::kDsDrawn;
             it->second.glyphs.push_back(g);
         }
     }
 
+    if (!hd) return 0;
     c->r[0] = static_cast<uint32_t>(static_cast<int32_t>(m.char_w));
     return 1;
 }
@@ -452,10 +468,30 @@ extern "C" void st_text_obj_draw(NtrCpu* c) {
     std::lock_guard<std::mutex> lock(st::g_mutex);
     auto it = st::g_canvases.find(this_obj);
     if (it == st::g_canvases.end() || it->second.glyphs.empty()) return;
+    // Its lines of text (the glyphs by their row), for the choice selector: HD text on or off.
+    {
+        auto& lines = st::g_line_pending[engine];
+        const size_t first = lines.size();
+        for (const st::RecordedGlyph& g : it->second.glyphs) {
+            const float x0 = float(screen_x + int32_t(g.x)), x1 = x0 + float(std::max<int>(1, g.glyph_w));
+            const float y0 = float(screen_y + int32_t(g.y)), y1 = y0 + float(g.cell_h);
+            bool found = false;
+            for (size_t k = first; k < lines.size(); k++) {
+                if (lines[k].y0 != y0) continue;
+                lines[k].x0 = std::min(lines[k].x0, x0), lines[k].x1 = std::max(lines[k].x1, x1);
+                lines[k].y1 = std::max(lines[k].y1, y1);
+                found = true;
+                break;
+            }
+            if (!found) lines.push_back({x0, y0, x1, y1});
+        }
+    }
+    if (!st::g_enabled.load(std::memory_order_relaxed)) return;  // (HD text off: the DS drew them)
 
     auto& dst = st::g_pending[engine];
     dst.reserve(dst.size() + it->second.glyphs.size());
     for (const st::RecordedGlyph& g : it->second.glyphs) {
+        if (g.color_idx & st::kDsDrawn) continue;  // (the DS's own pixels are there: HD text was off when it was written)
         st::PendingEntry e;
         e.glyph.codepoint = g.codepoint;
         e.glyph.ds_x = float(screen_x + int32_t(g.x));
@@ -502,13 +538,17 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
     // there is engine A's from last frame; engine B's (a copy of that frame) goes nowhere.
     static std::vector<ntr::HdGlyph> unshown_glyphs;
     static std::vector<st::TextBox> unshown_boxes;
+    static std::vector<st::TextBox> unshown_lines;
     const bool unshown = engine == 1 && st::g_dual_3d.load(std::memory_order_relaxed);
     auto& visible = unshown ? unshown_glyphs : st::g_visible[layer];
     auto& boxes = unshown ? unshown_boxes : st::g_box_visible[layer];
+    auto& lines = unshown ? unshown_lines : st::g_line_visible[layer];
     visible.clear();
     boxes.clear();
-    if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) boxes = st::g_box_pending[engine];
+    lines.clear();
+    if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) boxes = st::g_box_pending[engine], lines = st::g_line_pending[engine];
     st::g_box_pending[engine].clear();
+    st::g_line_pending[engine].clear();
 
     if (obj_on && !pending.empty() && !(bright_mode != 0 && bright_factor >= 16)) {
         visible.reserve(pending.size());
