@@ -114,6 +114,24 @@ inline void to_ds(const Rect& r, int extra, float px, float py, int& x, int& y, 
     x = std::clamp(unmove_hud_x(wx, y, moves, count), 0, 255);
 }
 
+// As to_ds, for aiming (item_aim.hpp): the exact point, not kept to the DS's 256 - in a widescreen margin x goes
+// beyond 0..255 (-extra..255 + extra), so a direction taken from it still points where the player points. The same
+// for any window shape or layout: `r` is the touch screen as shown.
+inline void to_ds_aim(const Rect& r, int extra, float px, float py, float& x, float& y) {
+    const float total = 256.0f + 2.0f * float(extra);
+    x = (px - r.x) / r.w * total - float(extra);
+    y = (py - r.y) / r.h * 192.0f;
+}
+
+// The other way: a DS pixel (`dx` in `[-extra, 255 + extra]` with `extra` wide pixels each side, `dy` 0-191) to the
+// window point in a shown screen `r` (its top-left corner; add half a pixel's size for its centre). For drawing on
+// top of the game: a pointer, the vehicle HUD.
+inline void from_ds(const Rect& r, int extra, float dx, float dy, float& px, float& py) {
+    const float total = 256.0f + 2.0f * float(extra);
+    px = r.x + (dx + float(extra)) * r.w / total;
+    py = r.y + dy * r.h / 192.0f;
+}
+
 // Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen
 // (covering the flute pipes and the bottom-left back arrow at (16, 180)).
 constexpr int kFluteCropY = 104;

@@ -23,13 +23,17 @@ namespace {
 using st::Addresses;
 constexpr Addresses kUsa = {0x027E0198, 0x01FFBDC8, 0x0204AEFC, 0x0204C38C, 0x0204AEDC, 0x02078678, 0x020764A0,
                          0x020BE554, 0x02088964, 0x020BCF60, 0x0218321C, 0x02070128, 0x01FFD43C, 0x02014230,
-                         0x02043E30, 0x02102904};
+                         0x02043E30, 0x02102904, 0x020D8690, 0x02070A7C,
+                         {0x021855E8, 0x02185610, 0x02185638, 0x02185660},  // (player_demo: read in the ROM's ov113)
+                         {0x021864E8, 0x02186510}};                          // (and ov112)
 constexpr Addresses kEur = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x02078698, 0x020764C0,
                          0x020BE574, 0x02088984, 0x020BCF80, 0x0218323C, 0x02070148, 0x01FFD43C, 0x02014230,
-                         0x02043E50, 0x02102924};
+                         0x02043E50, 0x02102924, 0x020D86B0, 0x02070A9C,
+                         {0x02185608, 0x02185630, 0x02185658, 0x02185680}, {0x02186508, 0x02186530}};
 constexpr Addresses kEur1 = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x020786CC, 0x020764F4,
                           0x020BE5B4, 0x020889D0, 0x020BCFC0, 0x0218343C, 0x0207017C, 0x01FFD43C, 0x02014230,
-                          0x02043E50, 0x02102A44};
+                          0x02043E50, 0x02102A44, 0x020D87D0, 0x02070AD0,
+                          {0x02185808, 0x02185830, 0x02185858, 0x02185880}, {0x02186708, 0x02186730}};
 const Addresses* A = &kUsa;
 }  // namespace
 
@@ -76,6 +80,8 @@ extern "C" int st_load_mtx44(NtrCpu* c) {
 // grass and signs then popped in and out at the sides. Here the table holds the picture's own 1 / aspect (and its
 // square) and the "done" bits are set, so the planes take in the whole wide picture; back in 4:3, the DS's 3/4. The
 // table and the bits are found in the function's literal pool (+0x1C8, +0x1CC; the same function in every release).
+extern "C" void st_dev_warp_request(NtrCpu* c);  // (st_dev.cpp)
+
 extern "C" void st_camera_planes(NtrCpu* c) {
     const uint32_t fn = A->camera_planes;
     const uint32_t guards = ntr_rd32(c, fn + 0x1C8), table = ntr_rd32(c, fn + 0x1CC);
@@ -283,6 +289,7 @@ void* find_hook(const char* name) {
         {"st_pad_roll", reinterpret_cast<void*>(&st_pad_roll)},
         {"st_pad_by", reinterpret_cast<void*>(&st_pad_by)},
         {"st_train_speed", reinterpret_cast<void*>(&st_train_speed)},
+        {"st_dev_warp_request", reinterpret_cast<void*>(&st_dev_warp_request)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},

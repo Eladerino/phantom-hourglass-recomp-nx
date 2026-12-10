@@ -53,6 +53,7 @@ uint64_t g_frame = 0;
 constexpr int kTapFrames = 4;  // A's tap in front of Link: this many frames
 int g_tap_x = 0, g_tap_y = 0, g_tap_frames = 0;
 int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he can move
+int g_facing = -1;                 // ... and the way he faces there (0 down the screen, 0x4000 right); -1 not known
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
 
 // Each hook takes a press once (a press may land on a frame the game does not look): pressed in the last few frames
@@ -182,6 +183,13 @@ bool link_on_screen(int& x, int& y) {
     return true;
 }
 
+bool link_facing(float& x, float& y) {
+    if (g_facing < 0) return false;
+    const double r = double(g_facing) * (6.283185307179586 / 65536.0);
+    x = float(std::sin(r)), y = float(std::cos(r));
+    return true;
+}
+
 bool tap(int& x, int& y) {
     if (g_tap_frames <= 0) return false;
     if (g_debug && g_tap_frames == kTapFrames) std::fprintf(stderr, "pad: A taps %d,%d\n", g_tap_x, g_tap_y);
@@ -272,6 +280,9 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     call_kept(c, kWorldToScreen, R(5), sp + 0x2C, out + 4, out, call_sp);
     int y = int(int16_t(ntr_rd16(c, out))), x = int(int16_t(ntr_rd16(c, out + 4)));
     if (x >= 0 && x < 256 && y >= 0 && y < 192) g_link_x = x, g_link_y = y;
+    // (his facing as the screen shows it: the world's angle less the camera's, as ph_pad_move adds it - the item-aware
+    // aiming's default aim, ph_aim.cpp)
+    g_facing = (int(ntr_rd16(c, kPlayerAngle)) - camera_angle(c)) & 0xFFFF;
     if ((g_held & kDpad) || !take(kInteract, ntr::KeyA)) return 1;
     if (g_debug) std::fprintf(stderr, "pad: A taken at the touch check\n");
     const int stored = int(ntr_rd16(c, kPlayerAngle)), cam = camera_angle(c);

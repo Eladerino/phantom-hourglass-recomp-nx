@@ -37,6 +37,9 @@ extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 
 extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -1: no change
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
 extern std::atomic<int> pad_play;          // Button actions (0 off, 1 on); -1: no change
+extern std::atomic<int> aim_mode;  // Item aiming (0 Item-aware, 1 Classic pointer); -1: no change
+extern std::atomic<int> aim_speed;  // Aim speed (0..4); -1: no change
+extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no change
 // The phone's pad editor: its gamepad map ("pad_map" as in settings.ini), new when pad_map_new is set.
 extern std::mutex pad_map_mutex;
 extern std::string pad_map_text;
@@ -47,6 +50,7 @@ extern std::atomic<bool> unpaced;          // developer option (testing only): n
 extern std::atomic<int> map_x, map_y, map_w, map_h;
 extern std::atomic<int> map_dy;      // the minimap is drawn this far up from its place (pixels): a text box is under it
 extern std::atomic<bool> map_hidden;  // the game shows no HUD now (a cutscene): the minimap is not drawn
+extern std::atomic<int> map_hot;      // PC: its frame lit (0 idle, 1 the mouse over it or dragging, 2 the edit mode)
 
 // Spirit Flute accessibility & single-screen duet layout.
 extern std::atomic<bool> flute_active;  // the game is on the Spirit Flute / Duet screen

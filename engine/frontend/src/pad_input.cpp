@@ -30,6 +30,9 @@ std::atomic<int> hd_text{-1};
 std::atomic<int> subtitles{-1};
 std::atomic<int> pad_play{-1};
 std::atomic<int> pad_mode{-1};
+std::atomic<int> aim_mode{-1};
+std::atomic<int> aim_speed{-1};
+std::atomic<int> item_hold{-1};
 std::mutex pad_map_mutex;
 std::string pad_map_text;
 std::atomic<bool> pad_map_new{false};
@@ -37,6 +40,7 @@ std::atomic<bool> unpaced{false};  // developer option (testing only): no frame 
 std::atomic<int> map_x{0}, map_y{0}, map_w{0}, map_h{0};
 std::atomic<bool> map_hidden{false};
 std::atomic<int> map_dy{0};
+std::atomic<int> map_hot{0};
 std::atomic<bool> flute_active{false};
 std::atomic<int> flute_pipe{-1};
 std::atomic<int> flute_song{-1};

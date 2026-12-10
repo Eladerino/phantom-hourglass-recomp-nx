@@ -44,6 +44,8 @@ enum class WarpMode { Armed };
 class Adapter {
 public:
     virtual ~Adapter() = default;
+    // Developer mode on or off for this run (--dev / dev=1), once at start: off, the adapter reads and logs nothing.
+    virtual void set_on(bool on) {}
     // Once a frame, on the game thread: reads what the menu and overlay show (guest memory, read only).
     virtual void frame(const std::function<uint32_t(uint32_t)>& peek32) = 0;
     virtual Where where() const = 0;
@@ -61,13 +63,20 @@ public:
     }
     virtual void cancel_warp() {}
     virtual bool warp_armed() const { return false; }
+
+    // The flag diff (an inspector for finding which bit an item, event or track sets): a copy of the game's flag
+    // words now, then the bits that changed since, as lines ("items[1] bit 6: 0 -> 1"). A game without it: none (the
+    // menu shows no flag diff row). Called on the main thread; frame() keeps the words it reads.
+    virtual bool has_flag_diff() const { return false; }
+    virtual void flag_snapshot() {}
+    virtual std::vector<std::string> flag_compare() { return {}; }
 };
 
 // ---- the Dev category's rows (the PC menu) ---------------------------------------------------------------------------
 
 // What a choice asks the program to do (MenuResult::Dev; the program reads State::action).
 enum class Action { None, Changed, LoadTestState, DebugSave, DebugLoad, ReportBug, OpenLog, WarpArm, WarpCancel,
-                    SandboxOn, SandboxOff, DevQuickSave, DevQuickLoad };
+                    SandboxOn, SandboxOff, DevQuickSave, DevQuickLoad, FlagSnapshot, FlagCompare };
 
 // What the Dev category shows and changes: part of ntr::MenuState. The main thread builds it (menu_state()); the game
 // thread draws the menu from a copy.
@@ -83,11 +92,13 @@ struct State {
     std::vector<std::string> warps;        // the warp destinations (labels: warp_labels(Adapter::warps()))
     int warp = 0, warp_room = 0, warp_entrance = 0;  // the destination chosen (an index into warps)
     bool warp_armed = false;
+    bool flag_diff = false;                // the game has the flag diff (Adapter::has_flag_diff)
+    int flag_changes = -1;                 // the last compare's count of changed bits (-1: no snapshot yet / not compared)
     Action action = Action::None;          // set by choose()
 };
 
 // The rows, in the order shown (each game's menu.cpp places them in its Dev category).
-enum Row { kSandbox, kStates, kJump, kOverlay, kSpeed, kActions, kWarp, kWarpPlace, kRowCount };
+enum Row { kSandbox, kStates, kJump, kOverlay, kSpeed, kActions, kFlagDiff, kWarp, kWarpPlace, kRowCount };
 
 // A row as the menu lays it out: its label (over or beside its chips), its choices (one choice: a button), the one lit
 // (-1: none) and which can be chosen.

@@ -4,6 +4,7 @@
 
 #include "ntr/runtime.hpp"
 #include "st_actions.hpp"
+#include "st_aim.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -193,7 +194,24 @@ static void test_flute() {
     CHECK(t.on && t.x == 124);
 }
 
+// The item-aware aiming's way for each item (st_aim.hpp; ItemFlag and OverlayIndex, zeldaret/st).
+static void test_aim_profiles() {
+    using ntr::AimProfile;
+    CHECK(st::aim::profile_of(0) == AimProfile::Radial);   // Whirlwind
+    CHECK(st::aim::profile_of(3) == AimProfile::Radial);   // Bow
+    CHECK(st::aim::profile_of(4) == AimProfile::Radial);   // Bombs
+    CHECK(st::aim::profile_of(1) == AimProfile::Path);     // Boomerang
+    CHECK(st::aim::profile_of(2) == AimProfile::Reticle);  // Whip
+    CHECK(st::aim::profile_of(5) == AimProfile::Brush);    // Sand Wand
+    CHECK(st::aim::profile_of(-1) == AimProfile::None && st::aim::profile_of(6) == AimProfile::None);
+    // each item's own overlay: 103 PlayerTornado .. 108 PlayerBomb (the Sand Wand's comes before the bombs')
+    CHECK(st::aim::overlay_of(0) == 103 && st::aim::overlay_of(1) == 104 && st::aim::overlay_of(2) == 105);
+    CHECK(st::aim::overlay_of(3) == 106 && st::aim::overlay_of(5) == 107 && st::aim::overlay_of(4) == 108);
+    CHECK(st::aim::overlay_of(-1) == 0);
+}
+
 int main() {
+    test_aim_profiles();
     test_strip();
     test_select_dpad();
     test_select_tap();

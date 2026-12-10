@@ -24,7 +24,24 @@ struct Addresses {
     uint32_t pad_touch_update;              // TouchControl::UpdateFlags
     uint32_t overlay_manager;               // gOverlayManager: the overlays loaded (st_actions.hpp, screen_of)
     uint32_t train_speed_preset;            // func_ov026_02102924: a TrainSpeedPreset by index (st_train_speed)
+    // The developer inspector (st_dev.cpp; read only).
+    uint32_t misc_adv_manager;              // gpMiscAdvManager (ov024): letters +0x54, stamps +0x68, songs +0x8C
+    uint32_t warp_request;                  // func_ov000_02070a9c(EntranceInfo*): a scene change asked for (logged)
+    // The controller's pointer (main.cpp, in_cutscene): Link's PlayerDemo states (overlay 113), by their vtable
+    // pointers - 1 and 2 an event in the scene, 3 and 4 a talk (zeldaret/st UnkStruct_ov000_020b2cec.hpp) - and his
+    // PlayerSceneChange and PlayerSceneChange2 states (overlay 112: walked out of the scene, to the next).
+    uint32_t player_demo[4];
+    uint32_t player_scene_change[2];
 };
+
+// The same in every release (DTCM; zeldaret/st include/Unknown): pointers to the game's state, for the inspector.
+constexpr uint32_t kSceneState = 0x027E09A4;   // data_027e09a4: the current EntranceInfo at +0 (scene, room, spawn)
+constexpr uint32_t kCourseList = 0x027E09A0;   // data_027e09a0: the course table
+constexpr uint32_t kAdventure = 0x027E09B8;    // data_027e09b8: the adventure (story) flags, u32[32] at +0x14
+constexpr uint32_t kPlayerLink = 0x027E0D34;   // data_027e0d34: PlayerLinkActor* +0, PlayerLinkActor_A0* +4 (its
+                                               // LinkStateBase* +0x80: Link's state now)
+constexpr uint32_t kPlayerState = 0x027E0CE0;  // data_027e0ce0: health +0, max +1; ItemManager* +0x28; train +0x38;
+                                               // land +0x40 (each null when not in use)
 const Addresses& addresses();
 
 // Picks the addresses for the release with this game code and ROM revision ("BKIE": USA; "BKIP" rev 0 or 1:
@@ -48,6 +65,8 @@ void set_buttons(uint32_t held, uint32_t pressed);
 uint32_t pad_held();
 // Link on the touch screen (DS pixels) as last seen on the field (st_pad_a_tap): where an item's pointer starts.
 bool link_on_screen(int& x, int& y);
+// The way Link faced on the touch screen then (a unit vector, y down; st_pad_a_tap); false: not known yet.
+bool link_facing(float& x, float& y);
 // Whether the player could move Link in the frame just run (st_pad_field); call once a frame, before the next runs.
 bool link_free_frame();
 // The pad's debug log (the pointer on / off, the blow): ST_PAD_DEBUG, or pad-debug.txt in the data folder.
