@@ -28,7 +28,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
 enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kTrain, kTrainDetent, kTrainQueue,
-             kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kPadLayout, kBindFace, kBindMove, kBindReset,
+             kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
              kContinue, kReport, kQuit, kRowCount };
@@ -49,7 +49,7 @@ int row_category(int row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
         case kStick: case kLanguage: case kTrain: case kTrainDetent: case kTrainQueue: return 2;
-        case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
+        case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
         default: return row >= kDevFirst && row <= kDevLast ? kDevCategory : -1;
@@ -166,6 +166,10 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // The controller's pointer (pointer.hpp): how fast the stick and the D-pad move it.
     r[kPointerSpeed] = {"Pointer speed", {"Slow", "Normal", "Fast"}, s.pointer_speed, {true, true, true}, {}, {}};
     r[kChoiceSelect] = {"Choices with D-pad", {"Off", "On"}, s.choice_select ? 1 : 0, {true, true}, {}, {}};
+    // Item aiming: an item held ready aimed its own way (item_aim.hpp), or with the pointer as before.
+    r[kAimMode] = {"Item aiming", {"Item-aware", "Classic pointer"}, s.aim_mode, {true, true}, {}, {}};
+    r[kAimSpeed] = {"Aim speed (stick)", {"1", "2", "3", "4", "5"}, s.aim_speed, std::vector<bool>(5, true), {}, {}};
+    r[kItemHold] = {"Item hold (L / R)", {"Hold", "Toggle"}, s.item_hold, {true, true}, {}, {}};
     r[kPadLayout] = {"Gamepad layout", {"Nintendo", "Xbox", "Custom"}, int(pad_layout(s.buttons)), {true, true, false}, {}, {}};
     {
         const int lit = capture >= 0 ? capture : focus;  // (the chip waiting for its button, else the chosen one)
@@ -353,6 +357,9 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kTrainQueue: s.train = (s.train & ~4) | (choice == 1 ? 4 : 0); break;
         case kPointerSpeed: s.pointer_speed = choice; break;
         case kChoiceSelect: s.choice_select = choice == 1; break;
+        case kAimMode: s.aim_mode = choice; break;
+        case kAimSpeed: s.aim_speed = choice; break;
+        case kItemHold: s.item_hold = choice; break;
         case kPadLayout:
             if (choice == 0) s.buttons.pad = ntr::nintendo_button_map().pad;
             else if (choice == 1) s.buttons.pad = ntr::xbox_button_map().pad;

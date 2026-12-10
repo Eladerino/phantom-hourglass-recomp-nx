@@ -65,6 +65,8 @@ void set_buttons(uint32_t held, uint32_t pressed);
 uint32_t pad_held();
 // Link on the touch screen (DS pixels) as last seen on the field (st_pad_a_tap): where an item's pointer starts.
 bool link_on_screen(int& x, int& y);
+// The way Link faced on the touch screen then (a unit vector, y down; st_pad_a_tap); false: not known yet.
+bool link_facing(float& x, float& y);
 // Whether the player could move Link in the frame just run (st_pad_field); call once a frame, before the next runs.
 bool link_free_frame();
 // The pad's debug log (the pointer on / off, the blow): ST_PAD_DEBUG, or pad-debug.txt in the data folder.
