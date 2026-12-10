@@ -37,6 +37,12 @@ add_executable(test_dev_menu ${NTR_ENGINE_DIR}/tests/test_dev_menu.cpp ${NTR_ENG
 target_include_directories(test_dev_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME dev_menu COMMAND test_dev_menu)
 
+# Where the game's saves are written (frontend/src/save_sink.cpp): the player's file or the dev sandbox's; the
+# sandbox never writes the player's file (no SDL needed).
+add_executable(test_save_sink ${NTR_ENGINE_DIR}/tests/test_save_sink.cpp ${NTR_ENGINE_DIR}/frontend/src/save_sink.cpp)
+target_include_directories(test_save_sink PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME save_sink COMMAND test_save_sink)
+
 # The CPU model in bug reports and the log (frontend/src/cpu_info.cpp): /proc/cpuinfo parsing, name tidying.
 add_executable(test_cpu_info ${NTR_ENGINE_DIR}/tests/test_cpu_info.cpp ${NTR_ENGINE_DIR}/frontend/src/cpu_info.cpp)
 target_include_directories(test_cpu_info PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)

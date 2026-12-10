@@ -61,6 +61,7 @@
 
 #include "cpu_info.hpp"
 #include "dev_menu.hpp"
+#include "save_sink.hpp"
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
@@ -2289,6 +2290,9 @@ int main(int argc, char** argv) {
         for (int i = 0; i < pad_count; i++) open_pad(ids[i]);
         SDL_free(ids);
     }
+    // Every write of the cartridge's save goes through this: the player's file, or the dev sandbox's (never both).
+    ntr::SaveSink save_sink(save_path, data_dir / "dev" / "sandbox.sav", read_only_save,
+                            [](const fs::path& file, const std::vector<uint8_t>& bytes) { return write_file_atomic(file, bytes); });
     auto flush_save = [&] {
         std::vector<uint8_t> data;
         bool backup = false;
@@ -2300,13 +2304,9 @@ int main(int argc, char** argv) {
             backup = shared.save_backup_pending;
             shared.save_backup_pending = false;
         }
-        if (read_only_save) return;
-        if (backup) {  // the first save since a state was loaded: the file as it was, kept
-            std::error_code ec;
-            fs::copy_file(save_path, fs::path(save_path.string() + ".bak-before-state"),
-                          fs::copy_options::overwrite_existing, ec);
-        }
-        if (!write_file_atomic(save_path, data)) std::fprintf(stderr, "save: cannot write %s\n", save_path.string().c_str());
+        // (the player's file, or the dev sandbox's; `backup`: the first save since a state was loaded keeps the
+        // file as it was. save_sink.hpp)
+        if (!save_sink.write(data, backup)) std::fprintf(stderr, "save: cannot write %s\n", save_sink.path().string().c_str());
     };
     // Quitting: first the resume state (for Continue), at the game's next moment; quit without it after a while.
     uint64_t quit_deadline = 0;
