@@ -44,7 +44,7 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
         case kBoomerang: c.range_px = 128; break;
         case kBombchuBag: c.range_px = 128, c.max_step = 4; break;  // (its path: points 1 unit apart at least)
         case kGrapplingHook: c.range_px = 96; break;
-        case kHammer: c.range_px = 40, c.hold_charges = true; break;
+        case kHammer: c.range_px = 80, c.hold_charges = true; break;  // (40 was too short to play with)
         case kShovel: c.range_px = 24; break;
         default: break;
     }
