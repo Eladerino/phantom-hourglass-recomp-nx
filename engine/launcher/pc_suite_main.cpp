@@ -473,7 +473,7 @@ bool is_on(const std::string& v) { return v == "1" || v == "on"; }
 std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std::string>& cfg,
                                                  const std::map<std::string, std::string>& shared_cfg,
                                                  bool unpaced_run, int scope,
-                                                 const std::string& update_status) {
+                                                 const std::string& update_status, const std::string& game_id = "") {
     using ntr::launcher::Category;
     using Kind = ntr::launcher::Option::Kind;
     auto get = [&](const char* k, const char* def) {
@@ -568,6 +568,13 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         {"Frame pacing (session)", {"60 fps", "Unpaced"}, unpaced_run ? 1 : 0, {}, Kind::Stepper, int(Category::Advanced), "Testing only; not saved across restarts", "unpaced"},
     };
 
+    // The vehicles with a controller and the keyboard (vehicle_input.hpp): each game's own; All games shows both.
+    if (game_id.empty() || game_id == "st")
+        opts.push_back({"Train controls", {"Off", "On"}, get("train_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
+                        int(Category::Controls), "Lever, switch and whistle on the controller and keys", "train_controls"});
+    if (game_id.empty() || game_id == "ph")
+        opts.push_back({"Ship controls", {"Off", "On"}, get("ship_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
+                        int(Category::Controls), "Go, stop, jump, cannon and view on the controller and keys", "ship_controls"});
     if (scope == 0 || scope == 1) {
         opts.push_back({"Join dual-screen 3D (PH test)", {"Off", "On"}, is_on(get("join_screens", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Game), "", "join_screens"});
     }
@@ -585,6 +592,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"interpolate", "0"}};
         case Category::Controls:
             return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"choice_select", "1"},
+                    {"train_controls", "1"}, {"ship_controls", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}};
@@ -860,7 +868,8 @@ int main(int argc, char* argv[]) {
                                     ? shared_cfg
                                     : ntr::suite_cfg::merged_for_game(shared_ini_path, game_inis[size_t(settings_scope - 1)]);
 
-        view.options = build_options(scoped_cfg, shared_cfg, unpaced_run, settings_scope, view.launcher_update_status);
+        view.options = build_options(scoped_cfg, shared_cfg, unpaced_run, settings_scope, view.launcher_update_status,
+                                     settings_scope == 0 ? std::string() : std::string(games[size_t(settings_scope - 1)].id));
         view.has_controls = true;
         view.buttons = ntr::default_button_map();
         // On foot is one map for every game (shared.ini; before it had one, the scope's)

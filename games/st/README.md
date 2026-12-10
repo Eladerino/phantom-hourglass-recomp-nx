@@ -91,7 +91,7 @@ For anyone who wants to join.
   page (the pointer comes back when the game opens the map, or with the right stick). Works with HD text on or off.
   On by default; **Choices with D-pad** (Buttons; launcher Controls) turns it off and brings the pointer back to
   conversations.
-- **Train controls** (Game settings, on by default; patched ROMs too): on the train Up / Down (or the triggers)
+- **Train controls** (Game settings and the launcher's Controls, on by default; patched ROMs too): on the train Up / Down (or the triggers)
   move the lever a notch, Left / Right slide the rail switch, X pulls the whistle (held: it keeps sounding), the right
   stick (or the mouse with its right button held) looks around, and the stick's pointer with A still taps (the
   cannon). *Stop before reverse*: stepping down stops at Stop, a press a moment later reverses. *Choose the switch

@@ -1596,6 +1596,7 @@ private:
             ms.minimap = view.minimap;
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
+            ms.boat = view.boat;
             ms.pad_mode = view.pad_mode;
             ms.pointer_speed = view.pointer_speed;
             ms.choice_select = view.choice_select;
@@ -2858,6 +2859,7 @@ int main(int argc, char** argv) {
         ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
+        ms.boat = settings.boat;
         ms.pad_mode = settings.pad_mode;
         ms.pointer_speed = settings.pointer_speed;
         ms.choice_select = settings.choice_select;
@@ -2903,6 +2905,7 @@ int main(int argc, char** argv) {
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
+        settings.boat = ms.boat;
         settings.pad_mode = ms.pad_mode;
         settings.pointer_speed = ms.pointer_speed;
         settings.choice_select = ms.choice_select;
