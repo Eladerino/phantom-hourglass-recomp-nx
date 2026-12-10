@@ -831,7 +831,8 @@ public:
             std::fprintf(stderr, "pad: cutscene %s (frame %llu)\n", cutscene ? "on" : "off", (unsigned long long)f);
         last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link)
-        const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
+        // (never at sea: L or R there would pin the pointer, the cannon's sight, on the ship)
+        const bool item = pad_play && link_free && !boat_on && (held & (ntr::KeyL | ntr::KeyR));
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
@@ -926,6 +927,10 @@ public:
         pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming) || boat_on);
         pin.can_summon = pointer_on && live && !aiming && !boat_on;  // (aiming: the right stick is the item's)
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
+        // (at sea A is the ship's: a short tap where the sight points - below - not the pointer's touch held with A,
+        // which the game takes for the view's drag)
+        const bool sea_fire = boat_on && (pressed & ntr::KeyA);
+        if (boat_on) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
         if (live) {
             if (!choice_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
             if (!boat_on) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
@@ -966,6 +971,18 @@ public:
             vraw_.buttons |= live ? s_.boat_buttons.load() : 0u;
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
             if (live) s_.vtouch.take(vraw_);  // (the touch zones: Go, Stop, Jump, the view's taps and drags)
+            if (sea_fire && pointing) {  // (the sight and A: the cannon fires there, or the game's button there acts)
+                int px = int(std::lround(pointer_.x()));
+                const int py = int(std::lround(pointer_.y()));
+                if (wide_layer == 1 && wide_extra > 0) {
+                    std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                    px = ntr::unmove_hud_x(px, py, s_.hud.data(), s_.hud_count);
+                }
+                vraw_.buttons |= ntr::kVbFire;
+                vraw_.aim_valid = true, vraw_.aim_x = float(std::clamp(px, 0, kW - 1)), vraw_.aim_y = float(py);
+                if (ph::padhooks::debug())
+                    std::fprintf(stderr, "pad: ship fires at the sight %d,%d (frame %llu)\n", px, py, (unsigned long long)f);
+            }
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
             ntr::TouchPoint look;
             boat_.step(in, boat_rb, seq_, look);
