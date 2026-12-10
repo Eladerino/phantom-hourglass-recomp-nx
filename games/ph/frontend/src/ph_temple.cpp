@@ -6,6 +6,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <system_error>
 #include <vector>
 
 #include "ntr/recomp.h"
@@ -101,8 +102,11 @@ namespace ph::temple {
 
 void set_dir(const std::filesystem::path& dir) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);  // (the dev sandbox's folder may not be there yet)
     g_file = dir / "temple_floors.txt";
     g_floors.clear();
+    g_selected = -1;  // (another save's floors: the game's own stairs until one is chosen)
     std::ifstream f(g_file);
     int map = 0, entrance = 0;
     while (f >> map >> entrance)

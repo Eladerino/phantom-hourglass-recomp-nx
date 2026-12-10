@@ -1226,7 +1226,7 @@ private:
         if (s_.sandboxed.load()) {  // Developer: the game is on the sandbox's save, not the player's (always shown)
             const char* const label = "DEV SANDBOX SAVE";
             const float size = 12 * ui, bw = size * float(std::strlen(label)) + 12 * ui, bh = size + 8 * ui;
-            const float bx = float(w) - bw - 6 * ui, by = 6 * ui;
+            const float bx = (float(w) - bw) / 2, by = 6 * ui;  // (top centre: the phone's buttons are in the corners)
             gl_->fill({bx, by, bw, bh}, 0xE0A03000u);
             gl_->text(bx + 6 * ui, by + 4 * ui, size, label, 0xFFFFFFFFu);
         }

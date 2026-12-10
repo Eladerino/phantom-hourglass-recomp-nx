@@ -7,9 +7,16 @@
 # Without either, the program has no save in it and reads <data>/dev/base.sav instead.
 set(NTR_DEV_SAVE_FILE "" CACHE FILEPATH "Developer builds: a save file built into the program for the dev sandbox")
 
-# ntr_dev_save(<target>): adds the packed save and NTR_DEV_SAVE to a program that has frontend/src/dev_save.cpp.
+# ntr_dev_save(<target> [<prefix>]): adds the packed save and NTR_DEV_SAVE to a program that has
+# frontend/src/dev_save.cpp. With a prefix (the suite, which builds both games: "ph", "st") the save comes from that
+# game's environment variable only; NTR_DEV_SAVE_FILE is one game's.
 function(ntr_dev_save target)
   set(save "${NTR_DEV_SAVE_FILE}")
+  if(ARGC GREATER 1)
+    set(NTR_GAME_PREFIX "${ARGV1}")
+    string(TOUPPER "${ARGV1}" NTR_GAME_PREFIX_UPPER)
+    set(save "")
+  endif()
   if(NOT save AND DEFINED ENV{${NTR_GAME_PREFIX_UPPER}_DEV_SAVE})
     set(save "$ENV{${NTR_GAME_PREFIX_UPPER}_DEV_SAVE}")
   endif()

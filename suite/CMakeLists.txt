@@ -95,6 +95,8 @@ if(ANDROID)
   target_compile_options(ph_main PRIVATE -O2)
   target_link_libraries(ph_main PRIVATE ntr_runtime ntr_common SDL3::SDL3-static android log EGL
                         "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core>")
+  include(${NTR_ENGINE_DIR}/cmake/DevSave.cmake)
+  ntr_dev_save(ph_main ph)  # (developer builds: PH_DEV_SAVE in the environment; never in a release package)
 
   set(ST_DIR ${NTR_REPO_DIR}/games/st)
   set(NTR_GAME_TITLE "Spirit Tracks")
@@ -125,6 +127,7 @@ if(ANDROID)
   target_compile_options(st_main PRIVATE -O2)
   target_link_libraries(st_main PRIVATE ntr_runtime ntr_common SDL3::SDL3-static android log EGL
                         "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core>")
+  ntr_dev_save(st_main st)  # (developer builds: ST_DEV_SAVE in the environment)
 endif()
 if(NOT ANDROID)
   add_subdirectory(${NTR_ENGINE_DIR}/tools tools)
