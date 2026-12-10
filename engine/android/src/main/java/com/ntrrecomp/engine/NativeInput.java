@@ -14,7 +14,7 @@ public final class NativeInput {
     /** Every DS button held on the pad now. */
     public static native void nativeSetButtons(int held);
 
-    /** The Mic button: while on, the microphone hears blowing. */
+    /** The Mic button: while on, the microphone hears a shout (not a blow: the Blow button). */
     public static native void nativeSetMic(boolean on);
     /** Plays the bundled blow sample while held. */
     public static native void nativeSetMicSample(boolean on);

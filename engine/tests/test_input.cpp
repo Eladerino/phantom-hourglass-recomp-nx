@@ -175,6 +175,30 @@ void test_mic_generator() {
     CHECK(min_run >= 34);
     CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 64);
     CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 0);
+
+    // A shout is the same slow square wave at full scale, and comes before the sample and the noise: every sample
+    // is at +-kShoutLevel (so the game's loudness is at its top), in half cycles of >= 34 samples (so no blow is
+    // heard in it).
+    ntr::MicGenerator shout;
+    CHECK(shout.read(buf.data(), int(buf.size()), true, true, true) == int(buf.size()));
+    int shout_run = 1, shout_min_run = int(buf.size()), shout_flips = 0;
+    for (size_t i = 0; i < buf.size(); i++) {
+        CHECK(std::abs(int(buf[i])) == ntr::MicGenerator::kShoutLevel);
+        if (i == 0) continue;
+        if ((buf[i] > 0) != (buf[i - 1] > 0)) {
+            if (shout_flips > 0) shout_min_run = std::min(shout_min_run, shout_run);
+            shout_flips++, shout_run = 1;
+        } else {
+            shout_run++;
+        }
+    }
+    CHECK(shout_flips >= 20);
+    CHECK(shout_min_run >= 34);
+    // Let go, it ends as the others do; a sample after it starts at its attack.
+    CHECK(shout.read(buf.data(), int(buf.size()), false, false, false) == 64);
+    CHECK(buf[0] == 0);
+    CHECK(shout.read(buf.data(), 64, true, false, false) == 64);
+    CHECK(buf[0] == int16_t((int(ntr::mic_sample::kSamples[ntr::MicGenerator::kSampleStart]) - 128) << 8));
 }
 
 }  // namespace

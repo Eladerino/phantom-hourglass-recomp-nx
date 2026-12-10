@@ -11,7 +11,7 @@ namespace ntr::pad {
 
 extern std::atomic<uint32_t> held;  // DS buttons held on the pad (ntr::Key bits)
 extern std::atomic<uint32_t> pressed;  // DS buttons pressed on the pad since the frontend last took them
-extern std::atomic<bool> blow;      // the Mic button: the microphone hears blowing
+extern std::atomic<bool> blow;      // the Mic button: the microphone hears a shout
 extern std::atomic<bool> blow_sample; // the Blow button: the microphone hears the bundled blow sample
 extern std::atomic<bool> lid;       // the Lid button: the DS is closed
 extern std::atomic<int> show;       // a screen layout asked for (0 touch screen, 1 top screen, 2 both); -1: none

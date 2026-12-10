@@ -219,6 +219,10 @@ bool mic_blow();
 // Play the embedded blow sample while held (separate from generated noise for shout interactions).
 void set_mic_sample(bool on);
 bool mic_sample_active();
+// A shout while held: full-scale noise with no blow in it, for the places that ask the player to shout (a blow fails
+// them, and a shout is not a blow). It comes before the two above. Thread-safe.
+void set_mic_shout(bool on);
+bool mic_shout();
 
 // The lid: closed while on (games that ask to close the DS, e.g. to stamp a map from one screen onto the other). The
 // runtime applies it at the next frame boundary. Thread-safe.
