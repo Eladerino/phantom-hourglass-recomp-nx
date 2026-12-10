@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <vector>
 
 #include "ntr/runtime.hpp"
 
@@ -16,9 +18,10 @@ struct Addresses {
     uint32_t move_site, init_touch_movement;  // PlayerControl::func_020b7924's call of InitTouchMovement
     uint32_t roll_site, roll_check;           // LinkStateRoll::vfunc_20's call of PlayerControl::func_020b12d0
     uint32_t camera_get;                      // UnkStruct_027e0f64::func_0208b180 (the map's camera)
+    uint32_t seller_get;                      // ActorItemSellerBase::GetCurrentSeller (overlay 31, the shops)
 };
-constexpr Addresses kUsa = {0x020B79B0, 0x020B7888, 0x020AEC04, 0x020B1270, 0x0208B120};
-constexpr Addresses kEur = {0x020B7A10, 0x020B78E8, 0x020AEC64, 0x020B12D0, 0x0208B180};
+constexpr Addresses kUsa = {0x020B79B0, 0x020B7888, 0x020AEC04, 0x020B1270, 0x0208B120, 0x0217CE7C};
+constexpr Addresses kEur = {0x020B7A10, 0x020B78E8, 0x020AEC64, 0x020B12D0, 0x0208B180, 0x0217CF1C};
 const Addresses* A = &kUsa;
 
 constexpr uint32_t kCameraHolder = 0x027E0F64;  // UnkStruct_027e0f64* (DTCM)
@@ -55,6 +58,16 @@ int g_tap_x = 0, g_tap_y = 0, g_tap_frames = 0;
 int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he can move
 int g_facing = -1;                 // ... and the way he faces there (0 down the screen, 0x4000 right); -1 not known
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
+
+// The shop's wares (ph_shop_ware), as each was last seen: the frame (g_frame) it was seen on.
+struct SeenWare {
+    ShopWareSpot spot;
+    uint64_t frame = 0;
+};
+std::mutex g_shop_mutex;
+std::vector<SeenWare> g_wares;
+int g_seller_state = -1;  // the shopkeeper's (ActorItemSellerBase +0x474) when a ware was last seen; -1 none
+uint64_t g_seller_frame = 0;
 
 // Each hook takes a press once (a press may land on a frame the game does not look): pressed in the last few frames
 // and not taken by this hook yet.
@@ -173,6 +186,18 @@ int camera_angle(NtrCpu* c) {
 }  // namespace
 
 void set_release(bool europe) { A = europe ? &kEur : &kUsa; }
+
+bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state) {
+    out.clear();
+    std::lock_guard<std::mutex> lock(g_shop_mutex);
+    // (seen this frame or the last two: the game may skip an update; older ones have gone)
+    g_wares.erase(std::remove_if(g_wares.begin(), g_wares.end(),
+                                 [](const SeenWare& w) { return w.frame + 2 < g_frame; }),
+                  g_wares.end());
+    for (const SeenWare& w : g_wares) out.push_back(w.spot);
+    seller_state = g_seller_frame + 2 >= g_frame ? g_seller_state : -1;
+    return !out.empty();
+}
 void set_active(bool on) { g_active = on; }
 void set_debug(bool on) { g_debug = on; }
 bool debug() { return g_debug; }
@@ -323,4 +348,58 @@ extern "C" int ph_pad_dialog(NtrCpu* c) {
     R(1) = ntr_rd16(c, R(0) + 0x34);
     if (take(kDialog, ntr::KeyA | ntr::KeyB)) R(1) |= 1;
     return 1;
+}
+
+// A shop's ware, each frame (ActorShopItemBase::vfunc_14, on entry: r0 the ware): where it is on the touch screen, by
+// the game's own world-to-screen - the same as the game's own check of a touch on it (ActorShopItemBase::vfunc_b4:
+// the touch within 0x4CD of its position, as that shows on the screen). For the controller's shop selector
+// (shop_select.hpp; frontend/src/main.cpp says when it is up). Only looks: the game's own work goes on as ever.
+extern "C" void ph_shop_ware(NtrCpu* c) {
+    const uint32_t ware = R(0);
+    if (ware < 0x02000000 || ware >= 0x02400000) return;
+    const uint32_t type = ntr_rd32(c, ware + kActorType);
+    // (the wares: 'IT' and two more letters; not the shop's three 2D buttons, ITBK ITCC ITBY, nor the sellers ITSN,
+    // ITS2, ITS3, which are not wares - nor do they come here)
+    auto id = [](const char* t) { return uint32_t(t[0]) << 24 | uint32_t(t[1]) << 16 | uint32_t(t[2]) << 8 | uint32_t(t[3]); };
+    if ((type >> 16) != ((uint32_t('I') << 8) | uint32_t('T'))) return;
+    if (type == id("ITBK") || type == id("ITCC") || type == id("ITBY")) return;
+    const uint32_t holder = ntr_rd32(c, kCameraHolder);
+    if (holder < 0x02000000 || holder >= 0x02800000) return;
+    const uint32_t camera = call_kept(c, A->camera_get, holder);
+    if (camera < 0x02000000 || camera >= 0x02800000) return;
+    // (scratch below the caller's stack: the point, the two results, and the call's own stack with its 5th
+    // argument, false)
+    const uint32_t sp = R(13), point = sp - 0x40, out_x = sp - 0x48, out_y = sp - 0x44, call_sp = sp - 0x80;
+    auto project = [&](int32_t up, int& x, int& y) {
+        ntr_wr32(c, point, ntr_rd32(c, ware + kActorPos));
+        ntr_wr32(c, point + 4, ntr_rd32(c, ware + kActorPos + 4) + uint32_t(up));
+        ntr_wr32(c, point + 8, ntr_rd32(c, ware + kActorPos + 8));
+        ntr_wr32(c, call_sp, 0);
+        if (!call_kept(c, kWorldToScreen, camera, point, out_x, out_y, call_sp)) return false;
+        x = int(int32_t(ntr_rd32(c, out_x))), y = int(int32_t(ntr_rd32(c, out_y)));
+        return x >= 0 && x < 256 && y >= 0 && y < 192;
+    };
+    ShopWareSpot spot;
+    int ux = 0, uy = 0;
+    if (!project(0, spot.x, spot.y)) return;
+    // (its size there: the game's touch radius, 0x4CD, a little up; at least as tall as that)
+    spot.radius = project(0x4CD, ux, uy) ? std::max(4, std::abs(uy - spot.y)) : 8;
+    spot.actor = ware;
+    spot.raised = (ntr_rd8(c, ware + 0x174) & 0xFF) != 0;  // ActorShopItem::mUnk_174: held up to look at (bought?)
+    spot.aspect = ntr_rd32(c, camera + 8);                   // the camera's aspect ratio (4.12): widescreen's
+    const uint32_t seller = call_kept(c, A->seller_get, 0);
+    const int state = seller >= 0x02000000 && seller < 0x02400000 ? int(ntr_rd32(c, seller + 0x474)) : -1;
+    std::lock_guard<std::mutex> lock(g_shop_mutex);
+    if (g_debug && state != g_seller_state)
+        std::fprintf(stderr, "pad: shop seller state %d (frame %llu)\n", state, (unsigned long long)g_frame);
+    g_seller_state = state, g_seller_frame = g_frame;
+    for (SeenWare& w : g_wares)
+        if (w.spot.actor == ware) {
+            w.spot = spot, w.frame = g_frame;
+            return;
+        }
+    if (g_debug)
+        std::fprintf(stderr, "pad: shop ware %c%c%c%c at %d,%d (radius %d)\n", char(type >> 24), char(type >> 16),
+                     char(type >> 8), char(type), spot.x, spot.y, spot.radius);
+    g_wares.push_back({spot, g_frame});
 }

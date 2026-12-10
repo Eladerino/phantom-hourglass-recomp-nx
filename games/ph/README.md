@@ -76,6 +76,9 @@ For anyone who wants to join.
   page (the pointer comes back when the game opens the map, or with the right stick). Works with HD text on or off.
   On by default; **Choices with D-pad** (Buttons; launcher Controls) turns it off and brings the pointer back to
   conversations.
+  In a shop it also picks the wares: while the shopkeeper waits for a choice, a highlight sits on one of the things
+  for sale, the D-pad (or left stick) moves it to the next one, and A picks it up (the game sees a tap on it); the
+  shop's question after that is answered as any other. Bringing up the pointer with the right stick sets it aside.
 - Android: movable on-screen controls, portrait mode with both screens stacked
 - Android: dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each
   display (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,

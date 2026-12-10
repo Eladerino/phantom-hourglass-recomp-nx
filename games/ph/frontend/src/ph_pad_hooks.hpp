@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "ntr/recomp.h"
 
@@ -27,6 +28,19 @@ bool link_on_screen(int& x, int& y);
 // The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
 bool link_facing(float& x, float& y);
 
+// A shop's ware as the game shows it (ph_shop_ware): where it is on the touch screen (the game's own world-to-screen,
+// DS pixels - where it takes a touch on it), its size there (pixels), held up to look at, and the camera's aspect
+// ratio (4.12; 0x1555 the DS's 4:3, wider with widescreen).
+struct ShopWareSpot {
+    uint32_t actor = 0;
+    int x = 0, y = 0, radius = 8;
+    bool raised = false;
+    uint32_t aspect = 0x1555;
+};
+// The wares seen in the last frames (none: not in a shop), and the shopkeeper's state then (ActorItemSellerBase
+// +0x474: 2 while the player chooses; -1 not known).
+bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state);
+
 }  // namespace ph::padhooks
 
 extern "C" int ph_pad_move(NtrCpu* c);      // PlayerControl::func_020b7924: bl InitTouchMovement
@@ -35,3 +49,4 @@ extern "C" int ph_pad_spin(NtrCpu* c);      // TouchGesture::Update: strb r1, [r
 extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
+extern "C" void ph_shop_ware(NtrCpu* c);    // ActorShopItemBase::vfunc_14 (before): a shop's ware, each frame
