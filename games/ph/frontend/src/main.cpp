@@ -99,6 +99,7 @@
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
 #include "choice_select.hpp"
+#include "shop_select.hpp"
 #include "vehicle_input.hpp"
 #include "ph_actions.hpp"
 #include "item_aim.hpp"
@@ -887,6 +888,7 @@ public:
         const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         {
             std::vector<ntr::ChoiceBox> answers;
+            std::vector<ntr::ShopWare> wares;
             ntr::ChoiceBox page;
             bool turn_page = false;
             if (pointer_on && s_.choice_select.load() && message) {
@@ -907,9 +909,21 @@ public:
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
             }
             boat_answers_ = !answers.empty();
+            // (a shop's wares to choose from, no answers up: A picks one up, it does not also turn a page)
+            if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
+            if (!wares.empty()) turn_page = false;
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
-            if (choice_.active) vraw_.lx = vraw_.ly = 0.0f;
+            // The shop's selector (shop_select.hpp): in a shop, the D-pad or the stick moves a highlight between the
+            // wares and A picks the highlighted one up (a tap on it); the shop's question after it is the choice
+            // selector's again.
+            shop_ = shop_sel_.step(choice_.active ? std::vector<ntr::ShopWare>{} : wares, held, pressed, stick_x, stick_y);
+            held &= ~shop_.keys, pressed &= ~shop_.keys;
+            if (shop_.active != last_shop_ && ph::padhooks::debug())
+                std::fprintf(stderr, "pad: shop selector %s (%d wares, frame %llu)\n", shop_.active ? "on" : "off",
+                             shop_sel_.count(), (unsigned long long)f);
+            last_shop_ = shop_.active;
+            if (choice_.active || shop_.active) vraw_.lx = vraw_.ly = 0.0f;
         }
         ntr::Pointer::Input pin;
         // Scenes are the choice selector's (Choices with D-pad on): no pointer in a cutscene or a conversation, nor in
@@ -939,7 +953,7 @@ public:
         sea_a_held_ = a_down;
         if (boat_on) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
         if (live) {
-            if (!choice_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
+            if (!choice_.active && !shop_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
             if (!boat_on) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         }
         pointer_.set_speed(s_.pointer_speed.load());
@@ -953,7 +967,7 @@ public:
                          pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
         ph::padhooks::set_active(pad_play && !pointing);
         // (aiming: Link walks while the pen is up, stands while it is down; A and B are the item's, not his)
-        const bool walk = !choice_.active && !aim.suppress_move;
+        const bool walk = !choice_.active && !shop_.active && !aim.suppress_move;
         ph::padhooks::set_stick(walk ? stick_x : 0.0f, walk ? stick_y : 0.0f);
         constexpr uint32_t kItemKeys = ntr::KeyA | ntr::KeyB;
         ph::padhooks::set_buttons(aiming ? held & ~kItemKeys : held, aiming ? pressed & ~kItemKeys : pressed);
@@ -963,6 +977,7 @@ public:
         if (pointing && !pad_play) held &= ~ntr::Pointer::kKeys, pressed &= ~ntr::Pointer::kKeys;
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
+        if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
         if (aim.touch.on && !touching) touching = true, tx = aim.touch.x, ty = aim.touch.y;  // (DS pixels)
         if (aim.blow) blow_sample = true;
         if (pt.on && !touching) {
@@ -1435,6 +1450,13 @@ private:
                 const int n = ntr::choice_highlight(b, v.bottom, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
                                                     wide_bot ? frame_hud_count : 0);
                 for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+            } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
+                ntr::HighlightRect rects[ntr::kHighlightRects];
+                const bool flat = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
+                const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
+                                                    flat && wide_bot ? frame_hud.data() : nullptr,
+                                                    flat && wide_bot ? frame_hud_count : 0);
+                for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
             } else if (aim_active_) {  // the item-aware aiming's marks, else Button actions' pointer (aim_hud.hpp)
                 ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
             } else if (s_.pointer_shown.load()) {
@@ -1730,6 +1752,9 @@ private:
     }
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
+    ntr::ShopSelect shop_sel_;       // the selector for a shop's wares (shop_select.hpp)
+    ntr::ShopSelect::Out shop_;      // ... this frame
+    bool last_shop_ = false;
     size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
     // A cutscene (the controller's pointer stays away; zeldaret/ph): the event bit, CutsceneHandler::mFlags1 bit 0
     // (gAdventureFlags +0x40; the game's AdventureFlags::func_ov00_02097738). Its messages and choices are the choice
@@ -1749,6 +1774,35 @@ private:
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
+    // The shop's wares and buttons to choose from (ph_pad_hooks.hpp's shop_wares), for the shop selector: only while
+    // the shopkeeper waits for the player (its state 2), and no pointer up (the right stick brought it: its A is its
+    // own, as in a conversation). The wares and the Quit button; once one is held up to look at, its Buy and Quit
+    // buttons. Each box is where the game takes a touch on it (its own checks): a ware on the 3D picture, a button on
+    // the 2D one, which the wide HUD's moves move.
+    std::vector<ntr::ShopWare> shop_wares(uint64_t f) {
+        std::vector<ntr::ShopWare> out;
+        std::vector<ph::padhooks::ShopWareSpot> spots;
+        int seller = -1;
+        if (pointer_.shown() || !ph::padhooks::shop_wares(spots, seller)) return out;
+        bool raised = false;
+        for (const auto& w : spots) raised |= w.raised;
+        if (ph::padhooks::debug() && (seller != last_seller_ || raised != last_raised_))
+            std::fprintf(stderr, "pad: shop: %u wares, seller state %d%s (frame %llu)\n", unsigned(spots.size()), seller,
+                         raised ? ", one held up" : "", (unsigned long long)f);
+        last_seller_ = seller, last_raised_ = raised;
+        if (seller != 2) return out;
+        for (const auto& w : spots) {
+            if (w.raised || (raised && !w.button) || w.x1 <= w.x0) continue;
+            ntr::ShopWare s;
+            s.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)};
+            s.tap_x = (w.x0 + w.x1 - 1) / 2, s.tap_y = (w.y0 + w.y1 - 1) / 2, s.id = w.actor, s.flat = w.button;
+            out.push_back(s);
+        }
+        return out;
+    }
+    int last_seller_ = -1;
+    bool last_raised_ = false;
+
     // The debug log (pad-debug.txt): the touch screen's text boxes while a message box is open and the answers found
     // among them, each time either changes - to check find_choices against the game's choices.
     void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,
