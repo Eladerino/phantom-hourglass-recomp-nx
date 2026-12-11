@@ -54,6 +54,8 @@ struct MenuState {
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
     bool pad_play = true;      // Button actions: the game's actions on the buttons (<game>_actions.hpp)
     int train = 7;             // Spirit Tracks: the train's controls (st_train.hpp), bits: 1 on, 2 reverse detent, 4 queued switches
+    bool auto_duet = false;    // Spirit Tracks: the Spirit Flute plays the player's part of a Lokomo duet (st_hooks.hpp)
+    int flute_song = 0;        // Spirit Tracks: the song the "play a song" row plays (FluteSong: while the flute is out)
     int boat = 1;              // Phantom Hourglass: the ship's controls (ph_boat.hpp), bits: 1 on
     int aim_mode = 0;  // Item aiming: 0 Item-aware (item_aim.hpp), 1 the Classic pointer for items too
     int aim_speed = 2;  // Aim speed: 0..4 (the stick drawing a path or moving the reticle; item_aim.hpp)
@@ -66,7 +68,7 @@ struct MenuState {
 };
 
 enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,
-                        MinimapEdit };  // (MinimapEdit: "Move and resize minimap", the menu closes into that mode)
+                        MinimapEdit, FluteSong };  // (MinimapEdit: "Move and resize minimap", the menu closes into that mode)
 
 class Menu {
 public:

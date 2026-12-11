@@ -27,7 +27,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kTrain, kTrainDetent, kTrainQueue,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kTrain, kTrainDetent, kTrainQueue, kAutoDuet, kFluteSong,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -48,7 +48,7 @@ int row_category(int row) {
     switch (row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: case kTrain: case kTrainDetent: case kTrainQueue: return 2;
+        case kStick: case kLanguage: case kTrain: case kTrainDetent: case kTrainQueue: case kAutoDuet: case kFluteSong: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
@@ -157,6 +157,15 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
         r[kTrain] = {"Train: button controls", {"Off", "On"}, on ? 1 : 0, {true, true}, {}, {}};
         r[kTrainDetent] = {"Train: stop before reverse", {"Off", "On"}, (s.train & 2) ? 1 : 0, {on, on}, {}, {}};
         r[kTrainQueue] = {"Train: choose switch ahead", {"Off", "On"}, (s.train & 4) ? 1 : 0, {on, on}, {}, {}};
+    }
+    // The Spirit Flute's help (as the phone's SONGS drawer): Auto Duet plays the player's part of a Lokomo duet, and a
+    // song plays itself while the flute is out.
+    r[kAutoDuet] = {"Spirit Flute: Auto Duet", {"Off", "On"}, s.auto_duet ? 1 : 0, {true, true}, {}, {}};
+    {
+        static const char* const kSongs[5] = {"Awakening", "Healing", "Birds", "Light", "Discovery"};
+        const int song = std::clamp(s.flute_song, 0, 4);
+        r[kFluteSong] = {"Spirit Flute: play a song (flute out)",
+                         {"<", std::string("Song of ") + kSongs[song], ">", "Play"}, -1, {true, true, true, true}, {}, {}};
     }
     // Button actions: the D-pad controls on the field, the pointer on the game's screens (st_actions.hpp); a patched ROM
     // has its own.
@@ -356,6 +365,13 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kTrain: s.train = (s.train & ~1) | (choice == 1 ? 1 : 0); break;
         case kTrainDetent: s.train = (s.train & ~2) | (choice == 1 ? 2 : 0); break;
         case kTrainQueue: s.train = (s.train & ~4) | (choice == 1 ? 4 : 0); break;
+        case kAutoDuet: s.auto_duet = choice == 1; break;
+        case kFluteSong:
+            if (choice == 0 || choice == 2) {
+                s.flute_song = (std::clamp(s.flute_song, 0, 4) + (choice == 0 ? 4 : 1)) % 5;
+                break;
+            }
+            return MenuResult::FluteSong;  // (the song's name or Play)
         case kPointerSpeed: s.pointer_speed = choice; break;
         case kChoiceSelect: s.choice_select = choice == 1; break;
         case kAimMode: s.aim_mode = choice; break;
