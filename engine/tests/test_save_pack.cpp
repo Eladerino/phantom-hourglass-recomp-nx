@@ -151,6 +151,7 @@ void import() {
     const std::vector<SandboxSave> lib = list_sandbox_saves(dir / "ph");
     CHECK(lib.size() == 2 && lib[0].file.filename() == "01.sav" && lib[1].label == "07: Temple of Wind / before boss (Cyclok)");
     CHECK(read_save_image(lib[1].file) == save);
+    CHECK(lib[1].file1 == "File 1: Temple of Wind" && lib[1].file2 == "File 2: Temple of Wind, before boss (Cyclok)");
     r = import_save_pack({{"x/notes.txt", bytes("nothing here\n")}}, dir);
     CHECK(r.ph + r.st == 0 && !r.error.empty());
     fs::remove_all(dir, ec);

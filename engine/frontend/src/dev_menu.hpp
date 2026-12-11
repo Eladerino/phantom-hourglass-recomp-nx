@@ -11,6 +11,7 @@
 // windows).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -86,6 +87,7 @@ struct State {
     bool sandbox = false;                  // the dev sandbox is on: the game is on the dev save (save_sink.hpp)
     bool sandbox_save = false;             // there is a dev save to start it on (dev_save.hpp)
     std::vector<std::string> sandbox_saves;  // the story save library, dev/saves/ (labels; list_sandbox_saves())
+    std::vector<std::array<std::string, 2>> sandbox_save_files;  // each one's two files ("File 1: Temple of Wind")
     int sandbox_pick = 0;                  // the one chosen
     int dev_states = 0;                    // how many dev states are kept (dev_states.hpp)
     std::vector<std::string> dev_state_labels;  // the dev states, newest first (labels: dev_state_label())
@@ -103,7 +105,7 @@ struct State {
 };
 
 // The rows, in the order shown (each game's menu.cpp places them in its Dev category).
-enum Row { kSandbox, kSandboxSaves, kStates, kStateList, kJump, kOverlay, kSpeed, kActions, kFlagDiff, kWarp, kWarpPlace, kRowCount };
+enum Row { kSandbox, kSandboxSaves, kSandboxFile1, kSandboxFile2, kStates, kStateList, kJump, kOverlay, kSpeed, kActions, kFlagDiff, kWarp, kWarpPlace, kRowCount };
 
 // A row as the menu lays it out: its label (over or beside its chips), its choices (one choice: a button), the one lit
 // (-1: none) and which can be chosen.

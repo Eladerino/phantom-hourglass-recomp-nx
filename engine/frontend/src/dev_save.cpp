@@ -103,9 +103,11 @@ std::vector<SandboxSave> list_sandbox_saves(const fs::path& data_dir) {
         txt.replace_extension(".txt");
         if (std::ifstream t(txt); t) {
             std::string line;
-            if (std::getline(t, line)) {
+            for (bool first = true; std::getline(t, line); first = false) {
                 while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-                if (!line.empty()) s.label = line;
+                if (first && !line.empty()) s.label = line;
+                if (line.rfind("File 1: ", 0) == 0 && s.file1.empty()) s.file1 = line;
+                if (line.rfind("File 2: ", 0) == 0 && s.file2.empty()) s.file2 = line;
             }
         }
         out.push_back(std::move(s));

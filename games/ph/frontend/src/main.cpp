@@ -2953,7 +2953,10 @@ int main(int argc, char** argv) {
             ms.dev.sandbox = shared.sandboxed.load();
             ms.dev.sandbox_save = ntr::dev::has_sandbox_save(data_dir);
             if (menu.category == ntr::Menu::dev_category()) sandbox_list = ntr::dev::list_sandbox_saves(data_dir);
-            for (const ntr::dev::SandboxSave& sv : sandbox_list) ms.dev.sandbox_saves.push_back(sv.label);
+            for (const ntr::dev::SandboxSave& sv : sandbox_list) {
+                ms.dev.sandbox_saves.push_back(sv.label);
+                ms.dev.sandbox_save_files.push_back({sv.file1, sv.file2});
+            }
             ms.dev.sandbox_pick = dev_pick.sandbox_pick;
             ms.dev.dev_states = shared.dev_states.load();
             if (menu.category == ntr::Menu::dev_category()) dev_state_list = ntr::dev::list_dev_states(shared.dev_state_dir);
@@ -3659,7 +3662,12 @@ int main(int argc, char** argv) {
                 }
                 if (ntr::pad::sandbox_saves_list.size() != sandbox_list.size()) {
                     ntr::pad::sandbox_saves_list.clear();
-                    for (const ntr::dev::SandboxSave& sv : sandbox_list) ntr::pad::sandbox_saves_list.push_back(sv.label);
+                    for (const ntr::dev::SandboxSave& sv : sandbox_list) {  // (the phone's label wraps: the files on lines)
+                        std::string line = sv.label;
+                        if (!sv.file1.empty()) line += "\n" + sv.file1;
+                        if (!sv.file2.empty()) line += "\n" + sv.file2;
+                        ntr::pad::sandbox_saves_list.push_back(line);
+                    }
                 }
                 if (!ntr::pad::load_test_state_req.empty()) {
                     const std::string req = std::move(ntr::pad::load_test_state_req);

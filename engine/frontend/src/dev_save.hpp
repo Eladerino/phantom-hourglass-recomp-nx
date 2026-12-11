@@ -32,6 +32,7 @@ std::vector<uint8_t> sandbox_save(const std::filesystem::path& data_dir);
 struct SandboxSave {
     std::filesystem::path file;
     std::string label;  // the first line of a .txt of the same name beside it, else the file name
+    std::string file1, file2;  // that .txt's "File 1: <place>" and "File 2: <place>" lines (save_pack.cpp writes them)
 };
 std::filesystem::path sandbox_save_dir(const std::filesystem::path& data_dir);
 // Sorted by file name; only files that are a save chip's image (a power of two bytes, at least 512).

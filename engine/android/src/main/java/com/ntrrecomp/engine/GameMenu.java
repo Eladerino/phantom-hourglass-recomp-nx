@@ -372,7 +372,7 @@ final class GameMenu {
         final String[] saves = NativeInput.nativeSandboxSaves();
         if (saves != null && saves.length > 0) {
             if (devSaveIdx >= saves.length) devSaveIdx = 0;
-            list.addView(label("Story saves", saves[devSaveIdx] + " (" + (devSaveIdx + 1) + "/" + saves.length + ")"));
+            list.addView(label("Story saves (" + (devSaveIdx + 1) + "/" + saves.length + ")", saves[devSaveIdx]));
             chips(list, new String[] {"<", "Load save", ">"}, -1, i -> {
                 if (i == 0) {
                     devSaveIdx = (devSaveIdx + saves.length - 1) % saves.length;

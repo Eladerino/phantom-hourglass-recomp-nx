@@ -65,11 +65,23 @@ void story_saves() {
     s.sandbox_saves = {"01: Mercay Island", "07: Temple of Wind / before boss (Cyclok)", "25: Oshus's House"};
     CHECK(row_shown(kSandboxSaves, s));
     RowView v = row(kSandboxSaves, s);
-    CHECK(v.choices.size() == 4 && v.choices[1] == "01: Mercay Island (1/3)" && v.enabled == std::vector<bool>({true, true, true, true}));
+    CHECK(v.choices.size() == 4 && v.choices[1] == "1 / 3" && v.enabled == std::vector<bool>({true, true, true, true}));
+    CHECK(v.label == "Story saves");
+    CHECK(!row_shown(kSandboxFile1, s));  // (no file lines given: no lines)
+    s.sandbox_save_files = {{"File 1: Mercay Island", "File 2: Mercay Island, before setting sail"},
+                            {"File 1: Temple of Wind", "File 2: Temple of Wind, before boss (Cyclok)"},
+                            {"File 1: Oshus's House", ""}};
     CHECK(choose(kSandboxSaves, 0, s) == Action::Changed && s.sandbox_pick == 2);  // (< from the first: the last)
     CHECK(choose(kSandboxSaves, 2, s) == Action::Changed && s.sandbox_pick == 0);
     CHECK(choose(kSandboxSaves, 2, s) == Action::Changed && s.sandbox_pick == 1);
-    CHECK(row(kSandboxSaves, s).choices[1] == "07: Temple of Wind / before boss (Cyclok) (2/3)");
+    CHECK(row(kSandboxSaves, s).choices[1] == "2 / 3");
+    CHECK(row_shown(kSandboxFile1, s) && row_shown(kSandboxFile2, s));
+    CHECK(row(kSandboxFile1, s).choices == std::vector<std::string>({"File 1: Temple of Wind"}) && row(kSandboxFile1, s).label.empty());
+    CHECK(row(kSandboxFile2, s).choices[0] == "File 2: Temple of Wind, before boss (Cyclok)");
+    CHECK(choose(kSandboxFile2, 0, s) == Action::LoadSandboxSave);  // (a file's line loads the save too)
+    s.sandbox_pick = 2;
+    CHECK(row_shown(kSandboxFile1, s) && !row_shown(kSandboxFile2, s));  // (no second file: no line)
+    s.sandbox_pick = 1;
     CHECK(choose(kSandboxSaves, 3, s) == Action::LoadSandboxSave && s.action == Action::LoadSandboxSave);
     CHECK(choose(kSandboxSaves, 1, s) == Action::LoadSandboxSave);  // (the name loads too)
     State only;  // (story saves but no 100% save: the sandbox row says to pick one)
