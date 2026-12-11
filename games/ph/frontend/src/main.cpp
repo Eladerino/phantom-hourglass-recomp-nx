@@ -3625,7 +3625,7 @@ int main(int argc, char** argv) {
             }
             shared.sandboxed = save_sink.sandboxed();
             // (the temple floors reached belong to the save: the sandbox's are kept apart from the player's)
-            ph::temple::set_dir(on ? data_dir / "dev" : data_dir);
+            ph::temple::set_dir(on ? data_dir / "dev" : data_dir, on);  // (the sandbox: every floor on offer)
             shared.say(on ? (sandbox_file.empty() ? std::string("Dev sandbox on: the dev save (your own save is not touched)")
                                                 : "Dev sandbox on: " + sandbox_label + " (pick File 1 or 2)")
                           : "Dev sandbox off: back on your own save", 4000);
