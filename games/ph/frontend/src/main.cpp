@@ -1162,12 +1162,12 @@ public:
         // (developer: where Link is, for the debug overlay and the warp; dev_menu.hpp)
         ntr::game::dev_tools()->frame([this](uint32_t a) { return rt_->peek32(a); });
         // The temple's crest door: the Sea Chart up there takes the crest when the DS is closed (ph_crest.hpp), so the
-        // lid is closed and opened for the player the moment it comes up.
+        // lid is closed and opened for the player once a chart is fully in view.
         if (crest_.step(ph::crest::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
                                         ph::warp::current_map(), s_.europe))) {
             std::fprintf(stderr, "crest: a sea chart is open at the crest door: closing the lid (frame %llu)\n",
                          (unsigned long long)f);
-            ntr::pulse_lid_close();
+            ntr::pulse_lid_close(ph::crest::kLidFrames);
         }
         if (const uint32_t picker = ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, live ? held | pressed : 0u))
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)

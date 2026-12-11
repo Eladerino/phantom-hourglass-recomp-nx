@@ -189,7 +189,7 @@ See [the complete build guide](scripts/README.md) for setup, packaging, ROM sele
 ## Controls
 
 **PC:** mouse is the stylus. Arrows = D-pad, X/Z/S/A = A/B/X/Y, Q/W = L/R, Enter/Right Shift = Start/Select.
-M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shout are different sounds to the game: Eddo's Salvage Arm wants a shout), C = close and open the lid (a tap; hold it to keep the DS shut, the menu's Game page has "DS lid: Close and open" too: at the Temple of the Ocean King's crest door, opening the Southwestern sea chart from the Sea Chart closes and opens the lid by itself, which stamps the crest). F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
+M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shout are different sounds to the game: Eddo's Salvage Arm wants a shout), C = close and open the lid (a tap; hold it to keep the DS shut, the menu's Game page has "DS lid: Close and open" too: at the Temple of the Ocean King's crest door, opening the Southwestern sea chart from the Sea Chart closes the lid for a second by itself once the chart is in view, which stamps the crest). F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
 Tab/F2 switch screens, F11 fullscreen, \` (hold) fast-forward. Gamepads work too.
 
 **Gamepad (PC and Android):** see Features for Link's moves, the pointer and Item aiming (right stick, RT, LT). Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown, R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
