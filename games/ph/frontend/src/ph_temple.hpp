@@ -14,7 +14,8 @@
 namespace ph::temple {
 
 // Where the floors reached are kept (the data folder; the dev sandbox's own folder while it is on); loads them.
-void set_dir(const std::filesystem::path& dir);
+// all_floors (the dev sandbox): every floor is offered, as if each had been reached.
+void set_dir(const std::filesystem::path& dir, bool all_floors = false);
 
 // Once a frame (game thread): reads where Link is (peek32 reads the game's memory) and takes the DS buttons held
 // (L chooses the floor while the picker is shown). Returns the buttons the game must not see this frame.

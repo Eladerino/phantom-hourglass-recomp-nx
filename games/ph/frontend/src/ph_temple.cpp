@@ -16,6 +16,10 @@ namespace {
 
 constexpr int32_t kTempleCourse = 37;  // dngn_main: the temple's floors (one map each)
 constexpr int32_t kLobbyCourse = 38;   // dngn_main_f: the lobby
+// The temple's floors: 1F (map 0) to B18. Each floor's stairs down arrive at the next floor's entrance 0 (the ROM's
+// exit tables, Map/dngn_main/mapNN.bin: every floor's exit down leads to map NN+1 entrance 0).
+constexpr int kLastFloor = 18;
+constexpr int kStairsEntrance = 0;
 using ph::kMapManager;
 
 std::mutex g_mutex;
@@ -100,7 +104,7 @@ extern "C" int ph_find_exit(NtrCpu* c) {
 
 namespace ph::temple {
 
-void set_dir(const std::filesystem::path& dir) {
+void set_dir(const std::filesystem::path& dir, bool all_floors) {
     std::lock_guard<std::mutex> lock(g_mutex);
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);  // (the dev sandbox's folder may not be there yet)
@@ -111,6 +115,8 @@ void set_dir(const std::filesystem::path& dir) {
     int map = 0, entrance = 0;
     while (f >> map >> entrance)
         if (map >= 0 && map < 256 && entrance >= 0 && entrance < 256) g_floors[map] = entrance;
+    if (all_floors)  // (the dev sandbox: any floor, from any story save; arriving by the stairs from the floor above)
+        for (int map = 0; map <= kLastFloor; map++) g_floors[map] = kStairsEntrance;
 }
 
 uint32_t frame(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held) {
