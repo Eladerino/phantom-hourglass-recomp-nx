@@ -39,6 +39,7 @@
 #include "pc_launcher.hpp"
 #include "vehicle_binds.hpp"
 #include "pc_updater.hpp"
+#include "save_pack.hpp"
 #include "suite_settings.hpp"
 #ifdef NTR_PC_CLANG
 #include "pc_optimizer.hpp"
@@ -63,6 +64,7 @@ namespace fs = std::filesystem;
 #ifdef _WIN32
 namespace ntr {
 std::string win_pick_rom(std::string& error);
+std::string win_pick_zip(std::string& error);
 std::string win_exe_path();
 }  // namespace ntr
 #endif
@@ -216,6 +218,25 @@ std::string pick_rom_dialog(std::string& error) {
     FILE* pipe = popen("zenity --file-selection --title=\"Select Nintendo DS ROM\" --file-filter=\"NDS ROMs (*.nds) | *.nds\" 2>/dev/null", "r");
     if (!pipe) {
         error = "No file picker available (install zenity or drag and drop the .nds file onto the window).";
+        return "";
+    }
+    char buf[4096] = {};
+    std::string out;
+    if (fgets(buf, sizeof(buf), pipe)) out = buf;
+    pclose(pipe);
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return out;
+#endif
+}
+
+// The dev sandbox's save pack (Settings > Advanced > Dev saves, save_pack.hpp): a .zip; "" when cancelled.
+std::string pick_save_pack_dialog(std::string& error) {
+#ifdef _WIN32
+    return ntr::win_pick_zip(error);
+#else
+    FILE* pipe = popen("zenity --file-selection --title=\"Select a save pack (.zip)\" --file-filter=\"Save pack (*.zip) | *.zip\" 2>/dev/null", "r");
+    if (!pipe) {
+        error = "No file picker available (install zenity).";
         return "";
     }
     char buf[4096] = {};
@@ -567,6 +588,10 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         {"Performance log", {"Off", "On"}, is_on(get("perf_log", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Advanced), "Write frame timing summary to log", "perf_log"},
         {"Frame pacing (session)", {"60 fps", "Unpaced"}, unpaced_run ? 1 : 0, {}, Kind::Stepper, int(Category::Advanced), "Testing only; not saved across restarts", "unpaced"},
     };
+    // The dev sandbox's story saves (save_pack.hpp): only with the Dev menu on; the games list them on their Dev page.
+    if (is_on(get("dev", "0")))
+        opts.push_back({"Dev saves", {"Import .zip"}, 0, {}, Kind::Action, int(Category::Advanced),
+                        "A save pack for the Dev menu's Story saves (both games)", "dev_saves_import"});
 
     // The vehicles with a controller and the keyboard (vehicle_input.hpp): each game's own; All games shows both.
     if (game_id.empty() || game_id == "st")
@@ -986,6 +1011,16 @@ int main(int argc, char* argv[]) {
 
             if (key == "unpaced") {
                 unpaced_run = (chosen == 1);
+            } else if (key == "dev_saves_import") {
+                std::string err;
+                const std::string zip = pick_save_pack_dialog(err);
+                if (!zip.empty()) {
+                    const ntr::dev::ImportResult r = ntr::dev::import_save_pack_zip(fs::u8path(zip), data_root / "games");
+                    if (!r.error.empty()) err = "Dev saves: " + r.error;
+                    else toast_msg = "Dev saves: " + std::to_string(r.ph) + " PH and " + std::to_string(r.st) + " ST story saves imported";
+                    std::fprintf(stderr, "dev saves: %s -> PH %d, ST %d %s\n", zip.c_str(), r.ph, r.st, r.error.c_str());
+                }
+                if (!err.empty()) toast_msg = err;
             } else if (key == "check_updates") {
                 start_update_check(true);
             } else if (key == "update_auto") {

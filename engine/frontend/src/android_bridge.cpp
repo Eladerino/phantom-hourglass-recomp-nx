@@ -321,6 +321,24 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeLoadTestState)(
     if (text) env->ReleaseStringUTFChars(name, text);
 }
 
+// The dev sandbox's story saves (dev/saves/): their labels, and starting the sandbox on one (by its place in the list).
+extern "C" JNIEXPORT jobjectArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSandboxSaves)(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+    jclass strCls = env->FindClass("java/lang/String");
+    jobjectArray arr = env->NewObjectArray(jsize(ntr::pad::sandbox_saves_list.size()), strCls, nullptr);
+    for (size_t i = 0; i < ntr::pad::sandbox_saves_list.size(); i++) {
+        jstring s = env->NewStringUTF(ntr::pad::sandbox_saves_list[i].c_str());
+        env->SetObjectArrayElement(arr, jsize(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeLoadSandboxSave)(JNIEnv*, jclass, jint index) {
+    std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+    ntr::pad::load_sandbox_save_req = int(index);
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpCourses)(JNIEnv* env, jclass) {
     std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
     jclass strCls = env->FindClass("java/lang/String");

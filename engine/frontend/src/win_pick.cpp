@@ -33,6 +33,27 @@ std::string win_pick_rom(std::string& error) {
     return out;
 }
 
+// UTF-8 path of the picked save pack (.zip, the dev sandbox's story saves: save_pack.hpp); "" when cancelled.
+std::string win_pick_zip(std::string& error) {
+    wchar_t file[4096] = L"";
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFilter = L"Save pack (*.zip)\0*.zip\0All files (*.*)\0*.*\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = DWORD(sizeof(file) / sizeof(file[0]));
+    ofn.lpstrTitle = L"Select a save pack (.zip) for the dev sandbox";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+    if (!GetOpenFileNameW(&ofn)) {
+        const DWORD code = CommDlgExtendedError();
+        if (code) error = "The file dialog failed (code " + std::to_string(code) + ").";
+        return "";
+    }
+    const int n = WideCharToMultiByte(CP_UTF8, 0, file, -1, nullptr, 0, nullptr, nullptr);
+    std::string out(n > 0 ? n - 1 : 0, '\0');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, file, -1, out.data(), n, nullptr, nullptr);
+    return out;
+}
+
 // UTF-8 path of the running exe.
 std::string win_exe_path() {
     wchar_t buf[4096];
