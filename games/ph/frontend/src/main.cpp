@@ -88,6 +88,7 @@
 #define PH_DATA_NAME "PhantomHourglass"
 #endif
 #include "ph_hooks.hpp"
+#include "ph_crest.hpp"
 #include "ph_temple.hpp"
 #include "ph_warp.hpp"  // (the Android menu's warp rows)
 #include "ph_text.hpp"
@@ -1085,6 +1086,14 @@ public:
         ntr::set_mic_shout(shout);  // (a shout comes first: the engine plays nothing else with it)
         // (developer: where Link is, for the debug overlay and the warp; dev_menu.hpp)
         ntr::game::dev_tools()->frame([this](uint32_t a) { return rt_->peek32(a); });
+        // The temple's crest door: the Sea Chart up there takes the crest when the DS is closed (ph_crest.hpp), so the
+        // lid is closed and opened for the player the moment it comes up.
+        if (crest_.step(ph::crest::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
+                                        ph::warp::current_map(), s_.europe))) {
+            std::fprintf(stderr, "crest: the Sea Chart is up at the crest door: closing the lid (frame %llu)\n",
+                         (unsigned long long)f);
+            ntr::pulse_lid_close();
+        }
         if (const uint32_t picker = ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, live ? held | pressed : 0u))
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)
         rt_->set_buttons(held, pressed);
@@ -1740,6 +1749,7 @@ private:
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
+    ph::crest::AutoLid crest_;      // the crest door's lid (ph_crest.hpp)
     bool on_boat_ = false;          // the ship's controls ran last frame
     bool boat_going_ = false;       // ...the lever as last read (for the debug log)
     uint32_t last_vb_ = 0;     // the ship's buttons last frame (the debug log: one line a Fire press)
