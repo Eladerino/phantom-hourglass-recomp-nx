@@ -6,6 +6,7 @@
 
 #include "game_builder.hpp"
 #include "game_info.hpp"
+#include "save_pack.hpp"
 
 static std::atomic<int> g_progress{0};
 
@@ -35,3 +36,14 @@ extern "C" JNIEXPORT jstring JNICALL NTR_JNI(GameBuilder, buildForGame)(JNIEnv* 
 }
 
 extern "C" JNIEXPORT jint JNICALL NTR_JNI(GameBuilder, progress)(JNIEnv*, jclass) { return g_progress; }
+
+// The launcher's Dev saves > Import .zip (the PC launcher's, save_pack.hpp): a save pack's story saves into
+// <games>/<ph|st>/dev/saves for the Dev menu. The message to show, either way.
+extern "C" JNIEXPORT jstring JNICALL NTR_JNI(GameBuilder, importSavePack)(JNIEnv* env, jclass, jstring zip,
+                                                                                    jstring games_dir) {
+    const ntr::dev::ImportResult r = ntr::dev::import_save_pack_zip(str(env, zip), str(env, games_dir));
+    const std::string m = !r.error.empty() ? "Dev saves: " + r.error
+                                           : "Dev saves: " + std::to_string(r.ph) + " PH and " + std::to_string(r.st) +
+                                                 " ST story saves imported";
+    return env->NewStringUTF(m.c_str());
+}

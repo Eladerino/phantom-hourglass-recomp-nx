@@ -34,7 +34,7 @@ import java.util.Locale;
  */
 public class NtrLauncherActivity extends Activity {
     private static final int PICK_ROM = 1, PICK_SAVE = 2, EXPORT_SAVE = 3, PICK_MODULE = 4, PICK_OLD_ROM = 5,
-            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7, PICK_TEST_STATE = 8;
+            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7, PICK_TEST_STATE = 8, PICK_SAVE_PACK = 9;
 
     private static final String MODULE_HELP = "The game is compiled from your ROM on this phone once, so nothing from "
             + "the game is downloaded. It takes a few minutes, once.";
@@ -246,6 +246,7 @@ public class NtrLauncherActivity extends Activity {
             }
             @Override public void onViewLog() { showLogDialog(); }
             @Override public void onImportTestState() { pick(PICK_TEST_STATE); }
+            @Override public void onImportSavePack() { pick(PICK_SAVE_PACK); }
             @Override public void onLaunchTestState(File stateFile) {
                 launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass)
                         .putExtra("dev", true)
@@ -374,6 +375,8 @@ public class NtrLauncherActivity extends Activity {
                     }
                 } else if (request == PICK_TEST_STATE) {
                     message = importTestState(uri);
+                } else if (request == PICK_SAVE_PACK) {
+                    message = importSavePack(uri);
                 } else message = exportSave(uri);
             } catch (IOException e) {
                 message = "That did not work: " + e.getMessage();
@@ -668,6 +671,27 @@ public class NtrLauncherActivity extends Activity {
         if (!tmp.renameTo(dest)) throw new IOException("cannot store the game module");
         GameBuilder.stamp(this, cfg);
         return "Game module ready (" + (dest.length() >> 20) + " MB). Press Start game.";
+    }
+
+    /** Dev saves > Import .zip: copied to the cache, then read by the builder library (save_pack.cpp, as on PC);
+     *  the saves land in files/games/<ph|st>/dev/saves for the Dev menu's Story saves. */
+    private String importSavePack(Uri uri) throws IOException {
+        // (the pack holds both games: it needs the suite's files/games/<ph|st>; a single-game app has no such folder)
+        if (!GameRegistry.of(this).isSuite()) return "Dev saves: import them in the Phantom Tracks app.";
+        final File zip = new File(getCacheDir(), "savepack.zip");
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(zip)) {
+            if (in == null) throw new IOException("cannot open the .zip");
+            final byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+        try {
+            return GameBuilder.importSavePack(cfg, zip, gameFiles().getParentFile());
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            zip.delete();
+        }
     }
 
     private String importTestState(Uri uri) throws IOException {
