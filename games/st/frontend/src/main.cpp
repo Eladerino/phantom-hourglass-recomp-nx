@@ -2852,6 +2852,9 @@ int main(int argc, char** argv) {
     args.options.save_data = read_file(save_path);
     args.options.console_name = "Link";
     args.options.language = resolve_language(settings.language, is_europe);
+    // Elad's performance patches (#138, #139), on by default:
+    args.options.spi_instant = true;  // touchscreen/mic SPI transfers complete at once
+    args.options.rtc_batch = 32, args.options.spu_batch = 8;  // fewer RTC/SPU scheduler events a frame
     args.options.fps_probe = fps_probe_arg;
     args.options.gx_probe = gx_probe_arg;
     args.options.gx_check = gx_check_arg;
