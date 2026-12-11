@@ -37,6 +37,7 @@
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
 #include "pc_launcher.hpp"
+#include "vehicle_binds.hpp"
 #include "pc_updater.hpp"
 #include "suite_settings.hpp"
 #ifdef NTR_PC_CLANG
@@ -472,7 +473,7 @@ bool is_on(const std::string& v) { return v == "1" || v == "on"; }
 std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std::string>& cfg,
                                                  const std::map<std::string, std::string>& shared_cfg,
                                                  bool unpaced_run, int scope,
-                                                 const std::string& update_status) {
+                                                 const std::string& update_status, const std::string& game_id = "") {
     using ntr::launcher::Category;
     using Kind = ntr::launcher::Option::Kind;
     auto get = [&](const char* k, const char* def) {
@@ -567,6 +568,13 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         {"Frame pacing (session)", {"60 fps", "Unpaced"}, unpaced_run ? 1 : 0, {}, Kind::Stepper, int(Category::Advanced), "Testing only; not saved across restarts", "unpaced"},
     };
 
+    // The vehicles with a controller and the keyboard (vehicle_input.hpp): each game's own; All games shows both.
+    if (game_id.empty() || game_id == "st")
+        opts.push_back({"Train controls", {"Off", "On"}, get("train_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
+                        int(Category::Controls), "Lever, switch and whistle on the controller and keys", "train_controls"});
+    if (game_id.empty() || game_id == "ph")
+        opts.push_back({"Ship controls", {"Off", "On"}, get("ship_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
+                        int(Category::Controls), "Go, stop, jump, cannon and view on the controller and keys", "ship_controls"});
     if (scope == 0 || scope == 1) {
         opts.push_back({"Join dual-screen 3D (PH test)", {"Off", "On"}, is_on(get("join_screens", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Game), "", "join_screens"});
     }
@@ -584,6 +592,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"interpolate", "0"}};
         case Category::Controls:
             return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"choice_select", "1"},
+                    {"train_controls", "1"}, {"ship_controls", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}};
@@ -859,20 +868,37 @@ int main(int argc, char* argv[]) {
                                     ? shared_cfg
                                     : ntr::suite_cfg::merged_for_game(shared_ini_path, game_inis[size_t(settings_scope - 1)]);
 
-        view.options = build_options(scoped_cfg, shared_cfg, unpaced_run, settings_scope, view.launcher_update_status);
+        view.options = build_options(scoped_cfg, shared_cfg, unpaced_run, settings_scope, view.launcher_update_status,
+                                     settings_scope == 0 ? std::string() : std::string(games[size_t(settings_scope - 1)].id));
         view.has_controls = true;
         view.buttons = ntr::default_button_map();
-        if (auto it = scoped_cfg.find("pad_map"); it != scoped_cfg.end() && !it->second.empty())
+        // On foot is one map for every game (shared.ini; before it had one, the scope's)
+        const auto& foot_cfg = shared_cfg.count("pad_map") ? shared_cfg : scoped_cfg;
+        if (auto it = foot_cfg.find("pad_map"); it != foot_cfg.end() && !it->second.empty())
             ntr::parse_pad_map(it->second, view.buttons);
-        if (auto it = scoped_cfg.find("key_map"); it != scoped_cfg.end() && !it->second.empty())
+        if (auto it = foot_cfg.find("key_map"); it != foot_cfg.end() && !it->second.empty())
             ntr::parse_key_map(it->second, view.buttons);
-        if (auto it = scoped_cfg.find("blow_key"); it != scoped_cfg.end() && !it->second.empty()) {
+        if (auto it = foot_cfg.find("blow_key"); it != foot_cfg.end() && !it->second.empty()) {
             const int sc = std::atoi(it->second.c_str());
             if (sc >= 0 && sc < 512) view.buttons.blow_key = sc;
         }
-        if (auto it = scoped_cfg.find("lid_key"); it != scoped_cfg.end() && !it->second.empty()) {
+        if (auto it = foot_cfg.find("lid_key"); it != foot_cfg.end() && !it->second.empty()) {
             const int sc = std::atoi(it->second.c_str());
             if (sc >= 0 && sc < 512) view.buttons.lid_key = sc;
+        }
+
+        // The Controller Mapping page's Train / Boat: Spirit Tracks's and Phantom Hourglass's own settings.ini.
+        view.vehicle_pages = false;
+        for (size_t gi = 0; gi < games.size(); gi++) {
+            const std::string gid = games[gi].id;
+            const int set = gid == "st" ? int(ntr::VehicleSet::Train) : gid == "ph" ? int(ntr::VehicleSet::Boat) : -1;
+            if (set < 0) continue;
+            view.vehicle_pages = true;
+            const auto gcfg = ntr::suite_cfg::load_ini(game_inis[gi]);
+            const ntr::VehicleSet vs = ntr::VehicleSet(set);
+            view.vehicle_binds[size_t(set)] = ntr::default_vehicle_binds(vs);
+            if (auto it = gcfg.find(ntr::vehicle_set_key(vs)); it != gcfg.end() && !it->second.empty())
+                ntr::parse_vehicle_binds(it->second, vs, view.vehicle_binds[size_t(set)]);
         }
 
         auto dev_it = active_merged.find("dev");
@@ -999,14 +1025,32 @@ int main(int argc, char* argv[]) {
             continue;
         }
         if (act == ntr::launcher::Action::ControlsChanged) {
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "pad_map",
-                                             ntr::pad_map_string(view.buttons));
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "key_map",
-                                             ntr::key_map_string(view.buttons));
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "blow_key",
-                                             std::to_string(view.buttons.blow_key));
-            ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "lid_key",
-                                             std::to_string(view.buttons.lid_key));
+            for (size_t gi = 0; gi < games.size(); gi++) {  // (the vehicles' buttons: their own game's file)
+                const std::string gid = games[gi].id;
+                const int set = gid == "st" ? int(ntr::VehicleSet::Train) : gid == "ph" ? int(ntr::VehicleSet::Boat) : -1;
+                if (set < 0) continue;
+                const ntr::VehicleSet vs = ntr::VehicleSet(set);
+                auto gcfg = ntr::suite_cfg::load_ini(game_inis[gi]);
+                const std::string want = ntr::vehicle_binds_string(view.vehicle_binds[size_t(set)], vs);
+                if (gcfg[ntr::vehicle_set_key(vs)] == want) continue;
+                gcfg[ntr::vehicle_set_key(vs)] = want;
+                ntr::suite_cfg::save_ini(game_inis[gi], gcfg);
+            }
+            {  // On foot: one map for every game, whatever the scope (shared.ini and each game's settings.ini)
+                const std::pair<const char*, std::string> foot[] = {
+                    {"pad_map", ntr::pad_map_string(view.buttons)},
+                    {"key_map", ntr::key_map_string(view.buttons)},
+                    {"blow_key", std::to_string(view.buttons.blow_key)},
+                    {"lid_key", std::to_string(view.buttons.lid_key)}};
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                for (const auto& [k, v] : foot) sh[k] = v;
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
+                for (const auto& gp : game_inis) {
+                    auto gc = ntr::suite_cfg::load_ini(gp);
+                    for (const auto& [k, v] : foot) gc[k] = v;
+                    ntr::suite_cfg::save_ini(gp, gc);
+                }
+            }
             continue;
         }
         if (act == ntr::launcher::Action::OpenFolder) {

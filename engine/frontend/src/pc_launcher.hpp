@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "button_map.hpp"
+#include "vehicle_binds.hpp"
 
 namespace ntr::launcher {
 
@@ -105,6 +107,11 @@ struct View {
     std::vector<Option> options;
     bool has_controls = false;
     ntr::ButtonMap buttons = ntr::default_button_map();
+    // The Controller Mapping page's vehicle pages beside On foot (vehicle_binds.hpp): the train's and the ship's
+    // buttons (index: ntr::VehicleSet), each kept in its own game's settings.ini. Shown when vehicle_pages is set.
+    bool vehicle_pages = false;
+    std::array<ntr::VehicleBinds, 2> vehicle_binds{ntr::default_vehicle_binds(ntr::VehicleSet::Train),
+                                                   ntr::default_vehicle_binds(ntr::VehicleSet::Boat)};
 
     // Suite mode fields
     std::vector<GameEntry> games;
@@ -179,11 +186,14 @@ private:
         int option_delta = 0;   // -1 / +1 for stepper or toggle
         int control_ds = -1;    // 0..11 DsButton
         int control_extra = -1; // 0 = blow_key, 1 = lid_key
-        int control_preset = -1; // 0=Nintendo, 1=Xbox, 2=DefaultKeys, 3=WasdKeys
+        int control_preset = -1; // 0=Nintendo, 1=Xbox, 2=DefaultKeys, 3=WasdKeys, 4=the vehicle's defaults
         int test_state = -1;    // index into view.test_states
         std::string text;
         bool enabled = true;
         bool primary = false;
+        // (after the rest: some stops are built with the fields in order)
+        int control_mode = -1;   // the mapping page's chips: 0 On foot, 1 Train, 2 Boat
+        int control_action = -1; // a vehicle action's row (vehicle_binds.hpp)
     };
 
     std::vector<Stop> layout(const View& view) const;
@@ -230,6 +240,12 @@ private:
     int listening_ds_ = -1;
     int listening_extra_ = -1;  // 0 = blow_key, 1 = lid_key
     bool listening_key_ = false;
+    int controls_mode_ = 0;      // the mapping page shown: 0 On foot, 1 Train, 2 Boat (vehicle set + 1)
+    int listening_action_ = -1;  // a vehicle action waiting for its button
+    std::string listen_note_;    // why the last button pressed for it was not taken
+    // A vehicle action takes the DS button a pad button / key is; false (and a note) for one that is no DS button.
+    bool bind_action_pad(View& view, int pad);
+    bool bind_action_key(View& view, int scancode);
     int stick_dx_ = 0, stick_dy_ = 0;
     uint64_t stick_next_ms_ = 0;
     bool keys_ = false;

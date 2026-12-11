@@ -70,13 +70,25 @@ if(WIN32)
 endif()
 add_test(NAME cpu_info COMMAND test_cpu_info)
 
-# Vehicle controls (frontend/src/touch_seq.hpp, vehicle_input.hpp): touch sequences and the input blend (no SDL needed).
+# Vehicle controls (frontend/src/touch_seq.hpp, vehicle_input.hpp, touch_zones.hpp): touch sequences, the input blend,
+# the touch zones (no SDL needed).
 add_executable(test_touch_seq ${NTR_ENGINE_DIR}/tests/test_touch_seq.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_touch_seq PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME touch_seq COMMAND test_touch_seq)
 add_executable(test_vehicle_input ${NTR_ENGINE_DIR}/tests/test_vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_vehicle_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME vehicle_input COMMAND test_vehicle_input)
+add_executable(test_touch_zones ${NTR_ENGINE_DIR}/tests/test_touch_zones.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_zones.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
+target_include_directories(test_touch_zones PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME touch_zones COMMAND test_touch_zones)
+
+# The train's controls (frontend/src/st_train.cpp): gears with the reverse detent, the queued switch, the whistle, the view.
+add_executable(test_train test_train.cpp ${NTR_GAME_DIR}/frontend/src/st_train.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_train PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME train COMMAND test_train)
+add_executable(test_vehicle_binds ${NTR_ENGINE_DIR}/tests/test_vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
+target_include_directories(test_vehicle_binds PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME vehicle_binds COMMAND test_vehicle_binds)
 # Item-aware aiming (frontend/src/stroke.hpp, item_aim.hpp): the pen's timing rules and each profile (no SDL needed).
 add_executable(test_stroke ${NTR_ENGINE_DIR}/tests/test_stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_stroke PRIVATE ${NTR_ENGINE_DIR}/frontend/src)

@@ -29,6 +29,8 @@ extern int FfccHudSides;
 // Where the game has its HUD (ntr::HudProfile): 1 the Menu button at the right, 2 clusters hanging from the top edge,
 // 4 the hearts at the top left show the HUD is up.
 extern int FfccHudProfile;
+// A cluster at a side edge in the middle band goes to that edge too (ntr::set_hud_edge_controls: a vehicle's controls).
+extern int FfccHudEdgeMid;
 // GPU3D.cpp: a full-screen viewport follows the scene's wide state each frame (VBlank).
 extern int FfccWideFollowScene;
 // Stable texture mapping: quads with texture coordinates no perspective transform fits are cut into a grid.

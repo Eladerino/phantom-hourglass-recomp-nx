@@ -36,7 +36,14 @@ extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change
 extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -1: no change
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
+extern std::atomic<int> train_opts;        // Spirit Tracks' Train controls (bits: 1 on, 2 reverse detent, 4 queued switches), or Phantom Hourglass's Ship controls (bit 1 on); -1: no change
 extern std::atomic<int> pad_play;          // Button actions (0 off, 1 on); -1: no change
+// The vehicle controls on the touch screen (touch_zones.hpp). The game sets the mode (ntr::VehicleMode, 0 none) every
+// frame; DsPad.java asks for it (nativeVehicleMode) and steps aside while it is set, so every finger is the game's.
+extern std::atomic<int> vehicle_mode;
+extern std::atomic<int> vehicle_scale;    // the drawn controls' size, percent (100 normal)
+extern std::atomic<int> vehicle_opacity;  // and how solid, percent
+extern std::atomic<int> vehicle_flags;    // bits: 1 the touch zones on, 2 classic stylus, 4 the throttle on the left
 extern std::atomic<int> aim_mode;  // Item aiming (0 Item-aware, 1 Classic pointer); -1: no change
 extern std::atomic<int> aim_speed;  // Aim speed (0..4); -1: no change
 extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no change
@@ -44,6 +51,10 @@ extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no chan
 extern std::mutex pad_map_mutex;
 extern std::string pad_map_text;
 extern std::atomic<bool> pad_map_new;
+// The vehicles' buttons from the phone's menu ("train_map", "boat_map" as in settings.ini; index: ntr::VehicleSet),
+// new when vehicle_map_new is set (under pad_map_mutex too).
+extern std::string vehicle_map_text[2];
+extern std::atomic<bool> vehicle_map_new[2];
 extern std::atomic<bool> unpaced;          // developer option (testing only): no 60 fps limit, no sound; not saved
 // The minimap (Android, landscape): the screen not shown, drawn small in this rectangle of the window (pixels; w 0: off).
 // DsPad.java places it (the bottom-left corner by default) and swaps the screens when it is tapped.

@@ -67,6 +67,21 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadPlay)(JNI
     ntr::pad::pad_play.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTrainOptions)(JNIEnv*, jclass, jint bits) {
+    ntr::pad::train_opts.store(bits & 7);
+}
+
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleMode)(JNIEnv*, jclass) {
+    return ntr::pad::vehicle_mode.load();
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetVehicleOverlay)(JNIEnv*, jclass, jint scale,
+                                                                                    jint opacity, jint flags) {
+    ntr::pad::vehicle_scale.store(scale >= 50 && scale <= 200 ? int(scale) : 100);
+    ntr::pad::vehicle_opacity.store(opacity >= 5 && opacity <= 100 ? int(opacity) : 60);
+    ntr::pad::vehicle_flags.store(flags & 7);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimMode)(JNIEnv*, jclass, jint v) {
     ntr::pad::aim_mode.store(v >= 0 && v <= 1 ? v : 0);
 }
@@ -87,6 +102,18 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIE
     }
     if (text) env->ReleaseStringUTFChars(map, text);
     ntr::pad::pad_map_new = true;
+}
+
+// The vehicles' buttons (GameMenu: "train_map" / "boat_map", as in settings.ini). set: ntr::VehicleSet (0 train, 1 boat).
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetVehicleMap)(JNIEnv* env, jclass, jint set, jstring map) {
+    if (set < 0 || set > 1) return;
+    const char* text = env->GetStringUTFChars(map, nullptr);
+    {
+        std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
+        ntr::pad::vehicle_map_text[set] = text ? text : "";
+    }
+    if (text) env->ReleaseStringUTFChars(map, text);
+    ntr::pad::vehicle_map_new[set] = true;
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFps)(JNIEnv*, jclass, jboolean on) {

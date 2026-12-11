@@ -541,6 +541,36 @@ final class GameMenu {
      * The pad editor: a controller's buttons, as a preset (Nintendo: by position; Xbox: by label) or one DS button at
      * a time (tap it, then press the controller button it becomes). The same map as the PC's Buttons menu.
      */
+    /** The train's settings to the game (NativeInput.nativeSetTrainOptions), as saved. */
+    // The touch controls' settings, one vehicle's words (DsPad's prefs: the same for both games).
+    private void vehicleTouchToggles(LinearLayout list, String who, String touchHelp, String byHand, String leftHelp) {
+        toggle(list, who + ": touch controls", touchHelp, prefs.getBoolean("vehicle_touch", true), on -> {
+            prefs.edit().putBoolean("vehicle_touch", on).apply();
+            pad.sendVehicleOverlay();
+        });
+        toggle(list, who + ": classic stylus", "With the touch controls, the touch screen is the stylus as on the DS "
+                + byHand + "; the drawn controls still work beside it.",
+                prefs.getBoolean("classic_stylus", false), on -> {
+                    prefs.edit().putBoolean("classic_stylus", on).apply();
+                    pad.sendVehicleOverlay();
+                });
+        toggle(list, who + ": throttle on the left", leftHelp, prefs.getBoolean("throttle_left", false), on -> {
+            prefs.edit().putBoolean("throttle_left", on).apply();
+            pad.sendVehicleOverlay();
+        });
+    }
+
+    // Phantom Hourglass's Ship controls (bit 1 on), through the same call as the train's (the game knows its own).
+    static void sendShipOptions(SharedPreferences prefs) {
+        NativeInput.nativeSetTrainOptions(prefs.getBoolean("ship_controls", true) ? 1 : 0);
+    }
+
+    static void sendTrainOptions(SharedPreferences prefs) {
+        NativeInput.nativeSetTrainOptions((prefs.getBoolean("train_controls", true) ? 1 : 0)
+                | (prefs.getBoolean("reverse_detent", true) ? 2 : 0)
+                | (prefs.getBoolean("queued_switches", true) ? 4 : 0));
+    }
+
     private void padEditor(LinearLayout list) {
         final PadMap map = PadMap.parse(prefs.getString(PadMap.PREF, null));
         section(list, "Controller buttons");
@@ -549,6 +579,43 @@ final class GameMenu {
                     prefs.edit().putBoolean("pad_play", on).apply();
                     NativeInput.nativeSetPadPlay(on);
                 });
+        if (cfg.trainControls) {
+            toggle(list, "Train: controller controls", "On the train the buttons under Train buttons below (the "
+                    + "D-pad's Up and Down, Left and Right and X at first) move the lever, slide the rail switch and "
+                    + "pull the whistle; the triggers change gear too and the right stick looks around.",
+                    prefs.getBoolean("train_controls", true), on -> {
+                        prefs.edit().putBoolean("train_controls", on).apply();
+                        sendTrainOptions(prefs);
+                    });
+            toggle(list, "Train: stop before reverse", "Stepping down stops at Stop; one more press a moment later "
+                    + "reverses, so braking never slips into reverse.",
+                    prefs.getBoolean("reverse_detent", true), on -> {
+                        prefs.edit().putBoolean("reverse_detent", on).apply();
+                        sendTrainOptions(prefs);
+                    });
+            toggle(list, "Train: choose the switch ahead", "Left or Right before a fork picks its branch; the switch "
+                    + "is slid when it comes up (USA release; elsewhere at once).",
+                    prefs.getBoolean("queued_switches", true), on -> {
+                        prefs.edit().putBoolean("queued_switches", on).apply();
+                        sendTrainOptions(prefs);
+                    });
+            vehicleTouchToggles(list, "Train", "On the train a throttle rail, a whistle and the switch's arrows "
+                    + "are drawn over the picture; tap the view to tap the game (the cannon), drag it to look around. "
+                    + "Every finger works at once. Off: the on-screen pad as everywhere else.",
+                    "(the lever and the cord by hand)", "The throttle rail on the left side, the whistle and the "
+                    + "switch on the right.");
+        }
+        if (cfg.boatControls) {
+            toggle(list, "Ship: controller controls", "At sea the buttons under Ship buttons below (the D-pad's Up "
+                    + "and Down, then the face buttons) go and stop, jump, fire the cannon and open the sea "
+                    + "chart; the triggers go and stop too, the right stick looks around, the left stick moves the "
+                    + "cannon's sight and the fire button shoots there. Only at sea: on foot the controls are as before. On the touch screen the ship is the game's own: its lever, Jump and Route, a tap on "
+                    + "the sea fires.",
+                    prefs.getBoolean("ship_controls", true), on -> {
+                        prefs.edit().putBoolean("ship_controls", on).apply();
+                        sendShipOptions(prefs);
+                    });
+        }
         list.addView(label("Controls", "Auto: a controller in use brings the pointer for menus and hides the on-screen "
                 + "buttons; a touch brings them back. Controller: always (Select + Start opens this menu). Touch: never."));
         chips(list, new String[] {"Auto", "Controller", "Touch"}, prefs.getInt("pad_mode", 0), i -> {
@@ -586,10 +653,69 @@ final class GameMenu {
             final int ds = i;
             row(list, PadMap.DS_NAMES[i] + ":  " + PadMap.label(map.pad[i]), () -> capturePad(map, ds));
         }
+        vehicleButtons(list, map);
+    }
+
+    /**
+     * The vehicle's own buttons (the PC launcher's Controller Mapping, its Train / Boat page): which controller button
+     * each of its actions is while the player drives it - its own, apart from the DS buttons above (On foot).
+     */
+    private void vehicleButtons(LinearLayout list, PadMap map) {
+        final int set = cfg.trainControls ? VehicleMap.TRAIN : cfg.boatControls ? VehicleMap.BOAT : -1;
+        if (set < 0) return;
+        final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
+        section(list, set == VehicleMap.TRAIN ? "Train buttons" : "Ship buttons");
+        // (the game's name: the last line of its title, from the game's own config)
+        final String game = cfg.title.substring(cfg.title.lastIndexOf('\n') + 1);
+        list.addView(label(set == VehicleMap.TRAIN ? "On the train" : "On the ship",
+                set == VehicleMap.TRAIN
+                        ? game + ": while the train runs these buttons are its own, whatever they are on foot; "
+                        + "the rest work as on foot. The triggers move the lever too, the right stick looks around. "
+                        + "Tap one to change it."
+                        : game + ": while the ship sails these buttons are its own, whatever they are on foot; "
+                        + "the rest work as on foot. The triggers go and stop too, the right stick looks around, the "
+                        + "pointer and A fire where it points. Tap one to change it."));
+        for (int i = 0; i < vm.count(); i++) {
+            final int action = i;
+            row(list, vm.label(i) + ":  " + PadMap.label(vm.pad[i]), () -> captureVehicle(vm, action));
+        }
+        row(list, "Reset " + (set == VehicleMap.TRAIN ? "train" : "ship") + " buttons", () -> {
+            vm.reset();
+            saveVehicleMap(vm);
+        });
+    }
+
+    private void saveVehicleMap(VehicleMap vm) {
+        prefs.edit().putString(VehicleMap.pref(vm.set), vm.toString()).apply();
+        NativeInput.nativeSetVehicleMap(vm.set, vm.toString());
+        refresh();
+    }
+
+    /** Waits for the controller button the action becomes; Cancel leaves it as it was. */
+    private void captureVehicle(VehicleMap vm, int action) {
+        final AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(vm.label(action))
+                .setMessage("Press the controller button for " + vm.label(action) + ".\n\n"
+                        + "Another action that had it swaps places with this one.")
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && !event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD)) return false;
+            if (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0) return true;
+            final String id = PadMap.fromKeyCode(keyCode);
+            if (id == null) return true;  // (not one that can be bound: keep waiting)
+            vm.bind(action, id);
+            d.dismiss();
+            saveVehicleMap(vm);
+            return true;
+        });
+        dialog.show();
     }
 
     private void savePadMap(PadMap map) {
         prefs.edit().putString(PadMap.PREF, map.toString()).apply();
+        // (On foot: one map for every game)
+        ScopedPrefs.putEveryGame(activity, GameRegistry.of(activity), PadMap.PREF, map.toString());
         NativeInput.nativeSetPadMap(map.toString());
         refresh();
     }

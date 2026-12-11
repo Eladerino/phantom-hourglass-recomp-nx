@@ -74,6 +74,13 @@ final class ScopedPrefs {
         prefsForScope(ctx, registry, scope).edit().putString(key, val).apply();
     }
 
+    /** A setting every game shares whatever the scope (the On foot controller map): the shared store and each game's. */
+    static void putEveryGame(Context ctx, GameRegistry registry, String key, String val) {
+        ctx.getSharedPreferences(SHARED_PREFS, Context.MODE_PRIVATE).edit().putString(key, val).apply();
+        for (GameConfig g : registry.games())
+            ctx.getSharedPreferences(g.prefsName, Context.MODE_PRIVATE).edit().putString(key, val).apply();
+    }
+
     static void restoreCategoryDefaults(Context ctx, GameRegistry registry, int scope, int category,
                                         boolean gpuDefault) {
         final SharedPreferences sh = ctx.getSharedPreferences(SHARED_PREFS, Context.MODE_PRIVATE);
