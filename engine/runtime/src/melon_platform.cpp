@@ -26,7 +26,11 @@ std::atomic<bool> g_lid_closed{false};
 }
 void set_mic_blow(bool on) { g_mic_blow.store(on, std::memory_order_relaxed); }
 void set_render_timing(bool on) { melonDS::FfccRenderTiming = on ? 1 : 0; }
+#ifndef __SWITCH__
 void set_hud_edge_controls(bool on) { melonDS::FfccHudEdgeMid = on ? 1 : 0; }
+#else
+void set_hud_edge_controls(bool) {}  // (FfccHudEdgeMid lives in GPU2D_OpenGL.cpp, not built on Switch: no HUD moves)
+#endif
 bool mic_blow() { return g_mic_blow.load(std::memory_order_relaxed); }
 void set_mic_sample(bool on) { g_mic_sample.store(on, std::memory_order_relaxed); }
 bool mic_sample_active() { return g_mic_sample.load(std::memory_order_relaxed); }
