@@ -23,6 +23,12 @@ add_test(NAME stroke COMMAND test_stroke)
 add_executable(test_item_aim ${NTR_ENGINE_DIR}/tests/test_item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_item_aim PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME item_aim COMMAND test_item_aim)
+# The one-tap DS lid (runtime/src/lid_pulse.hpp): a pulse's length, repeated taps, the held lid alongside.
+add_executable(test_lid_pulse ${NTR_ENGINE_DIR}/tests/test_lid_pulse.cpp)
+target_include_directories(test_lid_pulse PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+find_package(Threads REQUIRED)
+target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
+add_test(NAME lid_pulse COMMAND test_lid_pulse)
 
 add_executable(test_suite_launcher
   ${NTR_ENGINE_DIR}/tests/test_suite_launcher.cpp

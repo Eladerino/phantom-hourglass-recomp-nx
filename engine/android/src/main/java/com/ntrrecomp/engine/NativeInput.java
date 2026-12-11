@@ -21,6 +21,8 @@ public final class NativeInput {
 
     /** The Lid button: the DS closed (on) or open. */
     public static native void nativeSetLid(boolean closed);
+    /** A tap of the lid: the DS shut for a moment (half a second) and opened again, which wakes it if it slept. */
+    public static native void nativePulseLid();
 
     /** Which screen(s) to show: SCREEN_TOUCH, SCREEN_TOP or SCREEN_BOTH. */
     public static native void nativeShowScreen(int screen);

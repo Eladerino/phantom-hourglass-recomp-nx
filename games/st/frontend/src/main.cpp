@@ -2,7 +2,7 @@
 //
 // One window showing one DS screen at a time (the touch screen by default), scaled to fit at the DS's aspect ratio
 // (black bars, never cropped). The mouse or a finger is the stylus. Microphone: hold M (or click the right stick) for
-// generated noise, or N / BLOW for the bundled blow sample. Lid: hold C to close the DS. F1 or Esc opens the menu (PC);
+// generated noise, or N / BLOW for the bundled blow sample. Lid: tap C to close and open the DS (hold it to keep it shut). F1 or Esc opens the menu (PC);
 // the Android app has its own (StMenu).
 // Save states: 12 slots in <data>/states (slot-NN.state, .png both screens when taken, .txt when); F5 saves to the slot
 // chosen in the menu, F8 loads it. The cartridge save (the game's own saving) is never touched by them.
@@ -466,7 +466,7 @@ ntr::VideoSettings video_for(const Settings& s) {
 
 // ---- --input-script: scripted input and screenshots for unattended tests --------------------------------------------
 //   <frame> press A+Up [frames]   <frame> touch x,y [frames]   <frame> blow [frames]   <frame> shot file.png
-//   <frame> shout [frames]
+//   <frame> shout [frames]   <frame> lid [frames]   (the lid closed for that many frames, default 30, then open)
 //   <frame> savestate N   <frame> loadstate N   <frame> quit
 //   <frame> devstate save|load   (a dev state, dev_states.hpp: a quick save, and the newest one back)
 struct ScriptStep {
@@ -477,6 +477,7 @@ struct ScriptStep {
     bool quit = false;
     bool blow = false;  // the microphone hears blowing
     bool shout = false;  // ...or a shout
+    bool lid = false;  // the lid closed for `frames` frames (ntr::pulse_lid_close)
     int save_slot = 0, load_slot = 0;  // savestate N / loadstate N
     int sandbox = 0;  // sandbox on (1) / off (2): the dev sandbox (save_sink.hpp)
     int dev_state = 0;  // devstate save (1) / load (2): a dev state (dev_states.hpp)
@@ -512,6 +513,11 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
             s.sandbox = arg == "on" ? 1 : 2;
         } else if (cmd == "quit") {
             s.quit = true;
+        } else if (cmd == "lid") {
+            s.lid = true;
+            s.frames = ntr::kLidPulseFrames;
+            uint64_t frames;
+            if (ss >> frames) s.frames = frames;
         } else if (cmd == "blow" || cmd == "shout") {
             (cmd == "blow" ? s.blow : s.shout) = true;
             uint64_t frames;
@@ -767,6 +773,7 @@ public:
                 if (st.dev_state) s_.dev_state_req = st.dev_state;
                 if (!st.shot.empty()) shot(st.shot);
                 if (st.save_slot) s_.state_save = st.save_slot;
+                if (st.lid) ntr::pulse_lid_close(int(std::min<uint64_t>(st.frames, 36000)));
                 if (st.load_slot) s_.state_load = st.load_slot;
             }
             if (f >= st.frame && f < st.frame + st.frames) {
@@ -3059,6 +3066,10 @@ int main(int argc, char** argv) {
         settings.language = ms.language;
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
+        if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
+            menu.open = false;
+            ntr::pulse_lid_close();
+        }
         if (r == ntr::MenuResult::MinimapEdit && settings.minimap && settings.layout != Layout::Both) {
             menu.open = false;  // (back to the game, held, the minimap lit: minimap_draw.hpp)
             map_before = settings.map_place;
@@ -3426,6 +3437,10 @@ int main(int argc, char** argv) {
 #endif
                     if (!(on_train && ntr::vehicle_key_bits(settings.train_binds, ntr::VehicleSet::Train, k)))
                         shared.pressed |= key_bit(settings.buttons, k);  // (on the train: the train's)
+                    // The Lid key: a tap closes and opens the DS (a tap shorter than a frame would be lost to the
+                    // held-key check below); held longer, it stays shut until let go.
+                    if (settings.buttons.lid_key > 0 && int(k) == settings.buttons.lid_key && !menu_open)
+                        ntr::pulse_lid_close();
                     bool layout_video = false;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
@@ -3581,7 +3596,7 @@ int main(int argc, char** argv) {
             }
         }
         shared.flute_pipe = pipe;
-        // The lid: closed while Lid key is held (or the pad's Lid button is on).
+        // The lid: closed while the Lid key is held (or the pad's Lid button is on); a tap's pulse is the runtime's.
         ntr::set_lid_closed((!menu_open && settings.buttons.lid_key > 0 && keys[settings.buttons.lid_key]) ||
                             ntr::pad::lid.load());
         // Choices from the Android app's on-screen pad and menu.

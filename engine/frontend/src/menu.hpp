@@ -68,7 +68,8 @@ struct MenuState {
 };
 
 enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,
-                        MinimapEdit, FluteSong };  // (MinimapEdit: "Move and resize minimap", the menu closes into that mode)
+                        MinimapEdit, FluteSong,  // (MinimapEdit: "Move and resize minimap", the menu closes into that mode)
+                        PulseLid };   // (PulseLid: "DS lid: Close and open", the menu closes and the lid is tapped)
 
 class Menu {
 public:

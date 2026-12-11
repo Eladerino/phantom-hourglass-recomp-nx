@@ -13,6 +13,18 @@ add_executable(test_input ${NTR_ENGINE_DIR}/tests/test_input.cpp)
 target_include_directories(test_input PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME input COMMAND test_input)
 
+# The one-tap lid (runtime/src/lid_pulse.hpp): a pulse's length, repeated taps, the held lid alongside.
+add_executable(test_lid_pulse ${NTR_ENGINE_DIR}/tests/test_lid_pulse.cpp)
+target_include_directories(test_lid_pulse PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+find_package(Threads REQUIRED)
+target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
+add_test(NAME lid_pulse COMMAND test_lid_pulse)
+
+# The temple's crest door: the lid closed for the player when a sea chart is opened there (frontend/src/ph_crest.hpp).
+add_executable(test_crest test_crest.cpp)
+target_include_directories(test_crest PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME crest COMMAND test_crest)
+
 # Local offline achievements evaluator & persistence (RetroAchievements set #14323).
 if(TARGET SDL3::Headers)
 add_executable(test_achievements test_achievements.cpp ${NTR_GAME_DIR}/frontend/src/achievements.cpp)
