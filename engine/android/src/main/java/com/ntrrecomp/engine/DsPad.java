@@ -188,6 +188,7 @@ public final class DsPad extends View {
 
     void cycleOpacity() {
         prefs.edit().putInt("opacity", (prefs.getInt("opacity", 1) + 1) % OPACITY.length).apply();
+        sendVehicleOverlay();
         invalidate();
     }
 
@@ -198,6 +199,7 @@ public final class DsPad extends View {
 
     void cycleSize() {
         prefs.edit().putInt("size", (prefs.getInt("size", 1) + 1) % SIZE.length).apply();
+        sendVehicleOverlay();
         invalidate();
     }
 
@@ -371,6 +373,26 @@ public final class DsPad extends View {
     private final RectF[] fluteSongRects = {
             new RectF(), new RectF(), new RectF(), new RectF(), new RectF()
     };
+    // The vehicle controls (the train, the ship): while the game is in a vehicle and its touch controls are on, the
+    // game draws its own (touch_zones.hpp) and takes every finger, so this view steps aside but for the menu and tools.
+    private boolean vehicleActive;
+    private static final int VEHICLE_TRAIN = 4;  // ntr::VehicleMode::Train: the one vehicle with on-screen touch controls
+                                                 // (vehicle_touch_controls; the ship's are the game's own)
+
+    /** The vehicle's touch controls are in use (a vehicle, the setting on, Controls not set to Controller). */
+    private boolean vehicleTouch(int vehicleMode) {
+        return vehicleMode == VEHICLE_TRAIN && prefs.getBoolean("vehicle_touch", true) && mode != 1;
+    }
+
+    /** The vehicle's touch controls' settings to the game: the controls' size and opacity (the same as this view's),
+     *  the classic stylus, the throttle's side. */
+    void sendVehicleOverlay() {
+        NativeInput.nativeSetVehicleOverlay(Math.round(sizeScale() * 100), Math.round(opacity() * 100),
+                (prefs.getBoolean("vehicle_touch", true) ? 1 : 0)
+                        | (prefs.getBoolean("classic_stylus", false) ? 2 : 0)
+                        | (prefs.getBoolean("throttle_left", false) ? 4 : 0));
+    }
+
     private static final String[] SONG_LABELS = {"Awakening", "Healing", "Birds", "Light", "Discovery"};
 
     // The minimap as drawn now: its place, slid up above a text box.
@@ -385,6 +407,12 @@ public final class DsPad extends View {
             final boolean h = NativeInput.nativeMapHidden();
             final int dy = NativeInput.nativeMapOffset();
             final boolean f = NativeInput.nativeFluteActive();
+            final boolean v = vehicleTouch(NativeInput.nativeVehicleMode());
+            if (v != vehicleActive) {
+                vehicleActive = v;
+                if (v) releaseAll();  // (a control held as the vehicle starts: let go, the game has the fingers now)
+                invalidate();
+            }
             if (h != mapHidden || dy != mapDy || f != fluteActive) {
                 mapHidden = h;
                 mapDy = dy;
@@ -452,7 +480,8 @@ public final class DsPad extends View {
     }
 
     private boolean visible(Control c) {
-        if (fluteActive && c.tool != TOOL_MENU && c.tool != TOOL_MIC && c.tool != TOOL_MIC_SAMPLE && c.tool != TOOL_TOP)
+        if ((fluteActive || vehicleActive) && c.tool != TOOL_MENU && c.tool != TOOL_MIC && c.tool != TOOL_MIC_SAMPLE
+                && c.tool != TOOL_TOP)
             return false;
         if (c.kind == KIND_MAP) return mapShown(c) && !mapHidden;
         if (c.tool == TOOL_MAP && portrait()) return false;  // (portrait shows both screens: no minimap)

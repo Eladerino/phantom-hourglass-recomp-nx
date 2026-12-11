@@ -46,6 +46,7 @@ public final class PhApplication extends NtrApplication {
                 .moduleLibName("libph_game.so")
                 .builderLibName("phbuild")
                 .europeGameCode("AZEP")
+                .boatControls(true)
                 .gpuDefault(true)
                 .romGroups(KNOWN)
                 .allReleasesLabel("USA or Europe, clean or patched")

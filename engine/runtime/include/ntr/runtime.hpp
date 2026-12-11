@@ -224,6 +224,10 @@ void set_mic_blow(bool on);
 // The frame timing log (the frontend's Performance log): measure the CPU time melonDS's renderers take each frame
 // (Frame::render_ms). Off by default: a few hundred clock reads a frame.
 void set_render_timing(bool on);
+// Widescreen with the HUD at the sides: a cluster at a side edge half way down the touch screen goes to that edge too
+// (a vehicle's controls - Phantom Hourglass's Go / Stop lever; never on foot, where such sprites are the scene's).
+// From the game thread (Host::on_frame), which also draws.
+void set_hud_edge_controls(bool on);
 bool mic_blow();
 // Play the embedded blow sample while held (separate from generated noise for shout interactions).
 void set_mic_sample(bool on);

@@ -76,6 +76,8 @@ public final class GameConfig {
 
     public final String micSampleLabel;
     public final String buttonActionsHelp;
+    public final boolean boatControls;   // the game has a ship (Phantom Hourglass): its buttons are shown
+    public final boolean trainControls;  // the game has a train (Spirit Tracks): its controls' settings are shown
     public final String openglNote;
     public final String wideHelp;
 
@@ -125,6 +127,8 @@ public final class GameConfig {
 
         this.micSampleLabel = b.micSampleLabel;
         this.buttonActionsHelp = b.buttonActionsHelp;
+        this.trainControls = b.trainControls;
+        this.boatControls = b.boatControls;
         this.openglNote = b.openglNote;
         this.wideHelp = b.wideHelp;
 
@@ -233,6 +237,8 @@ public final class GameConfig {
 
         private String micSampleLabel = "Blow sample button";
         private String buttonActionsHelp = "";
+        private boolean trainControls = false;
+        private boolean boatControls = false;
         private String openglNote = "";
         private String wideHelp = "With OpenGL or Compute, shows more of the world at the sides.";
 
@@ -281,6 +287,8 @@ public final class GameConfig {
 
         public Builder micSampleLabel(String v) { micSampleLabel = v; return this; }
         public Builder buttonActionsHelp(String v) { buttonActionsHelp = v; return this; }
+        public Builder trainControls(boolean v) { trainControls = v; return this; }
+        public Builder boatControls(boolean v) { boatControls = v; return this; }
         public Builder openglNote(String v) { openglNote = v; return this; }
         public Builder wideHelp(String v) { wideHelp = v; return this; }
 

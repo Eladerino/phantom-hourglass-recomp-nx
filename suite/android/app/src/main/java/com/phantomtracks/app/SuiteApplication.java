@@ -53,6 +53,7 @@ public final class SuiteApplication extends NtrApplication {
     protected GameConfig createGameConfig() {
         return new GameConfig.Builder()
                 .gameId("ph")
+                .boatControls(true)
                 .accentColor(0xFF22B8CF)
                 .mainLibName("ph_main")
                 .builderLibName("ntrbuild")
@@ -150,6 +151,7 @@ public final class SuiteApplication extends NtrApplication {
                         + "direction rolls, B swings the sword. On the game's screens, in a conversation and on the train, the "
                         + "D-pad or stick moves a pointer: A touches there (hold to drag), B taps the back arrow. Works with a "
                         + "controller and the on-screen buttons. (A ROM with a D-pad patch keeps its own.)")
+                .trainControls(true)
                 .openglNote("Compute draws the game at higher resolution with accurate 3D. OpenGL is much faster on older "
                         + "phones. Software uses the DS's native picture.")
                 .wideHelp("With OpenGL or Compute, shows more of the world at the sides.")

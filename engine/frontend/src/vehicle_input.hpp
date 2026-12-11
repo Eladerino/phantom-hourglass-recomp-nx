@@ -18,6 +18,10 @@ enum class VehicleMode : uint8_t {
     Map,          // the sea chart or the rail map is open: the stylus draws the route, as on the DS
 };
 const char* vehicle_mode_name(VehicleMode m);
+// The vehicle has on-screen touch controls of its own (touch_zones.hpp): the train only. The ship's controls are the
+// game's own touch controls (its lever, Jump and Route buttons, a tap on the sea fires), so at sea the touch screen
+// stays the stylus; its controller, keyboard and mouse controls are the vehicle controls.
+inline bool vehicle_touch_controls(VehicleMode m) { return m == VehicleMode::Train; }
 
 // The player's buttons for a vehicle, whatever device they come from (a gamepad's, keys, an on-screen zone): bits of
 // VehicleRaw::buttons. Which physical button sets which is each game's (the defaults in its vehicle module).

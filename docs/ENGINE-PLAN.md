@@ -1003,6 +1003,23 @@ Queued once PR #59 (the unified repository) is merged. Each on its own branch an
 | F6 | **Unify Android Gradle wrapper under a top-level `android/settings.gradle`.** Optional prep for Phase 2L `:suite`, replacing the duplicate Gradle wrappers in `games/{ph,st}/android/` | 2.7 | S | `:ph`, `:st`, and `:engine` build from one root Gradle project |
 | F7 | **Contributor testing guide (`CONTRIBUTING.md` / README note + optional PR CI workflow).** Document that for changes touching `engine/android/` or shared engine code, contributors should run all three fast local suites (plus a real-device `clang` build when touching UI, JNI, or the build pipeline): `./android/gradlew -p android :engine:testDebugUnitTest` (15 Android JVM tests), `python -m unittest discover -s ../../engine/scripts/tests` from `games/ph` or `games/st` (82 `ntrbuild` + game-neutrality tests), and C++ `ctest` when touching C++ code. Wire these fast suites into an automatic `pull_request` CI workflow when ready | 2.7 | S | doc added and all three fast suites + `check_no_game_data.py` pass on PRs |
 
+### Vehicle controls (2026-12, PR #145; absorbs 56j / 3.10)
+
+The train and the ship played with a controller or the keyboard and mouse, so a PC needs no touch screen. On a phone
+the touch screen stays the game's own (the train keeps its touch zones; the ship has no overlay); a controller works
+there too. Every ship control is at sea only: on foot nothing changes. Released as one feature.
+
+| # | Item | Depends on | Size | Test |
+|---|---|---|---|---|
+| V1 | Input core: `TouchSeq` (scripted taps and drags), `VehicleInput` (pad / keys / mouse to one intent) | - | M | `test_touch_seq`, `test_vehicle_input`; on-foot controls unchanged |
+| V2 | ST train: lever notches, rail switch, whistle, right stick / right mouse view, stop before reverse, switch chosen ahead | V1 | M | PC and Pixel 8 from train states |
+| V3 | Touch zones (multi-finger, Android DsPad vehicle mode); each vehicle its own buttons and keys (launcher Controller Mapping Train / Boat, phone Train / Ship buttons) | V1 | M | `test_touch_zones`, `test_vehicle_binds`; Pixel 8 |
+| V4 | PH ship: Go / Stop read back from the lever's sprite, jump, chart, view; the controller's pointer is the cannon's sight (A fires there, kept off the game's view-turn edges and mapped back from the widescreen margins); the lever at the picture's edge in widescreen | V1, V3 | M | `test_boat`; PC sea state; Pixel 8 with an 8BitDo, 4:3 and 21:9 |
+| V5 | Settings: Train / Ship controls in the launcher's Controls and the games' menus (PC and Android); this table and the READMEs | V2, V4 | S | the switches turn each vehicle's controls off and on |
+
+Not yet tested: the Ghost Ship chase and the cyclone (PH), the Dark Train and the armoured train (ST): no save states
+there yet. Phone widescreen at 16:10 / 16:9 and dual-screen with the ship.
+
 ## 5. Recommended order and first step
 
 1. Phase 1 (build system), because every later step builds with it: 1.1 -> 1.6.

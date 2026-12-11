@@ -199,6 +199,9 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetHdText(prefs.getBoolean("hd_text", false));
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
+        if (c.trainControls) GameMenu.sendTrainOptions(prefs);
+        else if (c.boatControls) GameMenu.sendShipOptions(prefs);
+        pad.sendVehicleOverlay();
         // The Controls setting, and the touch controls back when the last controller goes away (Auto).
         NativeInput.nativeSetPadMode(prefs.getInt("pad_mode", 0));
         pad.setMode(prefs.getInt("pad_mode", 0));
@@ -214,6 +217,9 @@ public class NtrGameActivity extends SDLActivity {
             }
         }, null);
         NativeInput.nativeSetPadMap(PadMap.parse(prefs.getString(PadMap.PREF, null)).toString());
+        for (int set : new int[] {VehicleMap.TRAIN, VehicleMap.BOAT})
+            if (set == VehicleMap.TRAIN ? c.trainControls : c.boatControls)
+                NativeInput.nativeSetVehicleMap(set, VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null)).toString());
         if (prefs.contains("key_map")) {
             NativeInput.nativeSetKeyMap(prefs.getString("key_map", ""));
         }

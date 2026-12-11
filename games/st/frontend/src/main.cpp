@@ -86,12 +86,15 @@
 #include "st_stick.hpp"
 #include "st_hooks.hpp"
 #include "st_text.hpp"
+#include "st_train.hpp"
 #include "st_warp.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "vehicle_binds.hpp"
 #include "aim_hud.hpp"
 #include "touch_seq.hpp"
+#include "touch_zones.hpp"
 #include "choice_select.hpp"
 #include "vehicle_input.hpp"
 #include "st_actions.hpp"
@@ -315,7 +318,11 @@ struct Settings {
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
+    int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
+    // The train's own buttons and keys (vehicle_binds.hpp; the launcher's Controller Mapping, Train): while it runs they
+    // are the train's, not the DS buttons the On foot map makes them.
+    ntr::VehicleBinds train_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Train);
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
@@ -351,6 +358,9 @@ Settings load_settings(const fs::path& p) {
         else if (k == "dev") s.dev = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
+        else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
+        else if (k == "reverse_detent") s.train = (s.train & ~2) | (v == "1" ? 2 : 0);
+        else if (k == "queued_switches") s.train = (s.train & ~4) | (v == "1" ? 4 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
@@ -359,6 +369,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
+        else if (k == "train_map") ntr::parse_vehicle_binds(v, ntr::VehicleSet::Train, s.train_binds);
 #ifndef __ANDROID__
         else if (k == "minimap") s.minimap = v == "1";
         else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
@@ -401,6 +412,9 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
+    f << "train_controls=" << (s.train & 1) << "\n";
+    f << "reverse_detent=" << ((s.train >> 1) & 1) << "\n";
+    f << "queued_switches=" << ((s.train >> 2) & 1) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pointer_speed=" << s.pointer_speed << "\n";
     f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
@@ -409,6 +423,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "item_hold=" << s.item_hold << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
+    f << "train_map=" << ntr::vehicle_binds_string(s.train_binds, ntr::VehicleSet::Train) << "\n";
     f << "blow_key=" << s.buttons.blow_key << "\n";
     f << "lid_key=" << s.buttons.lid_key << "\n";
     f << "language=" << language_name(s.language) << "\n";
@@ -554,6 +569,10 @@ struct Shared {
     std::atomic<int> right_x{0}, right_y{0};      // right stick, -1000..1000 (y down): the farthest pushed of every pad
     std::atomic<int> trigger_l{0}, trigger_r{0};  // 0..1000, the farthest pulled
     std::atomic<int> mouse_dx{0}, mouse_dy{0};    // relative mouse motion not yet taken by the game thread, 1/256 px
+    std::atomic<bool> mouse_right{false};         // the right mouse button held (the mouse turns the train's view then)
+    std::atomic<int> train{7};                    // the Train controls settings (Settings::train)
+    std::atomic<uint32_t> train_buttons{0};       // the train's actions held (VehicleButton bits; the main loop, by train_map)
+    ntr::VehicleTouchLink vtouch;                 // the vehicle's touch zones: the main loop's fingers (touch_zones.hpp)
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
@@ -771,6 +790,7 @@ public:
                 vraw_.rx = float(s_.right_x.load()) / 1000.0f, vraw_.ry = float(s_.right_y.load()) / 1000.0f;
                 vraw_.lt = float(s_.trigger_l.load()) / 1000.0f, vraw_.rt = float(s_.trigger_r.load()) / 1000.0f;
                 vraw_.mouse_dx = mdx, vraw_.mouse_dy = mdy;
+                vraw_.mouse_right = s_.mouse_right.load();
             }
         }
         // Button actions (st_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
@@ -851,6 +871,13 @@ public:
         s_.flute_active.store(flute_active);
         ntr::pad::flute_active.store(flute_active);
         const bool train = screen == st::actions::Screen::Train;
+        // The train's controls (st_train.hpp): on the train the train's own buttons and keys (train_map: by default the
+        // D-pad and X) are the lever, the switch and the whistle, not the pointer's (the stick still moves it: A taps
+        // there, the cannon), nor the game's (a D-pad patched ROM's own code opens the rail map on Left). With or
+        // without Button actions, a patched ROM too. (the main loop sends them as train_buttons, vehicle_binds.hpp)
+        const bool train_on = (s_.train.load() & 1) && screen == st::actions::Screen::Train;
+        ntr::pad::vehicle_mode.store(int(train_on ? ntr::VehicleMode::Train : ntr::VehicleMode::None));
+        uint32_t train_buttons = train_on ? s_.train_buttons.load() : 0;
         // A conversation: Link talking (PlayerDemo 3 or 4), or text on the train, with a text box shown - and no map
         // open (the map drawing or the world map: the touch screen is played there). The pointer stays away then, as
         // in a cutscene; the choice selector has its messages and choices.
@@ -897,6 +924,17 @@ public:
                 for (const st::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
                 for (const st::TextBox& b : bottom_lines) lines.push_back({b.x0, b.y0, b.x1, b.y1});
                 answers = ntr::find_answers(boxes, lines, int(top.size()), true);
+                // (answers up on the train: the lever's buttons are the selector's Up / Down, not the lever's)
+                if (train_on && !answers.empty()) {
+                    uint32_t keys = 0;
+                    if (train_buttons & ntr::kVbGearUp) keys |= ntr::KeyUp;
+                    if (train_buttons & ntr::kVbGearDown) keys |= ntr::KeyDown;
+                    held |= keys, pressed |= keys & ~train_choice_keys_;
+                    train_choice_keys_ = keys;
+                    train_buttons &= ~(ntr::kVbGearUp | ntr::kVbGearDown);
+                } else {
+                    train_choice_keys_ = 0;
+                }
                 // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
                 // it is - a shop's wares, a map - and its A is its own)
                 if ((cutscene || dialogue) && (!bottom.empty() || !top.empty()) && !pointer_.shown())
@@ -904,6 +942,7 @@ public:
                 if (st::pad_debug()) log_choices(boxes, lines, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
+                train_choice_keys_ = 0;
             }
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
@@ -955,6 +994,35 @@ public:
                 px = ntr::unmove_hud_x(pt.x, pt.y, s_.hud.data(), s_.hud_count);
             }
             touching = true, tx = std::clamp(px, 0, 255), ty = pt.y;
+        }
+        if (train_on) {
+            vraw_.buttons |= train_buttons;
+            if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
+            if (live) s_.vtouch.take(vraw_);  // (the touch zones: the rail, the buttons, the view's taps and drags)
+            const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
+            const st::train::Readback rb =
+                st::train::read(st::train::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
+            const int opts = s_.train.load();
+            train_.options().reverse_detent = (opts & 2) != 0;
+            train_.options().queued_switches = (opts & 4) != 0;
+            ntr::TouchPoint look;
+            train_.step(in, rb, seq_, look);
+            if (look.on && !touching) touching = true, tx = look.x, ty = look.y;
+            if ((rb.valid != train_readback_ || !on_train_ || f % 60 == 0) && st::pad_debug()) {
+                const st::train::Addresses& ta = st::train::release_addresses();
+                const uint32_t tobj = ta.train_ptr ? rt_->peek32(ta.train_ptr) : 0, ctrl = tobj + ta.ctrl_offset;
+                std::fprintf(stderr, "pad: train read back %s (frame %llu; train %08x, +0C %08x, gear %d, target %d)\n",
+                             rb.valid ? "on" : "off", (unsigned long long)f, tobj,
+                             ta.train_ptr ? rt_->peek32(ctrl + 0x0C) : 0u, rb.gear, train_.target());
+            }
+            train_readback_ = rb.valid;
+            train_hud_ = train_.hud();
+            on_train_ = true;
+        } else if (on_train_) {  // (off the train, or its controls turned off: the next trip starts afresh)
+            train_.reset();
+            vehicle_.reset();
+            seq_.cancel();
+            on_train_ = train_readback_ = false;
         }
         st::set_flute_auto_duet(ntr::pad::flute_auto_duet.load());
         st::duet_frame();
@@ -1168,6 +1236,16 @@ private:
         if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_);  // (the item-aware aiming's marks)
         if (!s_.pointer_shown.load()) return;
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
+    }
+
+    // The vehicle's touch controls (touch_zones.hpp), as the main loop laid them out for the fingers: the train's
+    // throttle rail (its lit notch the gear), the whistle, the switch's arrows.
+    void draw_vehicle_zones() {
+        ntr::VehicleDraw d;
+        if (!s_.vtouch.drawn(d)) return;
+        ntr::draw_vehicle_layout(
+            d, on_train_ ? train_hud_.gear + 1 : -1, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
+            [this](float x, float y, float size, const std::string& s, uint32_t argb) { gl_->text(x, y, size, s, argb); });
     }
 
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
@@ -1417,6 +1495,7 @@ private:
             if (!flute_single)
                 draw_pointer(v.bottom, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
                              hud_bot ? frame_hud_count : 0);
+            if (!flute_single) draw_vehicle_zones();
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -1576,6 +1655,7 @@ private:
             ms.minimap = view.minimap;
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
+            ms.train = view.train;
             ms.pad_mode = view.pad_mode;
             ms.pointer_speed = view.pointer_speed;
             ms.choice_select = view.choice_select;
@@ -1675,6 +1755,12 @@ private:
     ntr::GlPresenter* gl_ = nullptr;  // (null: the phone's fallback, the main thread draws)
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
+    ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
+    st::train::Train train_;        // the train's controls (st_train.hpp)
+    ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
+    bool on_train_ = false;         // the train's controls ran last frame
+    uint32_t train_choice_keys_ = 0;  // the lever's Up / Down held for the choice selector last frame (on the train)
+    bool train_readback_ = false;   // ...with the game's train read back
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
@@ -1885,12 +1971,17 @@ static_assert(ntr::kPadSouth == SDL_GAMEPAD_BUTTON_SOUTH && ntr::kPadEast == SDL
               ntr::kPadLeft == SDL_GAMEPAD_BUTTON_DPAD_LEFT && ntr::kPadRight == SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
 static_assert(SDL_SCANCODE_X == 27 && SDL_SCANCODE_Z == 29 && SDL_SCANCODE_RSHIFT == 229 && SDL_SCANCODE_BACKSPACE == 42);
 
-uint32_t keyboard_buttons(const ntr::ButtonMap& m) {
+// `train`: on the train, its own keys (vehicle_binds.hpp) are not the DS buttons.
+uint32_t keyboard_buttons(const ntr::ButtonMap& m, const ntr::VehicleBinds* train = nullptr) {
     const bool* k = SDL_GetKeyboardState(nullptr);
+    const auto down = [&](int sc) {
+        return sc > 0 && sc < SDL_SCANCODE_COUNT && k[sc] &&
+               !(train && ntr::vehicle_key_bits(*train, ntr::VehicleSet::Train, sc));
+    };
     uint32_t b = 0;
     for (int i = 0; i < ntr::kDsButtons; i++)
-        if (const int sc = m.key[size_t(i)]; sc > 0 && sc < SDL_SCANCODE_COUNT && k[sc]) b |= ntr::ds_bit(i);
-    if (m.select_key2 > 0 && m.select_key2 < SDL_SCANCODE_COUNT && k[m.select_key2]) b |= ntr::KeySelect;
+        if (down(m.key[size_t(i)])) b |= ntr::ds_bit(i);
+    if (down(m.select_key2)) b |= ntr::KeySelect;
     return b;
 }
 
@@ -1899,12 +1990,15 @@ uint32_t key_bit(const ntr::ButtonMap& m, SDL_Scancode sc) { return ntr::key_bit
 // Gamepad: by position by default (the DS's A is the right face button, as on a Nintendo pad), else as remapped.
 uint32_t pad_button_bit(const ntr::ButtonMap& m, int button) { return ntr::pad_bits(m, button); }
 
-// `stick`: the left stick is the analog stick (st_stick.hpp), not the D-pad.
-uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m) {
+// `stick`: the left stick is the analog stick (st_stick.hpp), not the D-pad. `train`: on the train, its own buttons
+// (vehicle_binds.hpp) are not the DS buttons.
+uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, const ntr::VehicleBinds* train = nullptr) {
     if (!pad) return 0;
     uint32_t b = 0;
     for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
-        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i))) b |= pad_button_bit(m, i);
+        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i)) &&
+            !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, i)))
+            b |= pad_button_bit(m, i);
     if (stick) return b;
     const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
     const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
@@ -2576,6 +2670,7 @@ int main(int argc, char** argv) {
         return error_box(rom_path.string() + " is not a supported Spirit Tracks dump (USA: clean, D-pad, or D-pad + QoL; "
                          "Europe: Rev 0 or Rev 1).\nSHA-1 " +
                          rom_sha1), 1;
+    st::train::set_release(known->game_code, known->revision);
     st::set_ptbr_glyph_remap(known->region && std::strstr(known->region, "PT-BR") != nullptr);
     ntr::GameCode code;
     std::string error, module_rom;
@@ -2843,6 +2938,7 @@ int main(int argc, char** argv) {
         ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
+        ms.train = settings.train;
         ms.pad_mode = settings.pad_mode;
         ms.pointer_speed = settings.pointer_speed;
         ms.choice_select = settings.choice_select;
@@ -2890,6 +2986,7 @@ int main(int argc, char** argv) {
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
+        settings.train = ms.train;
         settings.pad_mode = ms.pad_mode;
         settings.pointer_speed = ms.pointer_speed;
         settings.choice_select = ms.choice_select;
@@ -3044,6 +3141,15 @@ int main(int argc, char** argv) {
     // The finger on the touch screen (phones, touch PCs): the first one down is the stylus.
     SDL_FingerID finger = 0;
     bool finger_down = false;
+    // In a vehicle (ntr::pad::vehicle_mode) the touch zones take every finger instead (touch_zones.hpp): drawn
+    // controls and the game's view. On a PC once a finger has touched the window (a mouse alone needs none).
+    ntr::TouchZones zones;
+    bool zones_on = false;
+#ifdef __ANDROID__
+    bool touch_seen = true;
+#else
+    bool touch_seen = false;
+#endif
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
     bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
@@ -3068,6 +3174,8 @@ int main(int argc, char** argv) {
 #ifndef __ANDROID__
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif
+        // On the train (the game thread says, ntr::pad::vehicle_mode): its own buttons and keys are the train's.
+        const bool on_train = ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Train);
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
                 case SDL_EVENT_QUIT: request_quit(); break;
@@ -3076,10 +3184,21 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_MOTION:
                 case SDL_EVENT_FINGER_UP:
                 case SDL_EVENT_FINGER_CANCELED: {
-                    if (e.type == SDL_EVENT_FINGER_DOWN && !finger_down) finger = e.tfinger.fingerID, finger_down = true;
+                    const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
+                    touch_seen = true;
+                    if (zones_on) {  // (a vehicle: every finger, each the zone's it went down on)
+                        const uint64_t id = uint64_t(e.tfinger.fingerID), ms = e.tfinger.timestamp / 1000000;
+                        if (e.type == SDL_EVENT_FINGER_DOWN) zones.down(id, fx, fy, ms);
+                        else if (e.type == SDL_EVENT_FINGER_MOTION) zones.move(id, fx, fy, ms);
+                        else if (e.type == SDL_EVENT_FINGER_UP) zones.up(id, fx, fy, ms);
+                        else zones.cancel(id);
+                    }
+                    // (else the first finger down is the stylus; none new while the zones have the fingers)
+                    if (e.type == SDL_EVENT_FINGER_DOWN && !finger_down && !zones_on)
+                        finger = e.tfinger.fingerID, finger_down = true;
                     if (!finger_down || e.tfinger.fingerID != finger) break;
-                    finger_x = e.tfinger.x * float(win_pw);
-                    finger_y = e.tfinger.y * float(win_ph);
+                    finger_x = fx;
+                    finger_y = fy;
                     if (e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED) finger_down = false;
                     break;
                 }
@@ -3179,7 +3298,8 @@ int main(int argc, char** argv) {
                             menu_tap = 6;
                     }
 #endif
-                    shared.pressed |= pad_button_bit(settings.buttons, b);
+                    if (!(on_train && ntr::vehicle_pad_bits(settings.train_binds, ntr::VehicleSet::Train, b)))
+                        shared.pressed |= pad_button_bit(settings.buttons, b);  // (on the train: the train's)
                     break;
                 }
 #ifndef __ANDROID__
@@ -3238,7 +3358,8 @@ int main(int argc, char** argv) {
                         break;
                     }
 #endif
-                    shared.pressed |= key_bit(settings.buttons, k);
+                    if (!(on_train && ntr::vehicle_key_bits(settings.train_binds, ntr::VehicleSet::Train, k)))
+                        shared.pressed |= key_bit(settings.buttons, k);  // (on the train: the train's)
                     bool layout_video = false;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
@@ -3285,7 +3406,22 @@ int main(int argc, char** argv) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
         shared.pad_connected = !pads.empty();
         uint32_t pad_held = 0;
-        for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons);
+        const ntr::VehicleBinds* train_binds = on_train ? &settings.train_binds : nullptr;
+        for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons, train_binds);
+        {  // the train's actions held: its own buttons and keys (vehicle_binds.hpp)
+            uint32_t tb = 0;
+            if (on_train && !menu_open) {
+                const bool* kb = SDL_GetKeyboardState(nullptr);
+                for (int a = 0; a < ntr::vehicle_action_count(ntr::VehicleSet::Train); a++) {
+                    const int sc = settings.train_binds.key[size_t(a)], pb = settings.train_binds.pad[size_t(a)];
+                    bool on = sc > 0 && sc < SDL_SCANCODE_COUNT && kb[sc];
+                    for (SDL_Gamepad* p : pads)
+                        if (pb >= 0 && SDL_GetGamepadButton(p, SDL_GamepadButton(pb))) on = true;
+                    if (on) tb |= ntr::vehicle_action(ntr::VehicleSet::Train, a).bit;
+                }
+            }
+            shared.train_buttons = tb;
+        }
         if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
@@ -3293,7 +3429,7 @@ int main(int argc, char** argv) {
         shared.aim_mode = settings.aim_mode;
         shared.aim_speed = settings.aim_speed;
         shared.item_hold = settings.item_hold;
-        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons) | pad_held) | ntr::pad::held.load();
+        shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons, train_binds) | pad_held) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
 #ifndef __ANDROID__
@@ -3305,6 +3441,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) settings.stick = want != 0;
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
+        shared.train = settings.train;
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
             if (settings.stick) {
@@ -3341,6 +3478,7 @@ int main(int argc, char** argv) {
             shared.trigger_r = menu_open ? 0 : int(std::clamp(tr, 0.0f, 1.0f) * 1000.0f);
             float mdx = 0, mdy = 0;
             SDL_GetRelativeMouseState(&mdx, &mdy);  // (since the last call: taken every loop, kept while playing)
+            shared.mouse_right = !menu_open && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
             if (!menu_open) {
                 shared.mouse_dx.fetch_add(int(std::lround(mdx * 256.0f)));
                 shared.mouse_dy.fetch_add(int(std::lround(mdy * 256.0f)));
@@ -3401,6 +3539,7 @@ int main(int argc, char** argv) {
             changed = true;
         }
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
+        if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
         if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;
@@ -3408,6 +3547,12 @@ int main(int argc, char** argv) {
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
+            changed = true;
+        }
+        if (ntr::pad::vehicle_map_new[int(ntr::VehicleSet::Train)].exchange(false)) {
+            std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
+            ntr::parse_vehicle_binds(ntr::pad::vehicle_map_text[int(ntr::VehicleSet::Train)], ntr::VehicleSet::Train,
+                                     settings.train_binds);
             changed = true;
         }
         if (ntr::pad::key_map_new.exchange(false)) {
@@ -3593,7 +3738,7 @@ int main(int argc, char** argv) {
         bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load();
         mx *= density, my *= density;  // (window coordinates to pixels)
         const float hover_x = mx, hover_y = my;
-        if (finger_down && !menu_open && !map_capture) down = true, mx = finger_x, my = finger_y;
+        if (finger_down && !menu_open && !map_capture && !zones_on) down = true, mx = finger_x, my = finger_y;
         const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
@@ -3616,6 +3761,40 @@ int main(int argc, char** argv) {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
             views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
         }
+        std::array<ntr::HudMove, 32> hud{};
+        int hud_count = 0;
+        if (wide_layer == 1 && wide_extra) {  // (the HUD moves are engine A's: not in two-screen 3D, 2)
+            std::lock_guard<std::mutex> lock(shared.hud_mutex);
+            hud = shared.hud;
+            hud_count = shared.hud_count;
+        }
+        // The vehicle's touch zones (touch_zones.hpp): while the game is in a vehicle, with the touch screen shown in
+        // the window, and touch in use (Controls not set to Controller). Their stylus ("Classic stylus") is the stylus.
+        {
+            const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
+            const bool want = vmode != 0 && (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
+                              !ntr::second::active() && !flute_single && views.bottom_shown && views.bottom.w > 0;
+            if (want != zones_on) zones.clear();
+            zones_on = want;
+            ntr::TouchOutput out;
+            int tap_x = 0, tap_y = 0;
+            if (zones_on) {
+                ntr::VehicleOverlay o;
+                o.scale = float(ntr::pad::vehicle_scale.load()) / 100.0f;
+                o.opacity = float(ntr::pad::vehicle_opacity.load()) / 100.0f;
+                // (the overlay's STYLUS button flips the setting while the vehicle lasts: the rail map is drawn on)
+                o.classic_stylus = ((vflags & 2) != 0) != ((zones.latched() & ntr::kVbMap) != 0);
+                o.throttle_left = (vflags & 4) != 0;
+                zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph), views.bottom, o));
+                out = zones.take();
+                if (out.taps)
+                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_x, out.tap_y, tap_x, tap_y,
+                               hud.data(), hud_count);
+                if (out.stylus && !menu_open) down = true, mx = out.stylus_x, my = out.stylus_y;
+                finger_down = false;  // (the old stylus finger: the zones' now)
+            }
+            shared.vtouch.publish(zones_on, zones, out, tap_x, tap_y);
+        }
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)
             float ax = 0, ay = 0;
@@ -3633,13 +3812,6 @@ int main(int argc, char** argv) {
         if (on_touch) {
             touching = true;
             int tx = 0, ty = 0;
-            std::array<ntr::HudMove, 32> hud{};
-            int hud_count = 0;
-            if (wide_layer == 1 && wide_extra) {  // (the HUD moves are engine A's: not in two-screen 3D, 2)
-                std::lock_guard<std::mutex> lock(shared.hud_mutex);
-                hud = shared.hud;
-                hud_count = shared.hud_count;
-            }
             if (flute_single)
                 ntr::to_ds_crop(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, ntr::kFluteCropY, kH - 1, tx, ty,
                                 hud.data(), hud_count);

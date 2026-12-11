@@ -77,6 +77,20 @@ For anyone who wants to join.
   page (the pointer comes back when the game opens the map, or with the right stick). Works with HD text on or off.
   On by default; **Choices with D-pad** (Buttons; launcher Controls) turns it off and brings the pointer back to
   conversations.
+  In a shop it also picks the wares: while the shopkeeper waits for a choice, a highlight sits on one of the things
+  for sale or the Quit button, the D-pad (or left stick) moves it to the next one, and A taps it (the game sees a tap
+  on it); after a pick, Buy and Quit are chosen the same way. Bringing up the pointer with the right stick sets it
+  aside.
+- **Ship controls** (at sea, on any ROM): the ship's own buttons and keys while its Go / Stop lever is shown - D-pad
+  Up / Down (or the triggers) go and stop, A, the bottom face button (F), fires the cannon
+  (at the sight when a controller has it up, else straight ahead), the left one (Space) jumps, the top one (R) opens the sea chart; the right stick (or the mouse with its right button held)
+  looks around; the left stick moves the cannon's sight (the pointer), and Fire (or the DS's A) shoots there - on a
+  game button there (Route) it presses it (on PC a click fires where it lands). Rebind them on the launcher's Controller
+  Mapping, Boat (the phone: Ship buttons). On a touch screen the ship is played as on the DS (its lever, Jump and
+  Route, a tap on the sea fires); the chart and the Ghost Ship's wheel are the stylus's too. In
+  widescreen the lever sits at the picture's edge with the rest of the HUD. On by default: *Ship controls* in the
+  launcher's Controls, *Ship: controller controls* in the game's menu (Game), the phone's ≡ menu (`ship_controls` in
+  `settings.ini`).
 - Android: movable on-screen controls, portrait mode with both screens stacked
 - Android: dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each
   display (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,

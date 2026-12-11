@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "ntr/recomp.h"
 
@@ -71,6 +72,19 @@ inline uint32_t z_for_branch(uint32_t branch, bool clean_z) {
     return (cond == 0x1) != clean_z ? 1u : 0u;  // (NE: the opposite Z takes the same way)
 }
 
+// A shop's ware or button as the game takes it (ph_shop_ware): the box on the touch screen where a touch is on it (DS
+// pixels, x1 y1 past it - found with the game's own touch checks), a 2D button (Buy, Quit) or a ware, and a ware held
+// up to look at.
+struct ShopWareSpot {
+    uint32_t actor = 0;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool button = false;
+    bool raised = false;
+};
+// The wares seen in the last frames (none: not in a shop), and the shopkeeper's state then (ActorItemSellerBase
+// +0x474: 2 while the player chooses; -1 not known).
+bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state);
+
 }  // namespace ph::padhooks
 
 extern "C" int ph_pad_move(NtrCpu* c);      // PlayerControl::func_020b7924: bl InitTouchMovement
@@ -79,6 +93,7 @@ extern "C" int ph_pad_spin(NtrCpu* c);      // TouchGesture::Update: strb r1, [r
 extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
+extern "C" void ph_shop_ware(NtrCpu* c);    // ActorShopItemBase::vfunc_14 (before): a shop's ware, each frame
 extern "C" int ph_pad_push(NtrCpu* c);      // LinkStateInteract (block held, ov005): bl PlayerControl::func_020b0778
 extern "C" int ph_pad_push_hold(NtrCpu* c); // LinkStateInteract (a push step, ov005): bl CheckNotTouching
 // A patched ROM's button checks, as a clean dump's (hooks.txt says each place; USA).

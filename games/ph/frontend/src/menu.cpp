@@ -27,7 +27,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kShip,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -48,7 +48,7 @@ int row_category(int row) {
     switch (row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: return 2;
+        case kStick: case kLanguage: case kShip: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
@@ -152,6 +152,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
                             {true, true, true, true}, {}, {}};
     }
     // The pad editor: a preset, or one DS button at a time (choose it, then press the gamepad button or key it becomes).
+    // The ship with buttons, keys and the mouse (ph_boat.hpp): go / stop, the jump, the cannon at the sight, the chart and
+    // the view; at sea only, on foot nothing changes.
+    r[kShip] = {"Ship: controller controls", {"Off", "On"}, (s.boat & 1) ? 1 : 0, {true, true}, {}, {}};
     // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp); a patched ROM has its own.
     r[kPadPlay] = {"Button actions (sword, roll, talk)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,
                    {true, !s.rom_patched}, {}, {}};
@@ -345,6 +348,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             s.pad_play = choice == 1;
             break;
         case kPadMode: s.pad_mode = choice; break;
+        case kShip: s.boat = (s.boat & ~1) | (choice == 1 ? 1 : 0); break;
         case kPointerSpeed: s.pointer_speed = choice; break;
         case kChoiceSelect: s.choice_select = choice == 1; break;
         case kAimMode: s.aim_mode = choice; break;
