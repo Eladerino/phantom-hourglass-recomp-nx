@@ -2748,6 +2748,15 @@ int main(int argc, char** argv) {
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
                                                        : std::vector<ntr::dev::TestState>{};
     std::vector<ntr::dev::DevState> dev_state_list;  // (the Dev category's list of dev states, newest first)
+    // The story save library (dev/saves/, dev_save.hpp; the launcher imports a save pack into it), and the save the
+    // dev sandbox starts on next: one of them, or (empty) the 100% dev save.
+    std::vector<ntr::dev::SandboxSave> sandbox_list = dev ? ntr::dev::list_sandbox_saves(data_dir)
+                                                          : std::vector<ntr::dev::SandboxSave>{};
+    std::filesystem::path sandbox_file;
+    std::string sandbox_label;
+    const auto sandbox_image = [&] {
+        return sandbox_file.empty() ? ntr::dev::sandbox_save(data_dir) : ntr::dev::read_save_image(sandbox_file);
+    };
     [[maybe_unused]] ntr::dev::State dev_pick;  // (the Dev category's choices: test state, dev state, warp destination)
     shared.debug_about = std::string(known->game_code) + " " + known->description + "  build " +
 #ifdef PH_BUILD_LABEL
@@ -2943,6 +2952,9 @@ int main(int argc, char** argv) {
             ms.dev.speed = shared.debug_speed.load();
             ms.dev.sandbox = shared.sandboxed.load();
             ms.dev.sandbox_save = ntr::dev::has_sandbox_save(data_dir);
+            if (menu.category == ntr::Menu::dev_category()) sandbox_list = ntr::dev::list_sandbox_saves(data_dir);
+            for (const ntr::dev::SandboxSave& sv : sandbox_list) ms.dev.sandbox_saves.push_back(sv.label);
+            ms.dev.sandbox_pick = dev_pick.sandbox_pick;
             ms.dev.dev_states = shared.dev_states.load();
             if (menu.category == ntr::Menu::dev_category()) dev_state_list = ntr::dev::list_dev_states(shared.dev_state_dir);
             for (const ntr::dev::DevState& d : dev_state_list) ms.dev.dev_state_labels.push_back(ntr::dev::dev_state_label(d.info));
@@ -3038,6 +3050,7 @@ int main(int argc, char** argv) {
         }
         if (dev) {
             dev_pick.test_state = ms.dev.test_state;
+            dev_pick.sandbox_pick = ms.dev.sandbox_pick;
             dev_pick.dev_state = ms.dev.dev_state;
             dev_pick.warp = ms.dev.warp, dev_pick.warp_room = ms.dev.warp_room, dev_pick.warp_entrance = ms.dev.warp_entrance;
             shared.debug_overlay = ms.dev.overlay;
@@ -3052,6 +3065,14 @@ int main(int argc, char** argv) {
         }
         if (act == ntr::dev::Action::WarpCancel) dev_tools.cancel_warp();
         if (dev) menu_state();  // (the rows as changed, for the menu drawn next)
+        if (act == ntr::dev::Action::LoadSandboxSave && !sandbox_list.empty()) {  // (a story save: the game starts again)
+            const ntr::dev::SandboxSave& sv =
+                sandbox_list[size_t(std::clamp(dev_pick.sandbox_pick, 0, int(sandbox_list.size()) - 1))];
+            sandbox_file = sv.file, sandbox_label = sv.label;
+            shared.sandbox_req = 1;
+            menu.open = false;
+        }
+        if (act == ntr::dev::Action::SandboxOn) sandbox_file.clear(), sandbox_label.clear();  // (the 100% dev save)
         if (act == ntr::dev::Action::SandboxOn || act == ntr::dev::Action::SandboxOff) {  // (the game starts again)
             shared.sandbox_req = act == ntr::dev::Action::SandboxOn ? 1 : 2;
             menu.open = false;
@@ -3567,8 +3588,12 @@ int main(int argc, char** argv) {
                 shared.sandbox_req = 0;
             } else if (want != 1 && !save_sink.sandboxed()) {
                 shared.sandbox_req = 0;  // (off already)
-            } else if (want == 1 && ntr::dev::sandbox_save(data_dir).empty()) {
+            } else if (want == 1 && sandbox_image().empty()) {
                 shared.sandbox_req = 0;
+                if (!sandbox_file.empty()) {
+                    shared.say("Cannot read that story save: " + sandbox_file.filename().string(), 5000);
+                    sandbox_file.clear(), sandbox_label.clear();
+                } else
                 shared.say("No dev save: this build has none, and the data folder has no dev/base.sav", 5000);
             } else {
                 shared.restart = 1;
@@ -3579,7 +3604,8 @@ int main(int argc, char** argv) {
             flush_save();  // (the stopped game's last save, to the file it belongs to)
             std::vector<uint8_t> image;
             if (on) {
-                image = ntr::dev::sandbox_save(data_dir);
+                image = sandbox_image();
+                if (!sandbox_file.empty()) std::fprintf(stderr, "sandbox: story save %s (%s)\n", sandbox_label.c_str(), sandbox_file.string().c_str());
                 save_sink.enter_sandbox();
                 std::fprintf(stderr, "sandbox: on; saves go to %s\n", save_sink.path().string().c_str());
             } else {
@@ -3597,7 +3623,8 @@ int main(int argc, char** argv) {
             shared.sandboxed = save_sink.sandboxed();
             // (the temple floors reached belong to the save: the sandbox's are kept apart from the player's)
             ph::temple::set_dir(on ? data_dir / "dev" : data_dir);
-            shared.say(on ? "Dev sandbox on: the dev save (your own save is not touched)"
+            shared.say(on ? (sandbox_file.empty() ? std::string("Dev sandbox on: the dev save (your own save is not touched)")
+                                                : "Dev sandbox on: " + sandbox_label + " (pick File 1 or 2)")
                           : "Dev sandbox off: back on your own save", 4000);
             shared.restart = 3;
         }

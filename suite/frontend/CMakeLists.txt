@@ -94,6 +94,7 @@ add_executable(PhantomTracks
   ${NTR_ENGINE_SRC}/cpu_info.cpp
   ${NTR_ENGINE_SRC}/log_file.cpp
   ${NTR_ENGINE_SRC}/game_builder.cpp
+  ${NTR_ENGINE_SRC}/save_pack.cpp
   ${NTR_ENGINE_SRC}/embedded_toolchain.cpp
   ${SUITE_TOOLCHAIN_CPP}
   ${SUITE_HD_FONT_SRC}

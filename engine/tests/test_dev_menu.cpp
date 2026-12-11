@@ -57,6 +57,27 @@ void sandbox() {
     CHECK(choose(kSandbox, 2, s) == Action::None);
 }
 
+void story_saves() {
+    State s;
+    s.on = true;
+    CHECK(!row_shown(kSandboxSaves, s));  // (nothing imported: no row)
+    CHECK(choose(kSandboxSaves, 3, s) == Action::None);
+    s.sandbox_saves = {"01: Mercay Island", "07: Temple of Wind / before boss (Cyclok)", "25: Oshus's House"};
+    CHECK(row_shown(kSandboxSaves, s));
+    RowView v = row(kSandboxSaves, s);
+    CHECK(v.choices.size() == 4 && v.choices[1] == "01: Mercay Island (1/3)" && v.enabled == std::vector<bool>({true, true, true, true}));
+    CHECK(choose(kSandboxSaves, 0, s) == Action::Changed && s.sandbox_pick == 2);  // (< from the first: the last)
+    CHECK(choose(kSandboxSaves, 2, s) == Action::Changed && s.sandbox_pick == 0);
+    CHECK(choose(kSandboxSaves, 2, s) == Action::Changed && s.sandbox_pick == 1);
+    CHECK(row(kSandboxSaves, s).choices[1] == "07: Temple of Wind / before boss (Cyclok) (2/3)");
+    CHECK(choose(kSandboxSaves, 3, s) == Action::LoadSandboxSave && s.action == Action::LoadSandboxSave);
+    CHECK(choose(kSandboxSaves, 1, s) == Action::LoadSandboxSave);  // (the name loads too)
+    State only;  // (story saves but no 100% save: the sandbox row says to pick one)
+    only.on = true;
+    only.sandbox_saves = {"01: Mercay Island"};
+    CHECK(row(kSandbox, only).label.find("pick a story save") != std::string::npos);
+}
+
 void test_states() {
     State s;
     s.on = true;
@@ -236,6 +257,7 @@ void dev_state_list() {
 int main() {
     rows_shown();
     sandbox();
+    story_saves();
     dev_states();
     dev_state_list();
     test_states();

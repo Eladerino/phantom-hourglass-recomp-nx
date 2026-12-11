@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace ntr::dev {
@@ -25,5 +26,17 @@ bool has_sandbox_save(const std::filesystem::path& data_dir);
 // The sandbox's save image: the build's, else base_save_file()'s contents; empty if there is neither (or the file is
 // not a save chip's image: a power of two bytes, at least 512).
 std::vector<uint8_t> sandbox_save(const std::filesystem::path& data_dir);
+
+// ---- the story save library: <data>/dev/saves/*.sav (tools/import_dev_saves.py fills it from a save pack) -----------
+
+struct SandboxSave {
+    std::filesystem::path file;
+    std::string label;  // the first line of a .txt of the same name beside it, else the file name
+};
+std::filesystem::path sandbox_save_dir(const std::filesystem::path& data_dir);
+// Sorted by file name; only files that are a save chip's image (a power of two bytes, at least 512).
+std::vector<SandboxSave> list_sandbox_saves(const std::filesystem::path& data_dir);
+// A save file's image; empty if it cannot be read or is not a save chip's image.
+std::vector<uint8_t> read_save_image(const std::filesystem::path& file);
 
 }  // namespace ntr::dev

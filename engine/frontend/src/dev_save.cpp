@@ -1,6 +1,7 @@
 // The developer sandbox's save (dev_save.hpp).
 #include "dev_save.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -76,12 +77,41 @@ std::vector<uint8_t> sandbox_save(const fs::path& data_dir) {
 #ifdef NTR_DEV_SAVE
     if (unpack_save(ntr_dev_save, ntr_dev_save_packed_size, ntr_dev_save_raw_size, image)) return image;
 #endif
-    std::ifstream f(base_save_file(data_dir), std::ios::binary);
+    return read_save_image(base_save_file(data_dir));
+}
+
+std::vector<uint8_t> read_save_image(const fs::path& file) {
+    std::ifstream f(file, std::ios::binary);
     if (!f) return {};
-    image.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    std::vector<uint8_t> image(std::istreambuf_iterator<char>(f), {});
     const size_t n = image.size();
     if (n < 512 || (n & (n - 1)) != 0) return {};
     return image;
+}
+
+fs::path sandbox_save_dir(const fs::path& data_dir) { return data_dir / "dev" / "saves"; }
+
+std::vector<SandboxSave> list_sandbox_saves(const fs::path& data_dir) {
+    std::vector<SandboxSave> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(sandbox_save_dir(data_dir), ec)) {
+        if (!e.is_regular_file(ec) || e.path().extension() != ".sav") continue;
+        const auto n = e.file_size(ec);
+        if (ec || n < 512 || (n & (n - 1)) != 0) continue;
+        SandboxSave s{e.path(), e.path().stem().string()};
+        fs::path txt = e.path();
+        txt.replace_extension(".txt");
+        if (std::ifstream t(txt); t) {
+            std::string line;
+            if (std::getline(t, line)) {
+                while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+                if (!line.empty()) s.label = line;
+            }
+        }
+        out.push_back(std::move(s));
+    }
+    std::sort(out.begin(), out.end(), [](const SandboxSave& a, const SandboxSave& b) { return a.file.filename() < b.file.filename(); });
+    return out;
 }
 
 }  // namespace ntr::dev

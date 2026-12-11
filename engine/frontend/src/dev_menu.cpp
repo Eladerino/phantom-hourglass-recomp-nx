@@ -13,6 +13,7 @@ bool row_shown(int row, const State& s) {
     if (row == kWarp || row == kWarpPlace) return !s.warps.empty();  // (a game without warps yet: no warp rows)
     if (row == kFlagDiff) return s.flag_diff;
     if (row == kStateList) return !s.dev_state_labels.empty();
+    if (row == kSandboxSaves) return !s.sandbox_saves.empty();
     return true;
 }
 
@@ -23,10 +24,21 @@ RowView row(int row, const State& s) {
         case kSandbox:
             return {s.sandbox ? "DEV SANDBOX SAVE (your own save is not touched)"
                               : s.sandbox_save ? "Dev sandbox (a 100% save; your own save is not touched)"
-                                               : "Dev sandbox (no dev save: put one in dev/base.sav)",
+                              : !s.sandbox_saves.empty() ? "Dev sandbox (pick a story save below; your own save is not touched)"
+                                                         : "Dev sandbox (no dev save: put one in dev/base.sav)",
                     {s.sandbox ? "Load 100% again" : "Load 100% dev save", "Back to my save"},
                     s.sandbox ? 0 : -1,
                     {s.sandbox_save, s.sandbox}};
+        // The story save library (dev/saves/, dev_save.hpp): a save at each point of the game, one by one; Load starts
+        // the game again on it in the dev sandbox.
+        case kSandboxSaves: {
+            const int n = int(s.sandbox_saves.size());
+            const int at = n ? std::clamp(s.sandbox_pick, 0, n - 1) : 0;
+            const std::string name = n ? s.sandbox_saves[size_t(at)] + " (" + std::to_string(at + 1) + "/" +
+                                             std::to_string(n) + ")"
+                                       : std::string("No saves in dev/saves/");
+            return {"Story saves (in the dev sandbox)", {"<", name, ">", "Load"}, -1, {n > 1, n > 0, n > 1, n > 0}};
+        }
         // Dev states (dev_states.hpp): a save state of this moment kept apart from the player's slots (the newest few
         // quick saves are kept), and the newest one taken on the save the game is on now.
         case kStates:
@@ -96,6 +108,13 @@ Action choose(int row, int choice, State& s) {
             a = choice == 0 && s.sandbox_save ? Action::SandboxOn : choice == 1 && s.sandbox ? Action::SandboxOff
                                                                                              : Action::None;
             break;
+        case kSandboxSaves: {
+            const int n = int(s.sandbox_saves.size());
+            if (n == 0) a = Action::None;
+            else if (choice == 0 || choice == 2) s.sandbox_pick = (std::clamp(s.sandbox_pick, 0, n - 1) + (choice == 0 ? n - 1 : 1)) % n;
+            else a = Action::LoadSandboxSave;  // (the name or Load)
+            break;
+        }
         case kStates:
             a = choice == 0 ? Action::DevQuickSave : choice == 1 && s.dev_states > 0 ? Action::DevQuickLoad : Action::None;
             break;
