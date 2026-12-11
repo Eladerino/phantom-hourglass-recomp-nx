@@ -101,8 +101,9 @@ from the table below).
 - **Android (8+, arm64):** install `PhantomHourglass.apk`, open it, choose your ROM, and the game is built on the phone
   (about a minute). Later versions install over it and keep your saves.
 
-**Controller:** a clean dump is all you need: the D-pad patch's controls (and more) are built in. A dump with the
-D-pad patch still works and keeps the patch's own controls.
+**Controller:** a clean dump is all you need: the D-pad patch's controls (and more) are built in. The USA dump with
+the D-pad patch plays the same, Button actions and pointer included (they take over from the patch's own code). Other
+patched dumps still work and keep the patch's own controls.
 
 ## The launcher, changing the ROM, starting over (Windows)
 
@@ -147,8 +148,8 @@ Save states and the in-game save: a save state holds the game's save as it was w
   | Europe | `02be55db55cf254bd064d2b3eb368b92a5b4156d` |
   | Europe, D-pad patch | `8e3bbda6056c47f06fecf1a06d9f144a19283d88` |
 
-  A clean dump is the one to use: the D-pad patch's controls are built in. Patched dumps still work, with the
-  patch's own controls. Controller play is tested on the USA release; Europe uses the same code at its own addresses
+  A clean dump is the one to use: the D-pad patch's controls are built in. The USA D-pad patch plays as a clean dump
+  (Button actions take over from the patch's code); the other patched dumps still work, with the patch's own controls. Controller play is tested on the USA release; Europe uses the same code at its own addresses
   (reports welcome).
 - Windows 10/11 64-bit or Linux, about 10 GB of disk, and an OpenGL 3.3 GPU for the GPU renderer.
 - For Android: an Android 8+ arm64 phone (OpenGL ES 3.2 for the GPU renderer) and a USB cable.

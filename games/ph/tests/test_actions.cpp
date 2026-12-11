@@ -228,6 +228,28 @@ void test_grab_step() {
     }
 }
 
+// A patched ROM: which dumps Button actions take over from, and the flag a hook sets before a branch the patch may
+// have turned round (beq on a clean ROM, bne on the patch's), so that the branch goes the clean ROM's way.
+void test_patched_rom() {
+    using namespace ph::padhooks;
+    CHECK(patch_takes_over("7e0d26d143992f1eee182b24f1abb9e7f038eacf"));  // USA, D-pad patch
+    CHECK(patch_takes_over("7E0D26D143992F1EEE182B24F1ABB9E7F038EACF"));
+    CHECK(!patch_takes_over("7e0d26d143992f1eee182b24f1abb9e7f038eac"));  // (shorter)
+    CHECK(!patch_takes_over("7e0d26d143992f1eee182b24f1abb9e7f038eacf0"));
+    CHECK(!patch_takes_over("2e61c66d449c64e4d79a4b8694712803f45878c1"));  // USA, D-pad patch PT-BR: not checked
+    CHECK(!patch_takes_over("8e3bbda6056c47f06fecf1a06d9f144a19283d88"));  // Europe, D-pad patch: not checked
+    CHECK(!patch_takes_over("8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e"));  // USA, Button controls patch
+    CHECK(!patch_takes_over(""));
+    CHECK(!patch_takes_over(nullptr));
+    // beq (cond 0) and bne (cond 1), as the ROM has them: taken exactly when the clean ROM's beq is.
+    const uint32_t beq = 0x0A000004, bne = 0x1A000004;
+    for (bool clean_z : {false, true}) {
+        const bool clean_taken = clean_z;
+        CHECK((z_for_branch(beq, clean_z) == 1) == clean_taken);   // beq: taken on Z
+        CHECK((z_for_branch(bne, clean_z) == 0) == clean_taken);   // bne: taken on not Z
+    }
+}
+
 int main() {
     test_aim_profiles();
     test_strip();
@@ -242,6 +264,7 @@ int main() {
     test_select_tap();
     test_select_up();
     test_grab_step();
+    test_patched_rom();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

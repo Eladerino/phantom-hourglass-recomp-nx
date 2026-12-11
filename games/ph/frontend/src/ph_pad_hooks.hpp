@@ -11,7 +11,10 @@
 namespace ph::padhooks {
 
 void set_release(bool europe);  // AZEP: the Europe release's addresses
-void set_active(bool on);       // Button actions on, and the ROM's own code not a patch of this
+void set_active(bool on);       // Button actions on (and the pointer not up): Link's moves on the buttons
+// Button actions' Layout gives the game its buttons (ph_actions.hpp): on a D-pad patched ROM the patch's own button
+// checks are set aside then, and the game reads them as a clean dump does (frontend/config/azee/hooks.txt, ph_keys_*).
+void set_clean_keys(bool on);
 void set_debug(bool on);
 bool debug();        // log A's presses and taps (PH_PAD_DEBUG, or pad-debug.txt in the data folder)
 // Each frame, before the game runs: the DS buttons the player holds and pressed (before ph::actions::Layout takes
@@ -43,6 +46,31 @@ inline GrabStep grab_step(int way, int facing) {
     return kGrabNone;
 }
 
+// A patched dump where Button actions take over from the patch's own code (its SHA-1, lower-case hex): every place
+// its patch changes has a hook (hooks.txt). So far StraDaMa's D-pad patch on the USA dump; the others (its PT-BR and
+// Europe versions, the Button controls patch) are not checked and keep their own controls.
+inline bool patch_takes_over(const char* sha1_hex) {
+    static const char* const kChecked[] = {
+        "7e0d26d143992f1eee182b24f1abb9e7f038eacf",  // USA, D-pad patch
+    };
+    if (!sha1_hex) return false;
+    for (const char* s : kChecked) {
+        const char* a = s;
+        const char* b = sha1_hex;
+        while (*a && (*b | 0x20) == *a) a++, b++;
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+
+// A hook in place of the flag-setting instruction before a conditional branch (`branch`, the branch's ARM word): the Z
+// flag to set so that the branch does what a clean ROM's beq does with `clean_z`. The patch's own code may have turned
+// it into a bne (its test the other way round).
+inline uint32_t z_for_branch(uint32_t branch, bool clean_z) {
+    const uint32_t cond = branch >> 28;
+    return (cond == 0x1) != clean_z ? 1u : 0u;  // (NE: the opposite Z takes the same way)
+}
+
 }  // namespace ph::padhooks
 
 extern "C" int ph_pad_move(NtrCpu* c);      // PlayerControl::func_020b7924: bl InitTouchMovement
@@ -53,3 +81,12 @@ extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: str
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
 extern "C" int ph_pad_push(NtrCpu* c);      // LinkStateInteract (block held, ov005): bl PlayerControl::func_020b0778
 extern "C" int ph_pad_push_hold(NtrCpu* c); // LinkStateInteract (a push step, ov005): bl CheckNotTouching
+// A patched ROM's button checks, as a clean dump's (hooks.txt says each place; USA).
+extern "C" int ph_keys_read(NtrCpu* c);             // UnkStruct_027e05f8::func_0202adf4 (instead)
+extern "C" int ph_keys_screens_load(NtrCpu* c);     // ov009: ldrh r2, [r0, #2]
+extern "C" int ph_keys_screens_down(NtrCpu* c);     // ov009: tst r2, #0x82
+extern "C" int ph_keys_screens_left(NtrCpu* c);     // ov009: tst r2, #0x820
+extern "C" int ph_keys_collection_load(NtrCpu* c);  // ov009: ldrh r0, [r0, #2]
+extern "C" int ph_keys_collection(NtrCpu* c);       // ov009: tst r0, #4 (then beq)
+extern "C" int ph_keys_screens2_load(NtrCpu* c);    // ov014: ldrh r0, [r0, #2]
+extern "C" int ph_keys_screens2_right(NtrCpu* c);   // ov014: tst r0, #0x11

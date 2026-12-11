@@ -103,6 +103,14 @@ void* find_hook(const char* name) {
         {"ph_pad_dialog", reinterpret_cast<void*>(&ph_pad_dialog)},
         {"ph_pad_push", reinterpret_cast<void*>(&ph_pad_push)},
         {"ph_pad_push_hold", reinterpret_cast<void*>(&ph_pad_push_hold)},
+        {"ph_keys_read", reinterpret_cast<void*>(&ph_keys_read)},
+        {"ph_keys_screens_load", reinterpret_cast<void*>(&ph_keys_screens_load)},
+        {"ph_keys_screens_down", reinterpret_cast<void*>(&ph_keys_screens_down)},
+        {"ph_keys_screens_left", reinterpret_cast<void*>(&ph_keys_screens_left)},
+        {"ph_keys_collection_load", reinterpret_cast<void*>(&ph_keys_collection_load)},
+        {"ph_keys_collection", reinterpret_cast<void*>(&ph_keys_collection)},
+        {"ph_keys_screens2_load", reinterpret_cast<void*>(&ph_keys_screens2_load)},
+        {"ph_keys_screens2_right", reinterpret_cast<void*>(&ph_keys_screens2_right)},
     };
     for (const auto& h : kHooks)
         if (std::strcmp(h.name, name) == 0) return h.fn;
