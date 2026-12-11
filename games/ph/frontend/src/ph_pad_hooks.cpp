@@ -208,6 +208,8 @@ bool link_facing(float& x, float& y) {
     return true;
 }
 
+bool holding_block() { return g_grab_frame != 0 && g_frame - g_grab_frame <= 2; }
+
 bool tap(int& x, int& y) {
     if (g_tap_frames <= 0) return false;
     if (g_debug && g_tap_frames == kTapFrames) std::fprintf(stderr, "pad: A taps %d,%d\n", g_tap_x, g_tap_y);

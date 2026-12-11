@@ -26,6 +26,9 @@ bool tap(int& x, int& y);
 bool link_on_screen(int& x, int& y);
 // The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
 bool link_facing(float& x, float& y);
+// Link holds a block (a rock, a box, a crate) with the buttons' hooks on: the controller's pointer stays away then
+// (main.cpp), as the D-pad and the stick are the block's.
+bool holding_block();
 
 // A block held: what the buttons' way (the world's angle, 0x10000 a turn) asks of it, with Link facing `facing` (at
 // the block): towards it within 45 degrees a push, away from it a pull, 67.5 to 112.5 degrees off either side
