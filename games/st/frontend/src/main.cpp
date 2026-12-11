@@ -319,6 +319,7 @@ struct Settings {
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
     int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches
+    bool auto_duet = false;  // the Spirit Flute plays the player's part of a Lokomo duet (st_hooks.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     // The train's own buttons and keys (vehicle_binds.hpp; the launcher's Controller Mapping, Train): while it runs they
     // are the train's, not the DS buttons the On foot map makes them.
@@ -359,6 +360,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
+        else if (k == "auto_duet") s.auto_duet = v == "1";
         else if (k == "reverse_detent") s.train = (s.train & ~2) | (v == "1" ? 2 : 0);
         else if (k == "queued_switches") s.train = (s.train & ~4) | (v == "1" ? 4 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
@@ -413,6 +415,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "train_controls=" << (s.train & 1) << "\n";
+    f << "auto_duet=" << (s.auto_duet ? 1 : 0) << "\n";
     f << "reverse_detent=" << ((s.train >> 1) & 1) << "\n";
     f << "queued_switches=" << ((s.train >> 2) & 1) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
@@ -2694,6 +2697,10 @@ int main(int argc, char** argv) {
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 
     Settings settings = testing ? Settings{} : load_settings(settings_path);
+    int flute_song_pick = 0;  // (the menu's "play a song" row: the song chosen)
+#ifndef __ANDROID__
+    ntr::pad::flute_auto_duet.store(settings.auto_duet);  // (the menu's Auto Duet; the phone has its own switch)
+#endif
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
@@ -2948,6 +2955,8 @@ int main(int argc, char** argv) {
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
         ms.train = settings.train;
+        ms.auto_duet = settings.auto_duet;
+        ms.flute_song = flute_song_pick;
         ms.pad_mode = settings.pad_mode;
         ms.pointer_speed = settings.pointer_speed;
         ms.choice_select = settings.choice_select;
@@ -3002,6 +3011,15 @@ int main(int argc, char** argv) {
         settings.buttons = ms.buttons;
         settings.pad_play = ms.pad_play;
         settings.train = ms.train;
+        flute_song_pick = ms.flute_song;
+#ifndef __ANDROID__  // (the phone's SONGS drawer has its own Auto Duet switch)
+        if (settings.auto_duet != ms.auto_duet) ntr::pad::flute_auto_duet.store(ms.auto_duet);
+#endif
+        settings.auto_duet = ms.auto_duet;
+        if (r == ntr::MenuResult::FluteSong) {  // (played while the flute is out: back to the game to hear it)
+            ntr::pad::flute_song.store(std::clamp(flute_song_pick, 0, 4));
+            menu.open = false;
+        }
         settings.pad_mode = ms.pad_mode;
         settings.pointer_speed = ms.pointer_speed;
         settings.choice_select = ms.choice_select;
