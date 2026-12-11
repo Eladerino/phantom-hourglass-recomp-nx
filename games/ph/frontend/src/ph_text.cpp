@@ -75,6 +75,9 @@ std::vector<TextBox> g_box_pending[2];   // the text boxes drawn this frame, by 
 std::vector<TextBox> g_box_visible[2];   // ... as shown, by screen layer
 std::vector<TextBox> g_line_pending[2];  // the lines of text in them, by 2D engine (text_lines)
 std::vector<TextBox> g_line_visible[2];  // ... as shown, by screen layer
+std::atomic<bool> g_objs_on{false};        // set_touch_objs
+std::vector<ntr::ObjRect> g_obj_visible[2];  // the sprites shown, by screen layer (touch_objs) ...
+uint32_t g_obj_seq[2] = {0, 0};              // ... and their snapshot's number
 
 stbtt_fontinfo g_font{};
 std::atomic<int> g_font_state{0};  // 0 uninit, 1 ready, -1 failed
@@ -237,6 +240,8 @@ void hd_text_reset() {
     g_pending[1].clear();
     g_visible[0].clear();
     g_visible[1].clear();
+    g_obj_visible[0].clear();
+    g_obj_visible[1].clear();
 }
 
 void text_boxes(int layer, std::vector<TextBox>& out) {
@@ -244,6 +249,21 @@ void text_boxes(int layer, std::vector<TextBox>& out) {
     if (layer < 0 || layer > 1) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     out = g_box_visible[layer];
+}
+
+void set_touch_objs(bool on) {
+    if (g_objs_on.exchange(on) == on || on) return;
+    std::lock_guard<std::mutex> lock(g_mutex);  // (off: nothing kept that a later look could take as now)
+    g_obj_visible[0].clear(), g_obj_visible[1].clear();
+}
+
+void touch_objs(int layer, std::vector<ntr::ObjRect>& out, uint32_t& seq) {
+    out.clear();
+    seq = 0;
+    if (layer < 0 || layer > 1) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    out = g_obj_visible[layer];
+    seq = g_obj_seq[layer];
 }
 
 void text_lines(int layer, std::vector<TextBox>& out) {
@@ -466,6 +486,16 @@ extern "C" void ph_text_oam_flush(NtrCpu* c) {
     if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) boxes = ph::g_box_pending[engine], lines = ph::g_line_pending[engine];
     ph::g_box_pending[engine].clear();
     ph::g_line_pending[engine].clear();
+    // The engine's sprites, for the touch menus' selector (touch_objs): its OAM as the screen shows it now, before
+    // this flush's sprites reach it. Only while asked for; not for a copy that is not shown (two-screen 3D's engine B).
+    if (!unshown && ph::g_objs_on.load(std::memory_order_relaxed)) {
+        auto& objs = ph::g_obj_visible[layer];
+        if (obj_on && !(bright_mode != 0 && bright_factor >= 16))
+            ntr::read_oam([c](uint32_t a) { return ntr_rd16(c, a); }, engine == 0 ? 0x07000000u : 0x07000400u, objs);
+        else
+            objs.clear();
+        ph::g_obj_seq[layer]++;
+    }
 
     if (obj_on && !pending.empty() && !(bright_mode != 0 && bright_factor >= 16)) {
         visible.reserve(pending.size());
