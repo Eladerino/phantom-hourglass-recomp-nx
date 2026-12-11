@@ -25,6 +25,22 @@ public final class GameBuilder {
     private static native String buildForGame(String gameId, String rom, String assets, String out, String work,
                                               String keepC, boolean compile);
 
+    private static native String importSavePack(String zip, String gamesDir);
+
+    /** Dev saves > Import .zip: the pack's story saves into <gamesDir>/<ph|st>/dev/saves (save_pack.cpp, as on PC).
+     *  Returns the message to show. Call off the UI thread. */
+    static String importSavePack(GameConfig cfg, File zip, File gamesDir) {
+        try {
+            if (!loaded) {
+                System.loadLibrary(cfg.builderLibName);
+                loaded = true;
+            }
+            return importSavePack(zip.getPath(), gamesDir.getPath());
+        } catch (UnsatisfiedLinkError e) {
+            return "Dev saves: this build cannot import (" + e.getMessage() + ")";
+        }
+    }
+
     /** 0-100 while build() runs. */
     static native int progress();
 

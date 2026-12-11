@@ -87,6 +87,7 @@ final class LauncherLook {
         void onOpenGitHub();
         void onViewLog();
         void onImportTestState();
+        void onImportSavePack();
         void onLaunchTestState(File stateFile);
         void onRefresh();
     }
@@ -738,6 +739,10 @@ final class LauncherLook {
             });
             actionRow(rows, "View / share log.txt", "Inspect runtime diagnostics", "Open", accent, host::onViewLog);
             actionRow(rows, "Report a bug", "Attach log and open GitHub Issues", "Report", accent, host::onReportBug);
+            if (gamePrefs.getBoolean("dev", false)) {  // (as on PC: only with the Dev menu on)
+                actionRow(rows, "Dev saves (.zip)", "A save pack for the Dev menu's Story saves (both games)", "Import",
+                        accent, host::onImportSavePack);
+            }
             actionRow(rows, "Import test state (.state)", "Add state to teststates/ for quick launch", "Import", accent,
                     host::onImportTestState);
             for (File st : hs.testStates) {
