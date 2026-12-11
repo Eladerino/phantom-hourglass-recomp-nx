@@ -153,4 +153,24 @@ if(NTR_PC_CLANG_DIR)
   target_compile_definitions(PhantomTracks PRIVATE NTR_PC_CLANG=1)
 endif()
 
+
+# The one-file Windows release: the game programs (built first, in their own build trees) packed into PhantomTracks.exe,
+# which writes them out on first use. A list of paths: -DSUITE_RUNTIME_EXES=<PhantomHourglass.exe>;<SpiritTracks.exe>
+set(SUITE_RUNTIME_EXES "" CACHE STRING "Game programs to pack into PhantomTracks.exe (the one-file release)")
+if(SUITE_RUNTIME_EXES)
+  enable_language(ASM)
+  set(SUITE_RT_OUT ${CMAKE_CURRENT_BINARY_DIR}/runtime_pack)
+  file(MAKE_DIRECTORY ${SUITE_RT_OUT})
+  string(REPLACE ";" "|" SUITE_RT_FILES "${SUITE_RUNTIME_EXES}")
+  add_custom_command(
+    OUTPUT ${SUITE_RT_OUT}/runtime_pack_index.cpp ${SUITE_RT_OUT}/runtime_pack.S
+    COMMAND ${CMAKE_COMMAND} "-DFILES=${SUITE_RT_FILES}" -DOUT=${SUITE_RT_OUT} -P ${NTR_ENGINE_DIR}/tools/embed_runtimes.cmake
+    DEPENDS ${NTR_ENGINE_DIR}/tools/embed_runtimes.cmake ${SUITE_RUNTIME_EXES}
+    VERBATIM)
+  set_source_files_properties(${SUITE_RT_OUT}/runtime_pack.S PROPERTIES OBJECT_DEPENDS "${SUITE_RUNTIME_EXES}")
+  set_source_files_properties(${SUITE_RT_OUT}/runtime_pack_index.cpp PROPERTIES INCLUDE_DIRECTORIES "${NTR_ENGINE_SRC}")
+  target_sources(PhantomTracks PRIVATE ${SUITE_RT_OUT}/runtime_pack_index.cpp ${SUITE_RT_OUT}/runtime_pack.S)
+  target_compile_definitions(PhantomTracks PRIVATE NTR_RUNTIME_PACK=1)
+endif()
+
 target_link_libraries(PhantomTracks PRIVATE ntr_common ntr_recomp SDL3::SDL3-static)

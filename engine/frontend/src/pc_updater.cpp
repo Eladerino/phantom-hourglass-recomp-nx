@@ -262,7 +262,7 @@ int compare_pre(const std::string& a, const std::string& b) {
 
 bool wants_asset(const std::string& name, Platform p) {
     if (p == Platform::Windows) {
-        return name == "PhantomTracks-windows.zip" ||
+        return name == "PhantomTracks.exe" || name == "PhantomTracks-windows.zip" ||
                (name.find("windows") != std::string::npos && name.size() > 4 &&
                 name.compare(name.size() - 4, 4, ".zip") == 0);
     }
@@ -632,7 +632,8 @@ std::optional<ReleaseInfo> find_release(const std::string& json, const std::stri
         std::string sums_url;
         for (const auto& a : assets) {
             if (a.name == "SHA256SUMS.txt") sums_url = a.url;
-            else if (chosen.url.empty() && wants_asset(a.name, platform)) chosen = a;
+            else if ((chosen.url.empty() || a.name == "PhantomTracks.exe") && wants_asset(a.name, platform))
+                chosen = a;  // (the one-file exe over a zip when a release has both)
         }
         if (chosen.url.empty()) continue;
 
@@ -805,13 +806,19 @@ bool apply_and_relaunch(const ReleaseInfo& rel, const fs::path& downloaded_file,
         s += L"$ErrorActionPreference = 'Stop'\r\n";
         s += L"$pidToWait = " + std::to_wstring(pid) + L"\r\n";
         s += L"while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 200 }\r\n";
+        const bool one_exe = downloaded_file.extension() == ".exe";  // (the one-file release: it replaces this exe)
         s += L"try {\r\n";
-        s += L"  if (Test-Path -LiteralPath " + stage + L") { Remove-Item -LiteralPath " + stage + L" -Recurse -Force }\r\n";
-        s += L"  Expand-Archive -LiteralPath " + zip + L" -DestinationPath " + stage + L" -Force\r\n";
-        s += L"  $src = Join-Path " + stage + L" 'PhantomTracks'\r\n";
-        s += L"  if (-not (Test-Path -LiteralPath $src)) { $src = " + stage + L" }\r\n";
-        s += L"  Get-ChildItem -LiteralPath $src | Copy-Item -Destination " + ps_quote(install_dir) +
-             L" -Recurse -Force\r\n";
+        if (one_exe) {
+            s += L"  Copy-Item -LiteralPath " + zip + L" -Destination " + ps_quote(exe_path) + L" -Force\r\n";
+        } else {
+            s += L"  if (Test-Path -LiteralPath " + stage + L") { Remove-Item -LiteralPath " + stage +
+                 L" -Recurse -Force }\r\n";
+            s += L"  Expand-Archive -LiteralPath " + zip + L" -DestinationPath " + stage + L" -Force\r\n";
+            s += L"  $src = Join-Path " + stage + L" 'PhantomTracks'\r\n";
+            s += L"  if (-not (Test-Path -LiteralPath $src)) { $src = " + stage + L" }\r\n";
+            s += L"  Get-ChildItem -LiteralPath $src | Copy-Item -Destination " + ps_quote(install_dir) +
+                 L" -Recurse -Force\r\n";
+        }
         s += L"  Remove-Item -LiteralPath " + zip + L" -Force\r\n";
         s += L"} catch {\r\n";
         s += L"  $_ | Out-File -LiteralPath " + ps_quote(downloaded_file.parent_path() / "apply_update.log") +

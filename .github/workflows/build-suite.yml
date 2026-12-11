@@ -53,8 +53,6 @@ jobs:
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_RC_COMPILER=windres \
             "-DCMAKE_CXX_FLAGS=-include algorithm" "-DCMAKE_EXE_LINKER_FLAGS=-static" \
             -DFFCC_BUILD_TESTS=ON "-DNTR_PC_CLANG_DIR=$NTR_PC_CLANG_DIR"
-          cmake --build suite/build/ci -j 4
-          ctest --test-dir suite/build/ci --output-on-failure
           for g in ph st; do
             cmake -S "games/$g" -B "suite/build/ci/runtime-$g" -G Ninja -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_RC_COMPILER=windres \
@@ -64,6 +62,11 @@ jobs:
           done
           cmake --build suite/build/ci/runtime-ph --target PhantomHourglass -j 4
           cmake --build suite/build/ci/runtime-st --target SpiritTracks -j 4
+          # The one-file release: both game programs packed into PhantomTracks.exe (it writes them out on first use)
+          rt="$(cygpath -m "$(pwd)")/suite/build/ci"
+          cmake suite/build/ci "-DSUITE_RUNTIME_EXES=$rt/runtime-ph/frontend/PhantomHourglass.exe;$rt/runtime-st/frontend/SpiritTracks.exe"
+          cmake --build suite/build/ci -j 4
+          ctest --test-dir suite/build/ci --output-on-failure
       - name: Package and verify DLL imports
         run: |
           mkdir -p suite/out/PhantomTracks
@@ -77,11 +80,10 @@ jobs:
               exit 1
             fi
           done
-          (cd suite/out && 7z a -tzip PhantomTracks-windows.zip PhantomTracks)
       - uses: actions/upload-artifact@v6
         with:
           name: PhantomTracks-windows
-          path: suite/out/PhantomTracks-windows.zip
+          path: suite/out/PhantomTracks/PhantomTracks.exe
 
   linux:
     runs-on: ubuntu-22.04
@@ -238,14 +240,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out
-          cp art/PhantomTracks-windows/PhantomTracks-windows.zip out/PhantomTracks-windows.zip
+          cp art/PhantomTracks-windows/PhantomTracks.exe out/PhantomTracks.exe
           cp art/PhantomTracks-linux/PhantomTracks-x86_64.AppImage out/PhantomTracks-x86_64.AppImage
           cp art/PhantomTracks-android/app-debug.apk out/PhantomTracks.apk
-          (cd out && sha256sum PhantomTracks-windows.zip PhantomTracks-x86_64.AppImage PhantomTracks.apk > SHA256SUMS.txt)
+          (cd out && sha256sum PhantomTracks.exe PhantomTracks-x86_64.AppImage PhantomTracks.apk > SHA256SUMS.txt)
           {
             echo "Phantom Tracks universal suite (Phantom Hourglass + Spirit Tracks). Bring your own ROM(s): no game data is included."
             echo
-            echo "- Windows: extract PhantomTracks-windows.zip and run PhantomTracks.exe."
+            echo "- Windows: run PhantomTracks.exe."
             echo "- Linux (x86-64): chmod +x PhantomTracks-x86_64.AppImage and run it."
             echo "- Android: install PhantomTracks.apk."
             echo

@@ -37,6 +37,9 @@
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
 #include "pc_launcher.hpp"
+#ifdef NTR_RUNTIME_PACK
+#include "runtime_pack.hpp"
+#endif
 #include "vehicle_binds.hpp"
 #include "pc_updater.hpp"
 #include "save_pack.hpp"
@@ -416,9 +419,45 @@ bool build_game_with_progress(ntr::launcher::Window& win, const ntr::launcher::V
     return true;
 }
 
+// Where the game programs packed into this exe are written: <data>/runtime/<this launcher's sha1> (set in main).
+fs::path g_runtime_dir;
+
+#ifdef NTR_RUNTIME_PACK
+// The one-file Windows release carries PhantomHourglass.exe and SpiritTracks.exe inside PhantomTracks.exe: each is
+// written out once per launcher build (a new build gets a new folder, and older builds' folders are removed).
+fs::path unpack_runtime_exe(const std::string& name) {
+    if (g_runtime_dir.empty()) return {};
+    for (int i = 0; i < ntr::kRuntimePackCount; i++) {
+        const ntr::RuntimePackEntry& e = ntr::kRuntimePack[i];
+        if (name != e.name) continue;
+        const fs::path out = g_runtime_dir / name;
+        const auto size = uintmax_t(e.end - e.begin);
+        std::error_code ec;
+        if (fs::is_regular_file(out, ec) && fs::file_size(out, ec) == size) return out;
+        fs::create_directories(g_runtime_dir, ec);
+        fs::path part = out;
+        part += ".part";
+        {
+            std::ofstream f(part, std::ios::binary | std::ios::trunc);
+            f.write(reinterpret_cast<const char*>(e.begin), std::streamsize(size));
+            if (!f) return {};
+        }
+        fs::rename(part, out, ec);
+        if (ec) return {};
+        for (const auto& d : fs::directory_iterator(g_runtime_dir.parent_path(), ec))
+            if (d.path() != g_runtime_dir) fs::remove_all(d.path(), ec);  // (in use: kept, removed next time)
+        return out;
+    }
+    return {};
+}
+#endif
+
 fs::path find_runtime_exe(const ntr::GameDescriptor& g) {
     const fs::path dir = current_exe_dir();
     const std::string name = exe_filename(g.runtime_exe);
+#ifdef NTR_RUNTIME_PACK
+    if (const fs::path packed = unpack_runtime_exe(name); !packed.empty()) return packed;
+#endif
     std::error_code ec;
     if (fs::is_regular_file(dir / name, ec)) return dir / name;
     const fs::path dev = dir.parent_path() / (std::string("runtime-") + g.id) / name;
@@ -713,6 +752,7 @@ int main(int argc, char* argv[]) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
 
     const std::string exe_id = current_exe_sha1();
+    if (!exe_id.empty()) g_runtime_dir = data_root / "runtime" / exe_id.substr(0, 12);
     int selected = 0;
     int settings_scope = 0;  // 0 = All games (shared), 1..N = specific game
     bool unpaced_run = false;
