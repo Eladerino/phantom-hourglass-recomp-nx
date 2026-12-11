@@ -40,7 +40,16 @@ static void test_updater() {
     assert(r_lin.has_value());
     assert(r_lin->asset_name == "PhantomTracks-x86_64.AppImage");
 
-    // SHA-256 (FIPS 180-4 test vectors) and SHA256SUMS.txt lookup
+    // The one-file Windows release: PhantomTracks.exe, chosen over a zip in the same release
+    const std::string json_exe = R"([
+      {"tag_name":"suite-v0.1.1","prerelease":false,"draft":false,"html_url":"https://x/r","assets":[{"name":"PhantomTracks-windows.zip","browser_download_url":"https://x/r.zip","size":100},{"name":"PhantomTracks.exe","browser_download_url":"https://x/r.exe","size":300},{"name":"PhantomTracks.apk","browser_download_url":"https://x/r.apk","size":400}]}
+    ])";
+    auto r_exe = find_release(json_exe, "v0.1.0 (deadbeef)", Platform::Windows);
+    assert(r_exe.has_value());
+    assert(r_exe->asset_name == "PhantomTracks.exe");
+    auto r_exe_lin = find_release(json_exe, "v0.1.0", Platform::Linux);
+    assert(!r_exe_lin.has_value());  // (no AppImage in that release; never the .exe or .apk)
+
     assert(sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     assert(sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     assert(sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==

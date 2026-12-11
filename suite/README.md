@@ -7,8 +7,8 @@ One app for **The Legend of Zelda: Phantom Hourglass** and **The Legend of Zelda
 ## Download and Play
 
 ### Windows
-1. Download and extract `PhantomTracks-windows.zip`.
-2. Run `PhantomTracks.exe` (keep `PhantomHourglass.exe` and `SpiritTracks.exe` in the same folder).
+1. Download `PhantomTracks.exe` (one file: both games' programs are inside it).
+2. Run it.
 3. Pick **PH** or **ST** on the left rail, click **INSTALL** (or drag and drop your `.nds` ROM onto the window), wait for the first-run build, and click **PLAY**.
 
 ### Linux (`x86_64`)
