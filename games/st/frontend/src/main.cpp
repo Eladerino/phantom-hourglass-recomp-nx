@@ -2686,10 +2686,21 @@ int main(int argc, char** argv) {
         return error_box(module_path.string() + " was built from a ROM this program does not know (SHA-1 " + module_rom +
                          "): rebuild it (python scripts/build.py build) from a Spirit Tracks (USA) dump."), 1;
     SDL_Log("ROM: %s (%s); game built from %s", known->region, rom_sha1.c_str(), module_known->region);
-    // A game built from a D-pad patched ROM plays Link with the patch's own code: then no Button actions here.
-    // (ST_PAD_HOOKS_ON_PATCHED=1, for testing, as PH_PAD_HOOKS_ON_PATCHED in Phantom Hourglass: Button actions on a
-    // patched ROM too - its save states test the pointer.)
-    const bool rom_patched = std::strstr(module_known->region, "patch") != nullptr && !std::getenv("ST_PAD_HOOKS_ON_PATCHED");
+    // A game built from a patched ROM: Button actions take over from the patch's own code where every place it
+    // changes has a hook (st_actions.hpp, patch_takes_over: the USA D-pad and D-pad + QoL patches; st_pad.cpp). A game
+    // built from another patched dump plays Link with the patch's own code: then no Button actions here (the menu says
+    // why). For testing them on such a dump anyway, PC and phone, as in Phantom Hourglass: pad-hooks-on-patched.txt in
+    // the data folder (or ST_PAD_HOOKS_ON_PATCHED=1).
+    const bool module_patched = std::strstr(module_known->region, "patch") != nullptr;
+    const bool takes_over = module_patched && st::actions::patch_takes_over(module_known->sha1_hex);
+    std::error_code test_ec;
+    const bool force_hooks =
+        std::getenv("ST_PAD_HOOKS_ON_PATCHED") || fs::exists(data_dir / "pad-hooks-on-patched.txt", test_ec);
+    const bool rom_patched = module_patched && !takes_over && !force_hooks;
+    st::set_pad_patched(takes_over);
+    if (module_patched)
+        SDL_Log("pad: game built from a patched ROM (%s): Button actions %s", module_known->region,
+                rom_patched ? "off (its own controls)" : takes_over ? "on (they take over)" : "on (testing)");
     std::vector<ScriptStep> script;
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 

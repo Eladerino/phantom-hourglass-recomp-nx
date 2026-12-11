@@ -150,7 +150,7 @@ public final class SuiteApplication extends NtrApplication {
                 .buttonActionsHelp("On the field the D-pad runs (Y + D-pad walks), A talks and picks up, A + a "
                         + "direction rolls, B swings the sword. On the game's screens, in a conversation and on the train, the "
                         + "D-pad or stick moves a pointer: A touches there (hold to drag), B taps the back arrow. Works with a "
-                        + "controller and the on-screen buttons. (A ROM with a D-pad patch keeps its own.)")
+                        + "controller and the on-screen buttons, on a clean dump or the USA D-pad patch. (Other patched ROMs keep their own.)")
                 .trainControls(true)
                 .openglNote("Compute draws the game at higher resolution with accurate 3D. OpenGL is much faster on older "
                         + "phones. Software uses the DS's native picture.")

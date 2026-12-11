@@ -158,7 +158,7 @@ Ideas and features being considered next: [docs/WISHLIST.md](docs/WISHLIST.md).
   | Release (No-Intro name) | SHA-1 | Plays? | D-pad and analog stick |
   |---|---|---|---|
   | **USA 1.0** — *Legend of Zelda, The - Spirit Tracks (USA, Australia) (En,Fr,Es)* | `1f0921b5e99db9d92d24710f1b004e4f3c997b73` | **Yes** (the main target) | **Yes, native**, no patch needed (tested on a phone) |
-  | USA 1.0 with d0k3's D-pad patch v0.9c | `6a63d88702c34da626e273dfca4931d52ac4551b` | Yes | Yes (the patch's own code) |
+  | USA 1.0 with d0k3's D-pad patch v0.9c | `6a63d88702c34da626e273dfca4931d52ac4551b` | Yes | Yes (Button actions on: the port's, as on a clean dump; off: the patch's own code) |
   | USA 1.0 with d0k3's D-pad + QoL patch v0.9c | `6896c1db2b3a725cb991f711a875fc2228b7620e` | Yes (built by default when this dump or the patch is there) | Yes, plus the patch's QoL changes |
   | **USA 1.1** — *Legend of Zelda, The - Spirit Tracks (USA) (En,Fr,Es) (Rev 1)* | `9953bce6ce32c35d084300c32b555b40aa013047` | **No, not supported** | — |
   | Europe Rev 0 — *Legend of Zelda, The - Spirit Tracks (Europe) (En,Fr,De,Es,It)* | `9e99cc803a14ce038eb908db585431f8254f09ee` | Test (`--variant eur`), untried | Mapped, untested |
@@ -337,8 +337,9 @@ A talks to, picks up or hits the nearest person or thing in front of Link (else 
 a direction rolls. The game's own button shortcuts move to Select: Select + Right
 the menu bar, Select + Down the map, Select + Left switches Link and Zelda, Select alone or Select + Up the
 Collection (with Button actions the game sees the face buttons and the D-pad only that way, as in the Phantom
-Hourglass port). These work on every ROM (native since 2026-11-25; on the patched ROMs the patch's own code does
-it). With the QoL patch L or R also blow the Spirit Flute and speed up the train (the patch's own readme has the full
+Hourglass port). These work on every ROM (native since 2026-11-25). A game built from the USA D-pad or D-pad + QoL
+patched ROM plays like one built from a clean dump while Button actions are on (item aiming and the pointer too); off,
+the patch's own code plays Link. Other patched dumps keep the patch's controls. With the QoL patch L or R also blow the Spirit Flute and speed up the train (the patch's own readme has the full
 list).
 
 ## Testing and reporting issues

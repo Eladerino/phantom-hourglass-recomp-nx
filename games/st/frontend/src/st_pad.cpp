@@ -13,8 +13,11 @@
 //     in Phantom Hourglass: the game sees the D-pad only with Select held, Select + Up as Select - st_actions.hpp,
 //     Layout - so there are no hooks there.)
 //
-// A build made from the patched ROM has the patch's code at these places, so its hooks.txt lines are left out there
-// (each names the clean instruction it expects), and the call-site hooks act only on the clean ROM's return address.
+// A game built from the USA patched ROM (D-pad, or D-pad + QoL: the same ARM9) has the patch's code at these places.
+// There Button actions take over (st::set_pad_patched, main.cpp; st_actions.hpp patch_takes_over): while they are on,
+// each place runs the clean code - the hooks at the patch's instructions do the clean one instead and skip the patch's,
+// the 3 calls the patch sends to its own routines go to the clean functions again (st_pad_call_*), and its 4 button
+// checks are the clean ones (st_pad_keys_*). Off, the patch's own code runs there, as it was made to.
 //
 // The "Button actions" setting (st_actions.hpp) turns them on (the default) or off: off, each hook lets the game's
 // own code run (the analog stick still moves Link). They are off too while the pointer is on the touch screen.
@@ -29,6 +32,7 @@
 #include <cstring>
 
 #include "ntr/runtime.hpp"
+#include "st_actions.hpp"
 #include "st_hooks.hpp"
 #include "st_stick.hpp"
 
@@ -74,6 +78,9 @@ thread_local bool inside = false;
 
 std::atomic<bool> g_active{true};  // Button actions on (st::set_pad_active)
 std::atomic<bool> g_play{true};    // the Button actions setting itself (st::set_pad_play; the pointer aside)
+std::atomic<bool> g_patched{false};  // the game was built from a D-pad patched ROM (st::set_pad_patched)
+// Button actions take over from the patch's code at its places (a patched build, the setting on): the clean code runs.
+bool take_over() { return g_patched && g_play; }
 std::atomic<int> g_free{0};        // field updates left that count as "Link can move" (st_pad_field)
 bool g_debug = std::getenv("ST_PAD_DEBUG") != nullptr;  // (the pad's debug log)
 
@@ -82,6 +89,7 @@ bool g_debug = std::getenv("ST_PAD_DEBUG") != nullptr;  // (the pad's debug log)
 namespace st {
 void set_pad_active(bool on) { g_active = on; }
 void set_pad_play(bool on) { g_play = on; }
+void set_pad_patched(bool on) { g_patched = on; }
 void set_buttons(uint32_t held, uint32_t pressed) {
     g_frame++;
     g_held = held | stick_held();  // (the stick pushed is a direction held, as the D-pad's nearest of eight ways)
@@ -149,12 +157,16 @@ extern "C" int st_pad_action(NtrCpu* c) {
 
 // Overlay 0 0x02070128 (r0 = an object; whether the stylus is held, for it), `instead`: 0 becomes 95 while A is held
 // (the patch's 0x02044D44).
+// In a patched build the function's body is the patch's call: with Button actions on, the clean one runs here (A as
+// the stylus only while they are active: not while the pointer shows).
 extern "C" int st_pad_a_hold(NtrCpu* c) {
-    if (!g_active) return 0;
+    if (!g_active && !take_over()) return 0;
     const uint32_t obj = c->r[0];
-    uint32_t r = 0;  // (the function's own: its literal at + 0x18 is the address of a byte flag 0x28 on)
-    if (ntr_rd8(c, obj + 5) != 0) r = ntr_rd8(c, ntr_rd32(c, st::addresses().pad_a_hold_fn + 0x18) + 0x28);
-    if (r == 0 && (g_held & kA)) r = 95;
+    uint32_t r = 0;  // (the function's own: its literal at + 0x18 is the address of a byte flag 0x28 on; the USA one,
+                     // 0x020B52E0, as the patch's 0x02044D44 has it, in a patched build)
+    const uint32_t flags = g_patched ? 0x020B52E0u : ntr_rd32(c, st::addresses().pad_a_hold_fn + 0x18);
+    if (ntr_rd8(c, obj + 5) != 0) r = ntr_rd8(c, flags + 0x28);
+    if (r == 0 && g_active && (g_held & kA)) r = 95;
     c->r[0] = r;
     return 1;
 }
@@ -226,7 +238,8 @@ bool link_facing(float& x, float& y) {
 // Overlay 17 0x020BE4E4 in func_ov017_020be44c (the touch movement; r0 = r8 = the camera, r4 = Link's touch control,
 // r5 = Link's position), `at`: A pressed, with no direction held, touches the screen 30 pixels in front of Link, as
 // the patch's 0x02044BFC does. The function then goes on as for a stylus.
-extern "C" int st_pad_a_tap(NtrCpu* c) {
+namespace {
+int a_tap(NtrCpu* c) {
     if (!g_play) return 0;
     const uint32_t p = kA;  // (the pressed buttons, as the patch passes them on)
     const uint32_t camera = c->r[0], touch = c->r[4];
@@ -279,15 +292,30 @@ extern "C" int st_pad_a_tap(NtrCpu* c) {
     c->r[1] = ntr_rd8(c, touch + 0x0C);  // (the function read it just before: now touched)
     return 0;
 }
+}  // namespace
+
+// In a patched build the instruction here is the patch's call (its 0x02044BFC): with Button actions on, the clean
+// mov r8, r0 runs instead.
+extern "C" int st_pad_a_tap(NtrCpu* c) {
+    a_tap(c);
+    if (!take_over()) return 0;
+    c->r[8] = c->r[0];
+    return 1;
+}
 
 // Overlay 17 0x020BD324 in func_ov017_020bd300 (r7 = Link's action state, r12 its new flags), `at`: A held with a
 // direction adds flag 2 (a roll) and clears + 0x1C, as the patch's 0x02044D10.
+// In a patched build the instruction here is the patch's call (its 0x02044D10): with Button actions on, the clean
+// strh r12, [r7, #0x4C] runs instead.
 extern "C" int st_pad_roll(NtrCpu* c) {
     const uint32_t h = g_held;
-    if (!g_active || !(h & kA) || !(h & kDirs)) return 0;
-    c->r[12] |= 2;
-    ntr_wr32(c, c->r[7] + 0x1C, 0);
-    return 0;
+    if (g_active && (h & kA) && (h & kDirs)) {
+        c->r[12] |= 2;
+        ntr_wr32(c, c->r[7] + 0x1C, 0);
+    }
+    if (!take_over()) return 0;
+    ntr_wr16(c, c->r[7] + 0x4C, c->r[12]);
+    return 1;
 }
 
 // Overlay 102 0x0218321C (UnkStruct_027e0ce0_40_Base_74::func_ov102_0218323c), `instead`: called from
@@ -349,3 +377,48 @@ extern "C" int st_train_speed(NtrCpu* c) {
     if (g_play) g_train_set = true;
     return 1;
 }
+
+// ---- A patched build's other places, as a clean one's (Button actions on; USA addresses: hooks.txt, bkie) ----
+//
+// The patch sends 3 calls to its own routines (which call the clean function themselves, with their own return
+// address, and then act on the game's buttons): `at` each of them, the clean function is called as the clean code
+// calls it, so its hook above (st_pad_move, st_pad_action, st_pad_by) sees the clean return address.
+namespace {
+int call_clean(NtrCpu* c, uint32_t ret, uint32_t target) {
+    if (!take_over()) return 0;
+    c->r[14] = ret;
+    ntr_call(c, target);
+    return 1;
+}
+}  // namespace
+extern "C" int st_pad_call_move(NtrCpu* c) { return call_clean(c, 0x020BE554u, 0x02096AD4u); }    // ov017 0x020BE550
+extern "C" int st_pad_call_action(NtrCpu* c) { return call_clean(c, 0x02088964u, 0x02088834u); }  // ov000 0x02088960
+extern "C" int st_pad_call_by(NtrCpu* c) { return call_clean(c, 0x020BCF60u, 0x0218321Cu); }      // ov017 0x020BCF5C
+
+// Its 4 button checks: each loads the held buttons where the clean code loads the pressed ones, and calls a routine of
+// its own (Select held and a direction pressed) where the clean code tests the pressed buttons, its branch after it
+// turned the other way round. `at` the load, the pressed buttons (r0 = the buttons' address, held first); `at` the
+// call, the clean test's flags, for the branch that follows (`branch`: its address).
+namespace {
+int keys_load(NtrCpu* c, uint32_t offset) {
+    if (!take_over()) return 0;
+    c->r[0] = ntr_rd16(c, c->r[0] + offset);
+    return 1;
+}
+int keys_test(NtrCpu* c, uint32_t mask, bool taken_if_set, uint32_t branch) {
+    if (!take_over()) return 0;
+    const uint32_t res = c->r[0] & mask;
+    c->n = 0;
+    c->z = st::actions::z_for_branch(ntr_rd32(c, branch), (res != 0) == taken_if_set);
+    return 1;
+}
+}  // namespace
+// Overlay 24 (AdventureModeManager, func_ov024_020c5544): Right, Down and Select pressed (the patch: Select + Right,
+// Select + Down, Select + Up held).
+extern "C" int st_pad_keys_load(NtrCpu* c) { return keys_load(c, 0x22); }  // ldrh r0, [r0, #0x22] (the patch: #0x20)
+extern "C" int st_pad_keys_right(NtrCpu* c) { return keys_test(c, 0x10, true, 0x020C5988u); }   // tst r0, #0x10; bne
+extern "C" int st_pad_keys_down(NtrCpu* c) { return keys_test(c, 0x80, true, 0x020C5A0Cu); }    // tst r0, #0x80; bne
+extern "C" int st_pad_keys_select(NtrCpu* c) { return keys_test(c, 0x04, false, 0x020C5B20u); } // tst r0, #4; beq
+// Overlay 93 (func_ov093_02175f20): A or Left pressed (the patch: Select held + Left pressed, from the whole word).
+extern "C" int st_pad_keys_load93(NtrCpu* c) { return keys_load(c, 2); }  // ldrh r0, [r0, #2] (the patch: ldr r0, [r0])
+extern "C" int st_pad_keys_left(NtrCpu* c) { return keys_test(c, 0x21, false, 0x02176014u); }   // tst r0, #0x21; beq
