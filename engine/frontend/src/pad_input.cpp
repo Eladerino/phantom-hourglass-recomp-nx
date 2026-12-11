@@ -77,6 +77,8 @@ std::atomic<int> dev_state_req{0};
 std::mutex dev_data_mutex;
 std::vector<std::string> test_states_list;
 std::string load_test_state_req;
+std::vector<std::string> sandbox_saves_list;
+int load_sandbox_save_req = -1;
 std::vector<std::string> warp_courses_list;
 std::string warp_where_text;
 std::string warp_armed_text;

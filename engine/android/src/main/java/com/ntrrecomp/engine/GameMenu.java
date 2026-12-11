@@ -350,6 +350,7 @@ final class GameMenu {
     }
 
     private int devTestIdx = 0;
+    private int devSaveIdx = 0;
     private int devWarpCourse = 0;
     private int devWarpMap = 0;
 
@@ -366,6 +367,25 @@ final class GameMenu {
             NativeInput.nativeSetSandbox(i == 0);
             close();
         }, new boolean[] {sandboxSave, sandbox});
+        // The story saves (dev/saves/, imported by the PC launcher's Settings > Advanced > Dev saves): a save at each
+        // point of the game; Load starts the game again on it in the dev sandbox.
+        final String[] saves = NativeInput.nativeSandboxSaves();
+        if (saves != null && saves.length > 0) {
+            if (devSaveIdx >= saves.length) devSaveIdx = 0;
+            list.addView(label("Story saves", saves[devSaveIdx] + " (" + (devSaveIdx + 1) + "/" + saves.length + ")"));
+            chips(list, new String[] {"<", "Load save", ">"}, -1, i -> {
+                if (i == 0) {
+                    devSaveIdx = (devSaveIdx + saves.length - 1) % saves.length;
+                    refresh();
+                } else if (i == 2) {
+                    devSaveIdx = (devSaveIdx + 1) % saves.length;
+                    refresh();
+                } else {
+                    NativeInput.nativeLoadSandboxSave(devSaveIdx);
+                    close();
+                }
+            }, new boolean[] {saves.length > 1, true, saves.length > 1});
+        }
         // Dev states: a save state of this moment kept apart from the player's slots, and the newest one back.
         final int devStates = NativeInput.nativeDevStates();
         list.addView(label("Dev states", devStates > 0 ? devStates + " kept in dev_states/ (the newest quick saves stay)."

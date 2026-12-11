@@ -3648,6 +3648,19 @@ int main(int argc, char** argv) {
             }
             {
                 std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+                // The phone's story saves (dev/saves/): the list for its Dev page, and the one it asks to start on.
+                if (const int want = ntr::pad::load_sandbox_save_req; want >= 0) {
+                    ntr::pad::load_sandbox_save_req = -1;
+                    sandbox_list = ntr::dev::list_sandbox_saves(data_dir);
+                    if (size_t(want) < sandbox_list.size()) {
+                        sandbox_file = sandbox_list[size_t(want)].file, sandbox_label = sandbox_list[size_t(want)].label;
+                        shared.sandbox_req = 1;
+                    }
+                }
+                if (ntr::pad::sandbox_saves_list.size() != sandbox_list.size()) {
+                    ntr::pad::sandbox_saves_list.clear();
+                    for (const ntr::dev::SandboxSave& sv : sandbox_list) ntr::pad::sandbox_saves_list.push_back(sv.label);
+                }
                 if (!ntr::pad::load_test_state_req.empty()) {
                     const std::string req = std::move(ntr::pad::load_test_state_req);
                     ntr::pad::load_test_state_req.clear();
