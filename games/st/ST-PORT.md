@@ -101,6 +101,15 @@ call-site hooks also check the return address (lr), which in a patched module is
 Checked on a Pixel 8 (2026-11-25, clean USA build): the D-pad and the stick move, and A / B / rolls work; the QoL build
 leaves the 7 patched-site hooks out. The European addresses are mapped by the decomp's function names, untested.
 
+Since 2026-12-11 a game built from a USA patched ROM (D-pad, or D-pad + QoL: the same ARM9) has Button actions too
+(before: off, the patch's own code playing Link). They take over from the patch at its places while they are on
+(`st::set_pad_patched`, `st_actions.hpp` `patch_takes_over` by the module's SHA-1): `st_pad_a_hold`, `st_pad_a_tap`
+and `st_pad_roll` lost their expected words in `config/bkie/hooks.txt` and do the clean instruction there; the patch's
+3 redirected calls get `st_pad_call_*` (the clean function, with the clean return address); its 4 button checks get
+`st_pad_keys_*` (the pressed buttons and the clean test's Z for the branch it turned round). Off, every one of them lets
+the patch's code run. `pad-hooks-on-patched.txt` in the data folder (or `ST_PAD_HOOKS_ON_PATCHED=1`) still forces
+Button actions on for another patched dump (testing). The European PT-BR patch is not checked.
+
 ## Widescreen (fixed 2026-11-22)
 
 Phantom Hourglass builds its projection (MTX_PerspectiveW, 0x02022BCC here) every frame, and the hook there widens

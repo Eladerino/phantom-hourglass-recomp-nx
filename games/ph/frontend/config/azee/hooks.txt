@@ -42,3 +42,15 @@ main  0203a474 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34
 ov031 0217ed3c before  ph_shop_ware             # ActorShopItemBase::vfunc_14: a shop's ware, each frame (shop selector)
 ov005 0210b0e4 at      ph_pad_push      =ebfe958b  # LinkStateInteract, a block held: bl PlayerControl::func_020b0778 (arrows)
 ov005 0210b284 at      ph_pad_push_hold =ebfe95f2  # LinkStateInteract, a push step: bl PlayerControl::CheckNotTouching
+# A D-pad patched ROM (StraDaMa's patch; ph_pad_hooks.hpp, patch_takes_over): while Button actions are on, the game
+# reads its buttons as a clean dump does. The patch moves Link at the hooks above (each does that instruction's own
+# work, so the patch's call there is skipped) and also changes these: its Select + D-pad screens (ov009, ov014) and
+# reading the buttons on every frame (main). Each hook does the clean ROM's instruction (on a clean ROM: the same work).
+main  0202addc instead ph_keys_read             # UnkStruct_027e05f8::func_0202adf4 (no new presses on a skipped frame)
+ov009 0211b130 at      ph_keys_screens_load     # ldrh r2, [r0, #2]     (the patch: ldrh r2, [r0])
+ov009 0211b134 at      ph_keys_screens_down     # tst r2, #0x82          (the patch: bl, Select + Down)
+ov009 0211b214 at      ph_keys_screens_left     # tst r2, #0x820         (the patch: bl, Select + Left)
+ov009 0211b2b0 at      ph_keys_collection_load  # ldrh r0, [r0, #2]     (the patch: ldrh r0, [r0])
+ov009 0211b2b4 at      ph_keys_collection       # tst r0, #4; beq        (the patch: bl, Select + Up held; bne)
+ov014 02144148 at      ph_keys_screens2_load    # ldrh r0, [r0, #2]     (the patch: ldrh r2, [r0])
+ov014 0214414c at      ph_keys_screens2_right   # tst r0, #0x11          (the patch: bl, Select + Right)

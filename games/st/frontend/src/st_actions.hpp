@@ -1,5 +1,5 @@
-// Button actions for Spirit Tracks (the "Button actions" setting, on by default; off for a ROM with the D-pad patch,
-// whose own code plays it). On the field the buttons play Link natively (st_pad.cpp: the D-pad patch's controls as
+// Button actions for Spirit Tracks (the "Button actions" setting, on by default; in a game built from a USA D-pad
+// patched ROM they take over from the patch's own code, patch_takes_over below; off for another patched one). On the field the buttons play Link natively (st_pad.cpp: the D-pad patch's controls as
 // hooks). Where Link cannot move (the game's screens, a conversation and its choices, the map, the train), the touch
 // screen is played with a pointer instead (Pointer below): the D-pad or the stick moves it, A touches there (held:
 // drags, e.g. drawing on the map or pulling the train's lever), B touches the screen's back arrow. The game itself
@@ -85,5 +85,32 @@ private:
     int song_blow_frames_ = 0;
     int song_pause_frames_ = 0;
 };
+
+// A game built from a patched ROM where Button actions take over from the patch's own code (the ROM's SHA-1, lower-case
+// hex): at each place its patch changes, st_pad.cpp runs the clean code instead while they are on. d0k3's D-pad patch
+// v0.9c on the USA dump, and its D-pad + QoL version (the same ARM9; the QoL part is in the ARM7, ST-PORT.md). The
+// European PT-BR D-pad patch is not checked: it keeps its own controls.
+inline bool patch_takes_over(const char* sha1_hex) {
+    static const char* const kChecked[] = {
+        "6a63d88702c34da626e273dfca4931d52ac4551b",  // USA, D-pad patch v0.9c
+        "6896c1db2b3a725cb991f711a875fc2228b7620e",  // USA, D-pad + QoL patch v0.9c
+    };
+    if (!sha1_hex) return false;
+    for (const char* s : kChecked) {
+        const char* a = s;
+        const char* b = sha1_hex;
+        while (*a && (*b | 0x20) == *a) a++, b++;
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+
+// A hook in place of the flag-setting instruction before a conditional branch (`branch`, the branch's ARM word): the Z
+// flag to set so that the branch is taken when `taken` (what the clean code's own test and branch would do). The patch
+// may have turned the branch the other way round (beq for bne).
+inline uint32_t z_for_branch(uint32_t branch, bool taken) {
+    const uint32_t cond = branch >> 28;  // (0: EQ, taken on Z; 1: NE, taken on not Z)
+    return (cond == 0x0) == taken ? 1u : 0u;
+}
 
 }  // namespace st::actions

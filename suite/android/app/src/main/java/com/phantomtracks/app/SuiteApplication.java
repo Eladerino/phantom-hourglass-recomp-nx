@@ -88,7 +88,7 @@ public final class SuiteApplication extends NtrApplication {
                 .micSampleLabel("Blow sample button")
                 .buttonActionsHelp("A talks, picks up and attacks what is in front of Link; B swings the sword, "
                         + "Y + B spins, A + a direction rolls, the D-pad runs (Y + D-pad walks), Select + D-pad opens the menus. "
-                        + "Works with a controller and the on-screen buttons. (A ROM with a D-pad patch keeps its own.)")
+                        + "Works with a controller and the on-screen buttons, on a clean dump or the USA D-pad patch. (Other patched ROMs keep their own.)")
                 .openglNote("Compute draws the game at higher resolution with accurate 3D. OpenGL is much faster on older "
                         + "phones, but some 3D can flicker. Software uses the DS's native picture.")
                 .wideHelp("With OpenGL or Compute, shows more of the world at the sides. Some objects may appear late at the edges.")
@@ -150,7 +150,7 @@ public final class SuiteApplication extends NtrApplication {
                 .buttonActionsHelp("On the field the D-pad runs (Y + D-pad walks), A talks and picks up, A + a "
                         + "direction rolls, B swings the sword. On the game's screens, in a conversation and on the train, the "
                         + "D-pad or stick moves a pointer: A touches there (hold to drag), B taps the back arrow. Works with a "
-                        + "controller and the on-screen buttons. (A ROM with a D-pad patch keeps its own.)")
+                        + "controller and the on-screen buttons, on a clean dump or the USA D-pad patch. (Other patched ROMs keep their own.)")
                 .trainControls(true)
                 .openglNote("Compute draws the game at higher resolution with accurate 3D. OpenGL is much faster on older "
                         + "phones. Software uses the DS's native picture.")

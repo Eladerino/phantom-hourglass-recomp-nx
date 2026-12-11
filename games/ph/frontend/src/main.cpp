@@ -966,6 +966,7 @@ public:
             std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
                          pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
         ph::padhooks::set_active(pad_play && !pointing);
+        ph::padhooks::set_clean_keys(pad_play);  // (Layout below gives the game its buttons: a patch's own checks aside)
         // (aiming: Link walks while the pen is up, stands while it is down; A and B are the item's, not his)
         const bool walk = !choice_.active && !shop_.active && !aim.suppress_move;
         ph::padhooks::set_stick(walk ? stick_x : 0.0f, walk ? stick_y : 0.0f);
@@ -2728,11 +2729,18 @@ int main(int argc, char** argv) {
     // ---- the game, on its own thread with a large stack (the recompiled code nests deeply) ----
     const bool is_europe = std::strcmp(known->game_code, "AZEP") == 0;
     ph::boat::set_release(known->game_code, known->revision);
-    // A D-pad or button-controls patched ROM plays Link with its own code: then no Button actions here.
-    // (PH_PAD_HOOKS_ON_PATCHED=1, for testing: our own code at the patch's places, which it then replaces - each of
-    // them as on a clean ROM.)
-    const bool rom_patched = std::strstr(known->region, "patch") != nullptr && !std::getenv("PH_PAD_HOOKS_ON_PATCHED");
+    // A patched ROM: Button actions take over from the patch's own code where every place it changes has a hook
+    // (ph_pad_hooks.hpp, patch_takes_over: the USA D-pad patch). Another patched dump plays Link with its own code:
+    // then no Button actions here (the menu says why). For testing them on such a dump anyway, PC and phone:
+    // pad-hooks-on-patched.txt in the data folder (or PH_PAD_HOOKS_ON_PATCHED=1).
+    std::error_code test_ec;
+    const bool force_hooks = std::getenv("PH_PAD_HOOKS_ON_PATCHED") || fs::exists(data_dir / "pad-hooks-on-patched.txt", test_ec);
+    const bool rom_patched = std::strstr(known->region, "patch") != nullptr &&
+                             !ph::padhooks::patch_takes_over(known->sha1_hex) && !force_hooks;
     if (std::error_code ec; fs::exists(data_dir / "pad-debug.txt", ec)) ph::padhooks::set_debug(true);  // (testing)
+    if (std::strstr(known->region, "patch"))
+        std::fprintf(stderr, "pad: patched ROM (%s): Button actions %s\n", known->region,
+                     rom_patched ? "off (its own controls)" : force_hooks ? "on (testing)" : "on (they take over)");
     Shared shared;
     shared.view = settings;
     shared.europe = is_europe;

@@ -59,6 +59,9 @@ void set_wide_extra(int extra);
 void set_pad_active(bool on);
 // The Button actions setting (the train's overdrive, st_train_speed: on also while the pointer is shown).
 void set_pad_play(bool on);
+// The game was built from a D-pad patched ROM that Button actions take over from (main.cpp: st_actions.hpp's
+// patch_takes_over): while they are on, the clean code runs at the patch's places (st_pad.cpp).
+void set_pad_patched(bool on);
 // The player's buttons this frame (DS bits; set_stick's direction is added to them), before Layout takes the face buttons and
 // the D-pad from the game (st_actions.hpp): the hooks read these. pad_held(): held (st_stick.cpp).
 void set_buttons(uint32_t held, uint32_t pressed);
