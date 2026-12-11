@@ -1,6 +1,6 @@
-// The controller's selector for a shop's wares: a highlight on one of the things for sale, the D-pad (or the stick)
-// moves it from one to the next, A picks the highlighted one up - the game sees a stylus tap on it, as if the player
-// had touched it. What follows (the shop's "Buy" / "No thanks" question) is the choice selector's (choice_select.hpp).
+// The controller's selector for a shop's wares: a highlight on one of the things for sale (or the shop's buttons: Buy,
+// Quit), the D-pad (or the stick) moves it from one to the next, A taps the highlighted one - the game sees a stylus
+// tap on it, as if the player had touched it.
 // The same in every game; plain logic, no SDL (engine/tests/test_shop_select.cpp).
 //
 // Each game finds its wares and says when the player is choosing among them (a shop open, nothing picked up yet,
@@ -18,14 +18,15 @@
 
 namespace ntr {
 
-// A thing for sale. `box`: where it is shown on the touch screen (DS pixels; with widescreen -extra..255 + extra
-// across), for the highlight and for moving between them. `tap_x`, `tap_y`: where the game wants the touch (DS pixels
-// 0..255, 0..191: the game's own idea of where the thing is). `id`: the same thing from frame to frame (the game's
-// actor), so the highlight stays on it while the camera moves.
+// A thing for sale, or one of the shop's buttons (Buy, Quit). `box`: where the game takes a touch on it (DS pixels),
+// for the highlight and for moving between them. `tap_x`, `tap_y`: where A touches it (DS pixels). `id`: the same
+// thing from frame to frame (the game's actor), so the highlight stays on it while the camera moves. `flat`: on the
+// 2D picture (a button: the wide HUD's moves move it), not the 3D one.
 struct ShopWare {
     ChoiceBox box;
     int tap_x = 0, tap_y = 0;
     uint32_t id = 0;
+    bool flat = false;
 };
 
 class ShopSelect {
@@ -51,7 +52,10 @@ public:
              float stick_y = 0) {
         Out o;
         if (!wares.empty()) {
-            if (wares_.empty()) {  // (the wares come: the leftmost one, A not yet)
+            bool shared = false;  // (any of them already up: the same set, moved or one gone)
+            for (const ShopWare& w : wares) shared |= find(wares_, w.id) >= 0;
+            if (wares_.empty() || !shared) {  // (wares come - or a new set, the buttons after a pick: the leftmost
+                                              // one, A not yet)
                 arm_ = kArmFrames;
                 swallow_ |= held & kKeys;  // (a key already held is not a press here)
                 id_ = leftmost(wares);
@@ -114,6 +118,10 @@ public:
         return true;
     }
     uint32_t highlighted_id() const { return wares_.empty() ? 0 : id_; }
+    bool highlighted_flat() const {
+        const int i = find(wares_, id_);
+        return i >= 0 && wares_[size_t(i)].flat;
+    }
     int count() const { return int(wares_.size()); }
 
     // The next one from `from` in a direction on the screen: (dx, 0) the nearest across that way (the next to the
@@ -168,15 +176,5 @@ private:
     uint32_t stick_dir_ = 0;  // the stick pushed as a direction (a D-pad key), until it comes back
     uint32_t swallow_ = 0;
 };
-
-// A thing's box on the touch screen from where the game shows it: its middle (`x`, `y`, DS pixels as the game's
-// world-to-screen gives them) and its size there (`radius`, pixels), with the 3D picture `wide` times as wide as the
-// DS's (widescreen: the game's camera sees (256 + 2 * extra) / 256 as much across; its own world-to-screen still gives
-// 0..255, so a point away from the middle is shown further out by that much).
-inline ChoiceBox ware_box(float x, float y, float radius, float wide = 1.0f) {
-    const float r = std::clamp(radius, 8.0f, 28.0f);
-    const float cx = 128.0f + (x - 128.0f) * std::max(1.0f, wide);
-    return {cx - r, y - r, cx + r, y + r};
-}
 
 }  // namespace ntr

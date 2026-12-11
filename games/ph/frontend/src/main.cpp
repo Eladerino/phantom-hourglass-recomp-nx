@@ -1349,9 +1349,11 @@ private:
                                                     wide_bot ? frame_hud_count : 0);
                 for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
             } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
-                // (on the 3D picture, which the wide HUD's moves do not move)
                 ntr::HighlightRect rects[ntr::kHighlightRects];
-                const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects);
+                const bool flat = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
+                const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
+                                                    flat && wide_bot ? frame_hud.data() : nullptr,
+                                                    flat && wide_bot ? frame_hud_count : 0);
                 for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
             } else if (aim_active_) {  // the item-aware aiming's marks, else Button actions' pointer (aim_hud.hpp)
                 ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
@@ -1662,11 +1664,11 @@ private:
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
-    // The shop's wares to choose from (ph_pad_hooks.hpp's shop_wares), for the shop selector: only while the
-    // shopkeeper waits for the player to pick one (its state 2), none held up to look at, and no pointer up (the right
-    // stick brought it: its A is its own, as in a conversation). Each where it is shown on the touch screen: the
-    // game's own world-to-screen gives the DS's 0..255 even with widescreen, where its camera sees wider (aspect), so
-    // a ware away from the middle is shown further out than that (ntr::ware_box).
+    // The shop's wares and buttons to choose from (ph_pad_hooks.hpp's shop_wares), for the shop selector: only while
+    // the shopkeeper waits for the player (its state 2), and no pointer up (the right stick brought it: its A is its
+    // own, as in a conversation). The wares and the Quit button; once one is held up to look at, its Buy and Quit
+    // buttons. Each box is where the game takes a touch on it (its own checks): a ware on the 3D picture, a button on
+    // the 2D one, which the wide HUD's moves move.
     std::vector<ntr::ShopWare> shop_wares(uint64_t f) {
         std::vector<ntr::ShopWare> out;
         std::vector<ph::padhooks::ShopWareSpot> spots;
@@ -1678,13 +1680,12 @@ private:
             std::fprintf(stderr, "pad: shop: %u wares, seller state %d%s (frame %llu)\n", unsigned(spots.size()), seller,
                          raised ? ", one held up" : "", (unsigned long long)f);
         last_seller_ = seller, last_raised_ = raised;
-        if (seller != 2 || raised) return out;
+        if (seller != 2) return out;
         for (const auto& w : spots) {
+            if (w.raised || (raised && !w.button) || w.x1 <= w.x0) continue;
             ntr::ShopWare s;
-            // (an aspect that is not a screen's - 4:3 to 3:1 - is not one: none taken)
-            const float wide = w.aspect >= 0x1555 && w.aspect <= 0x4000 ? float(w.aspect) / float(0x1555) : 1.0f;
-            s.box = ntr::ware_box(float(w.x), float(w.y), float(w.radius) * 1.5f, wide);
-            s.tap_x = w.x, s.tap_y = w.y, s.id = w.actor;
+            s.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)};
+            s.tap_x = (w.x0 + w.x1 - 1) / 2, s.tap_y = (w.y0 + w.y1 - 1) / 2, s.id = w.actor, s.flat = w.button;
             out.push_back(s);
         }
         return out;

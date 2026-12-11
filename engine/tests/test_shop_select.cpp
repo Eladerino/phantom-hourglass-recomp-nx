@@ -1,5 +1,5 @@
 // The shop's selector (frontend/src/shop_select.hpp): the highlight moved between the wares, A's tap where the game
-// wants it, the keys kept from the game, and the box at every width of screen.
+// wants it, the keys kept from the game, and the shop's buttons after a pick.
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -22,7 +22,7 @@ using ntr::ShopWare;
 namespace {
 ShopWare ware(uint32_t id, float x, float y) {
     ShopWare w;
-    w.box = ntr::ware_box(x, y, 10);
+    w.box = {x - 10, y - 10, x + 10, y + 10};
     w.tap_x = int(x), w.tap_y = int(y), w.id = id;
     return w;
 }
@@ -132,25 +132,29 @@ void follow() {
     CHECK(s.active());
 }
 
-void boxes() {
-    // 4:3: where the game says, its size at least 8 pixels each way.
-    ChoiceBox b = ntr::ware_box(100, 90, 4);
-    CHECK(b.cx() == 100 && b.cy() == 90 && b.w() == 16 && b.h() == 16);
-    // Widescreen (16:9 on the touch screen, 43 pixels each side): the game's 0..255 spread over -43..298, the middle
-    // staying put.
-    const float wide = (256.0f + 2 * 43) / 256.0f;
-    b = ntr::ware_box(128, 90, 10, wide);
-    CHECK(b.cx() == 128);
-    b = ntr::ware_box(255, 90, 10, wide);
-    CHECK(b.cx() > 297.5f && b.cx() < 298.5f);
-    b = ntr::ware_box(0, 90, 10, wide);
-    CHECK(b.cx() > -43.5f && b.cx() < -42.5f);
-    // The highlight drawn over it lines up with the screen at every width (choice_highlight's mapping).
-    ntr::HighlightRect r[ntr::kHighlightRects];
-    const ntr::Rect screen{0, 0, 342 * 2, 192 * 2};
-    CHECK(ntr::choice_highlight(b, screen, 43, r) > 0);
-    const float mid = r[0].r.x + r[0].r.w * 0.5f;  // (its middle on the wide picture's left edge)
-    CHECK(mid > -1.5f && mid < 1.5f);
+void buttons() {
+    // A ware picked up: the wares go, the Buy and Quit buttons come - a new set: the leftmost, A not at once.
+    ShopSelect s;
+    arm(s, counter());
+    ShopWare buy = ware(0x90, 100, 180), quit = ware(0x91, 160, 180);
+    buy.flat = quit.flat = true;
+    const std::vector<ShopWare> b{quit, buy};
+    ShopSelect::Out o = s.step(b, ntr::KeyA, ntr::KeyA);
+    CHECK(highlighted(s) == 0x90 && s.highlighted_flat() && !o.touch);
+    arm(s, b);
+    s.step(b, ntr::KeyRight, ntr::KeyRight);
+    CHECK(highlighted(s) == 0x91);
+    o = s.step(b, ntr::KeyA, ntr::KeyA);
+    CHECK(o.touch && o.x == 160 && o.y == 180);
+    // The wares' Quit with them, below: Down from a ware reaches it.
+    std::vector<ShopWare> w = counter();
+    w.push_back(quit);
+    ShopSelect t;
+    t.step(w, 0, 0);
+    t.step(w, ntr::KeyDown, ntr::KeyDown);
+    t.step(w, 0, 0);
+    t.step(w, ntr::KeyDown, ntr::KeyDown);
+    CHECK(highlighted(t) == 0x91);
 }
 }  // namespace
 
@@ -158,7 +162,7 @@ int main() {
     move();
     tap();
     follow();
-    boxes();
+    buttons();
     if (failures == 0) std::printf("test_shop_select: all passed\n");
     return failures == 0 ? 0 : 1;
 }

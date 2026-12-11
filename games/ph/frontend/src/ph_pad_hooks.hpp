@@ -28,14 +28,14 @@ bool link_on_screen(int& x, int& y);
 // The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
 bool link_facing(float& x, float& y);
 
-// A shop's ware as the game shows it (ph_shop_ware): where it is on the touch screen (the game's own world-to-screen,
-// DS pixels - where it takes a touch on it), its size there (pixels), held up to look at, and the camera's aspect
-// ratio (4.12; 0x1555 the DS's 4:3, wider with widescreen).
+// A shop's ware or button as the game takes it (ph_shop_ware): the box on the touch screen where a touch is on it (DS
+// pixels, x1 y1 past it - found with the game's own touch checks), a 2D button (Buy, Quit) or a ware, and a ware held
+// up to look at.
 struct ShopWareSpot {
     uint32_t actor = 0;
-    int x = 0, y = 0, radius = 8;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool button = false;
     bool raised = false;
-    uint32_t aspect = 0x1555;
 };
 // The wares seen in the last frames (none: not in a shop), and the shopkeeper's state then (ActorItemSellerBase
 // +0x474: 2 while the player chooses; -1 not known).

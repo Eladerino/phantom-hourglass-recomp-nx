@@ -19,9 +19,13 @@ struct Addresses {
     uint32_t roll_site, roll_check;           // LinkStateRoll::vfunc_20's call of PlayerControl::func_020b12d0
     uint32_t camera_get;                      // UnkStruct_027e0f64::func_0208b180 (the map's camera)
     uint32_t seller_get;                      // ActorItemSellerBase::GetCurrentSeller (overlay 31, the shops)
+    uint32_t touch_on_point;                  // func_0202b8f8: a touch on a point of the world (a shop's ware)?
+    uint32_t touch_on_button;                 // func_02034b90: a touch on a 2D button (the shop's Buy / Quit)?
 };
-constexpr Addresses kUsa = {0x020B79B0, 0x020B7888, 0x020AEC04, 0x020B1270, 0x0208B120, 0x0217CE7C};
-constexpr Addresses kEur = {0x020B7A10, 0x020B78E8, 0x020AEC64, 0x020B12D0, 0x0208B180, 0x0217CF1C};
+constexpr Addresses kUsa = {0x020B79B0, 0x020B7888, 0x020AEC04, 0x020B1270, 0x0208B120, 0x0217CE7C,
+                            0x0202B8E0, 0x02034B4C};
+constexpr Addresses kEur = {0x020B7A10, 0x020B78E8, 0x020AEC64, 0x020B12D0, 0x0208B180, 0x0217CF1C,
+                            0x0202B8F8, 0x02034B90};
 const Addresses* A = &kUsa;
 
 constexpr uint32_t kCameraHolder = 0x027E0F64;  // UnkStruct_027e0f64* (DTCM)
@@ -66,6 +70,14 @@ struct SeenWare {
 };
 std::mutex g_shop_mutex;
 std::vector<SeenWare> g_wares;
+// Each ware's box where the game takes a touch on it, kept while the ware stays put (found again when it moves).
+struct WareArea {
+    uint32_t actor = 0;
+    int pos[2] = {-1, -1};  // (where the world-to-screen put the ware when it was found; a 2D button: -1 -1)
+    bool found = false;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // (x1, y1 past the box)
+};
+std::vector<WareArea> g_areas;
 int g_seller_state = -1;  // the shopkeeper's (ActorItemSellerBase +0x474) when a ware was last seen; -1 none
 uint64_t g_seller_frame = 0;
 
@@ -194,6 +206,8 @@ bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state) {
     g_wares.erase(std::remove_if(g_wares.begin(), g_wares.end(),
                                  [](const SeenWare& w) { return w.frame + 2 < g_frame; }),
                   g_wares.end());
+    // (an area whose ware has gone a while: gone - a new actor may come at that address)
+    if (g_wares.empty()) g_areas.clear();
     for (const SeenWare& w : g_wares) out.push_back(w.spot);
     seller_state = g_seller_frame + 2 >= g_frame ? g_seller_state : -1;
     return !out.empty();
@@ -350,46 +364,82 @@ extern "C" int ph_pad_dialog(NtrCpu* c) {
     return 1;
 }
 
-// A shop's ware, each frame (ActorShopItemBase::vfunc_14, on entry: r0 the ware): where it is on the touch screen, by
-// the game's own world-to-screen - the same as the game's own check of a touch on it (ActorShopItemBase::vfunc_b4:
-// the touch within 0x4CD of its position, as that shows on the screen). For the controller's shop selector
-// (shop_select.hpp; frontend/src/main.cpp says when it is up). Only looks: the game's own work goes on as ever.
+// A shop's ware, each frame (ActorShopItemBase::vfunc_14, on entry: r0 the ware), for the controller's shop selector
+// (shop_select.hpp; frontend/src/main.cpp says when it is up): where the game takes a touch on it, found with the
+// game's own checks - a ware: ActorShopItemBase::vfunc_b4's (a touch within 0x4CD of its position, as the screen shows
+// it); the shop's three 2D buttons (ITBY Buy, ITCC and ITBK the Quits): ActorShopItemBK/CC/BY::vfunc_b4's. So the box is
+// where the game, and the player's own finger, takes it. Only looks: the game's own work goes on as ever.
 extern "C" void ph_shop_ware(NtrCpu* c) {
     const uint32_t ware = R(0);
     if (ware < 0x02000000 || ware >= 0x02400000) return;
     const uint32_t type = ntr_rd32(c, ware + kActorType);
-    // (the wares: 'IT' and two more letters; not the shop's three 2D buttons, ITBK ITCC ITBY, nor the sellers ITSN,
-    // ITS2, ITS3, which are not wares - nor do they come here)
     auto id = [](const char* t) { return uint32_t(t[0]) << 24 | uint32_t(t[1]) << 16 | uint32_t(t[2]) << 8 | uint32_t(t[3]); };
-    if ((type >> 16) != ((uint32_t('I') << 8) | uint32_t('T'))) return;
-    if (type == id("ITBK") || type == id("ITCC") || type == id("ITBY")) return;
-    const uint32_t holder = ntr_rd32(c, kCameraHolder);
-    if (holder < 0x02000000 || holder >= 0x02800000) return;
-    const uint32_t camera = call_kept(c, A->camera_get, holder);
-    if (camera < 0x02000000 || camera >= 0x02800000) return;
-    // (scratch below the caller's stack: the point, the two results, and the call's own stack with its 5th
-    // argument, false)
-    const uint32_t sp = R(13), point = sp - 0x40, out_x = sp - 0x48, out_y = sp - 0x44, call_sp = sp - 0x80;
-    auto project = [&](int32_t up, int& x, int& y) {
-        ntr_wr32(c, point, ntr_rd32(c, ware + kActorPos));
-        ntr_wr32(c, point + 4, ntr_rd32(c, ware + kActorPos + 4) + uint32_t(up));
-        ntr_wr32(c, point + 8, ntr_rd32(c, ware + kActorPos + 8));
-        ntr_wr32(c, call_sp, 0);
-        if (!call_kept(c, kWorldToScreen, camera, point, out_x, out_y, call_sp)) return false;
-        x = int(int32_t(ntr_rd32(c, out_x))), y = int(int32_t(ntr_rd32(c, out_y)));
-        return x >= 0 && x < 256 && y >= 0 && y < 192;
-    };
+    if ((type >> 16) != ((uint32_t('I') << 8) | uint32_t('T'))) return;  // (the wares and buttons: 'IT..')
+    // (a 2D button: its index in the shop's layout, as its own check asks; -1 a ware)
+    const int button = type == id("ITBY") ? 0 : type == id("ITCC") ? 1 : type == id("ITBK") ? 2 : -1;
     ShopWareSpot spot;
-    int ux = 0, uy = 0;
-    if (!project(0, spot.x, spot.y)) return;
-    // (its size there: the game's touch radius, 0x4CD, a little up; at least as tall as that)
-    spot.radius = project(0x4CD, ux, uy) ? std::max(4, std::abs(uy - spot.y)) : 8;
-    spot.actor = ware;
-    spot.raised = (ntr_rd8(c, ware + 0x174) & 0xFF) != 0;  // ActorShopItem::mUnk_174: held up to look at (bought?)
-    spot.aspect = ntr_rd32(c, camera + 8);                   // the camera's aspect ratio (4.12): widescreen's
+    spot.actor = ware, spot.button = button >= 0;
+    if (button >= 0) {
+        // (shown and taking touches: ActorShopItemUnk +0x160 its fade, 0 = all there; +0x164 shown)
+        if (int32_t(ntr_rd32(c, ware + 0x160)) != 0 || (ntr_rd8(c, ware + 0x164) & 0xFF) == 0) return;
+    } else {
+        spot.raised = (ntr_rd8(c, ware + 0x174) & 0xFF) != 0;  // ActorShopItem::mUnk_174: held up to look at
+    }
+    const uint32_t sp = R(13), call_sp = sp - 0x80;
+    auto touches = [&](int x, int y) {
+        if (button >= 0) return call_kept(c, A->touch_on_button, 0x5C, uint32_t(button), uint32_t(x), uint32_t(y)) != 0;
+        ntr_wr32(c, call_sp, 1);  // (the 5th argument, as the ware's own check passes it)
+        return call_kept(c, A->touch_on_point, ware + kActorPos, 0x4CD, uint32_t(x), uint32_t(y), call_sp) != 0;
+    };
+    // Where the game's world-to-screen puts the ware this frame (its 5th argument as the touch check's): the area is
+    // found again when that changes (the ware or the camera moved), and the sweep for it starts there.
+    int ex = -1, ey = -1;
+    if (button < 0) {
+        const uint32_t holder = ntr_rd32(c, kCameraHolder);
+        const uint32_t camera = holder >= 0x02000000 && holder < 0x02800000 ? call_kept(c, A->camera_get, holder) : 0;
+        const uint32_t point = sp - 0x40, out_x = sp - 0x48, out_y = sp - 0x44;
+        if (camera >= 0x02000000 && camera < 0x02800000) {
+            for (int k = 0; k < 3; k++) ntr_wr32(c, point + 4 * k, ntr_rd32(c, ware + kActorPos + 4 * k));
+            ntr_wr32(c, call_sp, 1);
+            if (call_kept(c, kWorldToScreen, camera, point, out_x, out_y, call_sp))
+                ex = int(int32_t(ntr_rd32(c, out_x))), ey = int(int32_t(ntr_rd32(c, out_y)));
+        }
+    }
+    std::lock_guard<std::mutex> lock(g_shop_mutex);
+    WareArea* area = nullptr;
+    for (WareArea& a : g_areas)
+        if (a.actor == ware) area = &a;
+    if (!area) g_areas.push_back({}), area = &g_areas.back(), area->actor = ware;
+    // (held up, it moves every frame and is not chosen meanwhile: not looked for)
+    if (!spot.raised && (!area->found || area->pos[0] != ex || area->pos[1] != ey)) {
+        area->pos[0] = ex, area->pos[1] = ey, area->found = false;
+        // A point it takes: down or up its column from where the world-to-screen puts it, else a sweep of the screen.
+        int sx = -1, sy = -1;
+        if (ex >= 0 && ex < 256)
+            for (int d = 0; d < 192 && sx < 0; d += 2)
+                for (int yy : {ey + d, ey - d})
+                    if (sx < 0 && yy >= 0 && yy < 192 && touches(ex, yy)) sx = ex, sy = yy;
+        for (int y = 2; y < 192 && sx < 0; y += 4)
+            for (int x = 2; x < 256 && sx < 0; x += 4)
+                if (touches(x, y)) sx = x, sy = y;
+        if (sx < 0) return;  // (nowhere on the screen: not shown)
+        // Its edges: as far as a touch still takes it each way from that point.
+        int l = sx, r = sx;
+        while (l > 0 && touches(l - 1, sy)) l--;
+        while (r < 255 && touches(r + 1, sy)) r++;
+        const int mx = (l + r) / 2;
+        int t = sy, b = sy;
+        while (t > 0 && touches(mx, t - 1)) t--;
+        while (b < 191 && touches(mx, b + 1)) b++;
+        area->x0 = l, area->x1 = r + 1, area->y0 = t, area->y1 = b + 1, area->found = true;
+        if (g_debug)
+            std::fprintf(stderr, "pad: shop %s %c%c%c%c takes touches at (%d,%d)-(%d,%d)\n",
+                         button >= 0 ? "button" : "ware", char(type >> 24), char(type >> 16), char(type >> 8),
+                         char(type), area->x0, area->y0, area->x1, area->y1);
+    }
+    spot.x0 = area->x0, spot.y0 = area->y0, spot.x1 = area->x1, spot.y1 = area->y1;
     const uint32_t seller = call_kept(c, A->seller_get, 0);
     const int state = seller >= 0x02000000 && seller < 0x02400000 ? int(ntr_rd32(c, seller + 0x474)) : -1;
-    std::lock_guard<std::mutex> lock(g_shop_mutex);
     if (g_debug && state != g_seller_state)
         std::fprintf(stderr, "pad: shop seller state %d (frame %llu)\n", state, (unsigned long long)g_frame);
     g_seller_state = state, g_seller_frame = g_frame;
@@ -398,8 +448,5 @@ extern "C" void ph_shop_ware(NtrCpu* c) {
             w.spot = spot, w.frame = g_frame;
             return;
         }
-    if (g_debug)
-        std::fprintf(stderr, "pad: shop ware %c%c%c%c at %d,%d (radius %d)\n", char(type >> 24), char(type >> 16),
-                     char(type >> 8), char(type), spot.x, spot.y, spot.radius);
     g_wares.push_back({spot, g_frame});
 }
