@@ -76,6 +76,7 @@ struct WareArea {
     int pos[2] = {-1, -1};  // (where the world-to-screen put the ware when it was found; a 2D button: -1 -1)
     bool found = false;
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // (x1, y1 past the box)
+    uint64_t seen = 0;                   // (the frame (g_frame) it was last seen: gone a while, forgotten)
 };
 std::vector<WareArea> g_areas;
 int g_seller_state = -1;  // the shopkeeper's (ActorItemSellerBase +0x474) when a ware was last seen; -1 none
@@ -206,8 +207,6 @@ bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state) {
     g_wares.erase(std::remove_if(g_wares.begin(), g_wares.end(),
                                  [](const SeenWare& w) { return w.frame + 2 < g_frame; }),
                   g_wares.end());
-    // (an area whose ware has gone a while: gone - a new actor may come at that address)
-    if (g_wares.empty()) g_areas.clear();
     for (const SeenWare& w : g_wares) out.push_back(w.spot);
     seller_state = g_seller_frame + 2 >= g_frame ? g_seller_state : -1;
     return !out.empty();
@@ -405,41 +404,58 @@ extern "C" void ph_shop_ware(NtrCpu* c) {
                 ex = int(int32_t(ntr_rd32(c, out_x))), ey = int(int32_t(ntr_rd32(c, out_y)));
         }
     }
-    std::lock_guard<std::mutex> lock(g_shop_mutex);
-    WareArea* area = nullptr;
-    for (WareArea& a : g_areas)
-        if (a.actor == ware) area = &a;
-    if (!area) g_areas.push_back({}), area = &g_areas.back(), area->actor = ware;
-    // (held up, it moves every frame and is not chosen meanwhile: not looked for)
-    if (!spot.raised && (!area->found || area->pos[0] != ex || area->pos[1] != ey)) {
-        area->pos[0] = ex, area->pos[1] = ey, area->found = false;
-        // A point it takes: down or up its column from where the world-to-screen puts it, else a sweep of the screen.
-        int sx = -1, sy = -1;
-        if (ex >= 0 && ex < 256)
-            for (int d = 0; d < 192 && sx < 0; d += 2)
-                for (int yy : {ey + d, ey - d})
-                    if (sx < 0 && yy >= 0 && yy < 192 && touches(ex, yy)) sx = ex, sy = yy;
-        for (int y = 2; y < 192 && sx < 0; y += 4)
-            for (int x = 2; x < 256 && sx < 0; x += 4)
-                if (touches(x, y)) sx = x, sy = y;
-        if (sx < 0) return;  // (nowhere on the screen: not shown)
-        // Its edges: as far as a touch still takes it each way from that point.
-        int l = sx, r = sx;
-        while (l > 0 && touches(l - 1, sy)) l--;
-        while (r < 255 && touches(r + 1, sy)) r++;
-        const int mx = (l + r) / 2;
-        int t = sy, b = sy;
-        while (t > 0 && touches(mx, t - 1)) t--;
-        while (b < 191 && touches(mx, b + 1)) b++;
-        area->x0 = l, area->x1 = r + 1, area->y0 = t, area->y1 = b + 1, area->found = true;
-        if (g_debug)
-            std::fprintf(stderr, "pad: shop %s %c%c%c%c takes touches at (%d,%d)-(%d,%d)\n",
-                         button >= 0 ? "button" : "ware", char(type >> 24), char(type >> 16), char(type >> 8),
-                         char(type), area->x0, area->y0, area->x1, area->y1);
-    }
-    spot.x0 = area->x0, spot.y0 = area->y0, spot.x1 = area->x1, spot.y1 = area->y1;
+    // The shopkeeper's state: the areas are looked for only while the player chooses (2) - not while the camera
+    // moves in, nor while a ware is held up and moves every frame.
     const uint32_t seller = call_kept(c, A->seller_get, 0);
     const int state = seller >= 0x02000000 && seller < 0x02400000 ? int(ntr_rd32(c, seller + 0x474)) : -1;
+    // (the areas are this hook's alone: no lock is held while the game's code runs - it may switch to another of its
+    // threads, on this same host thread, whose frame end takes g_shop_mutex. Nor is an area held across the game's
+    // code: it is copied, and written back after.)
+    g_areas.erase(std::remove_if(g_areas.begin(), g_areas.end(),
+                                 [](const WareArea& a) { return a.seen + 120 < g_frame; }),
+                  g_areas.end());
+    WareArea area;
+    area.actor = ware;
+    for (const WareArea& a : g_areas)
+        if (a.actor == ware) area = a;
+    area.seen = g_frame;
+    if (state == 2 && !spot.raised && (!area.found || area.pos[0] != ex || area.pos[1] != ey)) {
+        area.pos[0] = ex, area.pos[1] = ey, area.found = false;
+        // A point it takes: a ware, down or up its column from where the world-to-screen puts it; a button (found
+        // once while it is shown), a sweep of the screen.
+        int sx = -1, sy = -1;
+        if (button < 0 && ex >= 0 && ex < 256)
+            for (int d = 0; d < 96 && sx < 0; d += 2)
+                for (int yy : {ey + d, ey - d})
+                    if (sx < 0 && yy >= 0 && yy < 192 && touches(ex, yy)) sx = ex, sy = yy;
+        if (button >= 0)
+            for (int y = 2; y < 192 && sx < 0; y += 4)
+                for (int x = 2; x < 256 && sx < 0; x += 4)
+                    if (touches(x, y)) sx = x, sy = y;
+        if (sx >= 0) {  // (none: not on the screen)
+            // Its edges: as far as a touch still takes it each way from that point.
+            int l = sx, r = sx;
+            while (l > 0 && touches(l - 1, sy)) l--;
+            while (r < 255 && touches(r + 1, sy)) r++;
+            const int mx = (l + r) / 2;
+            int t = sy, b = sy;
+            while (t > 0 && touches(mx, t - 1)) t--;
+            while (b < 191 && touches(mx, b + 1)) b++;
+            area.x0 = l, area.x1 = r + 1, area.y0 = t, area.y1 = b + 1, area.found = true;
+            if (g_debug)
+                std::fprintf(stderr, "pad: shop %s %c%c%c%c takes touches at (%d,%d)-(%d,%d)\n",
+                             button >= 0 ? "button" : "ware", char(type >> 24), char(type >> 16), char(type >> 8),
+                             char(type), area.x0, area.y0, area.x1, area.y1);
+        }
+    }
+    {
+        bool kept = false;
+        for (WareArea& a : g_areas)
+            if (a.actor == ware) a = area, kept = true;
+        if (!kept) g_areas.push_back(area);
+    }
+    if (area.found) spot.x0 = area.x0, spot.y0 = area.y0, spot.x1 = area.x1, spot.y1 = area.y1;
+    std::lock_guard<std::mutex> lock(g_shop_mutex);  // (no more of the game's code from here)
     if (g_debug && state != g_seller_state)
         std::fprintf(stderr, "pad: shop seller state %d (frame %llu)\n", state, (unsigned long long)g_frame);
     g_seller_state = state, g_seller_frame = g_frame;
