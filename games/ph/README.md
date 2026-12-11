@@ -45,7 +45,8 @@ For anyone who wants to join.
 - Full controller play **with no ROM patch needed**: the port does what StraDaMa's D-pad patch does in the game's own
   code, on a clean dump of either release. D-pad or left stick runs (a light push walks), B slashes, Y + B or X spins,
   A + a direction rolls, A talks to, reads or picks up whoever or whatever is in front of Link, A or B turns a message's
-  page. Where Link cannot move (menus, the map, the Collection, a conversation's choices) a pointer appears on the touch
+  page. A on a block (a rock, a box, a crate) takes hold of it: then the D-pad or stick towards it pushes, away from it
+  pulls, to the side or B lets go. Where Link cannot move (menus, the map, the Collection, a conversation's choices) a pointer appears on the touch
   screen: the D-pad or stick moves it, A touches (hold to drag or draw), B taps the back arrow. Holding L or R (an item
   out) aims that item (Item aiming, below). With one screen shown, the touch screen comes up
   while the pointer is in use. Select + D-pad opens the game's own screens, Select alone the Collection.

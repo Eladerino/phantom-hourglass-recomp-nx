@@ -869,7 +869,9 @@ public:
                 for (const ph::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
                 for (const ph::TextBox& b : bottom_lines) lines.push_back({b.x0, b.y0, b.x1, b.y1});
                 answers = ntr::find_answers(boxes, lines, int(top.size()), true);
-                if (cutscene || dialogue) page = ntr::message_box(boxes), turn_page = true;
+                // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
+                // it is - a shop's wares, a map - and its A is its own)
+                if ((cutscene || dialogue) && !pointer_.shown()) page = ntr::message_box(boxes), turn_page = true;
                 if (ph::padhooks::debug()) log_choices(boxes, lines, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
@@ -896,14 +898,16 @@ public:
         // frames before he is free again). It comes up by itself only once Link has been held a moment with no
         // scene (a game screen: the menu, the map, the Collection), or at once with an item out, or the right stick.
         const bool scene = cutscene || (dialogue && s_.choice_select.load());
-        scene_quiet_ = scene || link_free ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
+        // (a block held with the buttons: Link cannot walk, but the D-pad and the stick push and pull it - no pointer)
+        const bool at_block = ph::padhooks::holding_block();
+        scene_quiet_ = scene || link_free || at_block ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
         // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
         // above do not know - the train pulling out of a station - is played on with no pointer in the way).
         if (scene && s_.choice_select.load()) scene_wait_ = true;
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
-        pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming));
+        pin.needed = pointer_on && !scene && ((!link_free && !at_block && settled) || (item && !aiming));
         pin.can_summon = pointer_on && live && !aiming;  // (aiming: the right stick is the item's)
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         if (live) {

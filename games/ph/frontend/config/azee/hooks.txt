@@ -40,3 +40,5 @@ ov000 020aec04 at      ph_pad_roll              # LinkStateRoll::vfunc_20: bl (t
 ov000 020b7938 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
 main  0203a474 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34] (its touch)
 ov031 0217ed3c before  ph_shop_ware             # ActorShopItemBase::vfunc_14: a shop's ware, each frame (shop selector)
+ov005 0210b0e4 at      ph_pad_push      =ebfe958b  # LinkStateInteract, a block held: bl PlayerControl::func_020b0778 (arrows)
+ov005 0210b284 at      ph_pad_push_hold =ebfe95f2  # LinkStateInteract, a push step: bl PlayerControl::CheckNotTouching

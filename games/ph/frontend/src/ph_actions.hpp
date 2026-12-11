@@ -4,6 +4,7 @@
 //   D-pad          run (with Y held: walk)              Select + D-pad   the D-pad's own screens (menu, items, map)
 //   A              talk, look, pick up, throw, attack in front; a message: its next page (B too)
 //   A + D-pad      roll that way
+//   A on a block   hold it: then the D-pad towards it pushes, away pulls, to the side (or B) lets go
 //   B              wide slash;  B + D-pad  long slash;  Y + B (or X)  spin attack
 //   L, R, Start    as the DS's (hold an item, pause / skip);  Select alone, Select + Up: the Collection
 //   Select + Start the program's menu (main.cpp; on the phone GameActivity.java) - never the Collection

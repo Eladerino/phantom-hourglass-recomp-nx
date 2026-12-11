@@ -897,7 +897,9 @@ public:
                 for (const st::TextBox& b : bottom) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
                 for (const st::TextBox& b : bottom_lines) lines.push_back({b.x0, b.y0, b.x1, b.y1});
                 answers = ntr::find_answers(boxes, lines, int(top.size()), true);
-                if ((cutscene || dialogue) && (!bottom.empty() || !top.empty()))
+                // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
+                // it is - a shop's wares, a map - and its A is its own)
+                if ((cutscene || dialogue) && (!bottom.empty() || !top.empty()) && !pointer_.shown())
                     page = ntr::message_box(boxes), turn_page = true;
                 if (st::pad_debug()) log_choices(boxes, lines, answers, f);
             } else {

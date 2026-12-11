@@ -192,10 +192,37 @@ void message() {
     ChoiceSelect e;
     CHECK(e.step({}, ntr::KeyA, ntr::KeyA).keys == 0);
 }
+
+// A conversation that stays open while the player taps around (a shop): the games pass no message while the pointer is
+// up, so A is the pointer's there - and the page's again once the pointer is put away. Answers still take A.
+void pointer_in_conversation() {
+    const ChoiceBox m = ntr::message_box({kQuestion});
+    ChoiceSelect c;
+    c.step({}, 0, 0, 0, 0, &m);  // (the pointer away: the page's)
+    ChoiceSelect::Out o = c.step({}, ntr::KeyA, ntr::KeyA, 0, 0, nullptr);  // (the pointer up)
+    CHECK(!o.touch && !o.active && o.keys == 0);
+    o = c.step({}, ntr::KeyA, 0, 0, 0, nullptr);
+    CHECK(!o.touch && o.keys == 0);  // (held: still the pointer's)
+    c.step({}, 0, 0, 0, 0, nullptr);
+    o = c.step({}, ntr::KeyA, ntr::KeyA, 0, 0, &m);  // (the pointer put away: A turns the page again)
+    CHECK(o.touch && (o.keys & ntr::KeyA));
+    // A held from the page into the pointer: the selector's until let go, so the pointer does not also tap.
+    ChoiceSelect d;
+    d.step({}, ntr::KeyA, ntr::KeyA, 0, 0, &m);
+    o = d.step({}, ntr::KeyA, 0, 0, 0, nullptr);
+    CHECK(o.keys & ntr::KeyA);
+    for (int i = 0; i < ChoiceSelect::kTapFrames + 1; i++) d.step({}, 0, 0, 0, 0, nullptr);
+    CHECK(d.step({}, ntr::KeyA, ntr::KeyA, 0, 0, nullptr).keys == 0);
+    // Answers on screen: the selector's, pointer or not.
+    ChoiceSelect e;
+    o = e.step(answers(), ntr::KeyA, ntr::KeyA, 0, 0, nullptr);
+    CHECK(o.active && (o.keys & ntr::KeyA));
+}
 }  // namespace
 
 int main() {
     message();
+    pointer_in_conversation();
     lines();
     find();
     select_and_tap();

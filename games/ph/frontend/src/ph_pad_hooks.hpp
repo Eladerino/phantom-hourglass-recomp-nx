@@ -27,6 +27,22 @@ bool tap(int& x, int& y);
 bool link_on_screen(int& x, int& y);
 // The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
 bool link_facing(float& x, float& y);
+// Link holds a block (a rock, a box, a crate) with the buttons' hooks on: the controller's pointer stays away then
+// (main.cpp), as the D-pad and the stick are the block's.
+bool holding_block();
+
+// A block held: what the buttons' way (the world's angle, 0x10000 a turn) asks of it, with Link facing `facing` (at
+// the block): towards it within 45 degrees a push, away from it a pull, 67.5 to 112.5 degrees off either side
+// letting go, else nothing (between: a slip of the stick does not drop it).
+enum GrabStep { kGrabNone, kGrabPush, kGrabPull, kGrabLetGo };
+inline GrabStep grab_step(int way, int facing) {
+    int off = (way - facing) & 0xFFFF;
+    if (off > 0x8000) off = 0x10000 - off;  // 0 (towards the block) .. 0x8000 (away)
+    if (off <= 0x2000) return kGrabPush;
+    if (off >= 0x6000) return kGrabPull;
+    if (off >= 0x3000 && off <= 0x5000) return kGrabLetGo;
+    return kGrabNone;
+}
 
 // A shop's ware or button as the game takes it (ph_shop_ware): the box on the touch screen where a touch is on it (DS
 // pixels, x1 y1 past it - found with the game's own touch checks), a 2D button (Buy, Quit) or a ware, and a ware held
@@ -50,3 +66,5 @@ extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the 
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
 extern "C" void ph_shop_ware(NtrCpu* c);    // ActorShopItemBase::vfunc_14 (before): a shop's ware, each frame
+extern "C" int ph_pad_push(NtrCpu* c);      // LinkStateInteract (block held, ov005): bl PlayerControl::func_020b0778
+extern "C" int ph_pad_push_hold(NtrCpu* c); // LinkStateInteract (a push step, ov005): bl CheckNotTouching
