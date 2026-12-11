@@ -84,4 +84,18 @@ VehicleIntent VehicleInput::blend(const VehicleRaw& raw, float dt) {
     return in;
 }
 
+void edge_safe_touch(float ox, float oy, float sx, float sy, int& tx, int& ty) {
+    constexpr float x0 = float(kSafeEdge), x1 = float(255 - kSafeEdge), y0 = float(kSafeTop), y1 = 191.0f;
+    ox = std::clamp(ox, x0, x1), oy = std::clamp(oy, y0, y1);  // (the cannon itself kept inside: a start in the box)
+    float t = 1.0f;  // how far along the cannon -> pointer line the touch goes
+    const float dx = sx - ox, dy = sy - oy;
+    if (sx < x0) t = std::min(t, (x0 - ox) / dx);
+    if (sx > x1) t = std::min(t, (x1 - ox) / dx);
+    if (sy < y0) t = std::min(t, (y0 - oy) / dy);
+    if (sy > y1) t = std::min(t, (y1 - oy) / dy);
+    t = std::max(t, 0.0f);
+    tx = std::clamp(int(std::lround(ox + dx * t)), kSafeEdge, 255 - kSafeEdge);
+    ty = std::clamp(int(std::lround(oy + dy * t)), kSafeTop, 191);
+}
+
 }  // namespace ntr

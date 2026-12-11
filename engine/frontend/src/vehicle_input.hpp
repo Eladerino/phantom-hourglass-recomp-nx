@@ -23,6 +23,15 @@ const char* vehicle_mode_name(VehicleMode m);
 // stays the stylus; its controller, keyboard and mouse controls are the vehicle controls.
 inline bool vehicle_touch_controls(VehicleMode m) { return m == VehicleMode::Train; }
 
+// The cannon's touch for the controller's pointer (the ship's sight, the train's reticle). On both vehicles a touch
+// held at the touch screen's very edge (x 0 / 255, the top) turns the view (the games' own), so a shot aimed there
+// turned the camera instead (Pixel 8, 2026-12-10); in widescreen the pointer can also be beside the DS's 256 pixels,
+// where the game takes no touch. A pointer outside the safe box (x 16..239, y 12..191) is moved toward the cannon
+// (`ox`,`oy`, DS pixels) along the line to it until it is inside: the shot keeps its direction on the ground or sea (a
+// straight line there is straight on the screen) and lands nearer. Inside the box it is touched where it is.
+constexpr int kSafeEdge = 16, kSafeTop = 12;
+void edge_safe_touch(float ox, float oy, float sx, float sy, int& tx, int& ty);
+
 // The player's buttons for a vehicle, whatever device they come from (a gamepad's, keys, an on-screen zone): bits of
 // VehicleRaw::buttons. Which physical button sets which is each game's (the defaults in its vehicle module).
 enum VehicleButton : uint32_t {
