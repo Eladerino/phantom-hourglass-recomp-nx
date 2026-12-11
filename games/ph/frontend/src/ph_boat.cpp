@@ -40,17 +40,7 @@ Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek)
 }
 
 void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty) {
-    constexpr float x0 = float(kSightEdge), x1 = float(255 - kSightEdge), y0 = float(kSightTop), y1 = 191.0f;
-    ox = std::clamp(ox, x0, x1), oy = std::clamp(oy, y0, y1);  // (the cannon itself kept inside: a start in the box)
-    float t = 1.0f;  // how far along the cannon -> sight line the tap goes
-    const float dx = sx - ox, dy = sy - oy;
-    if (sx < x0) t = std::min(t, (x0 - ox) / dx);
-    if (sx > x1) t = std::min(t, (x1 - ox) / dx);
-    if (sy < y0) t = std::min(t, (y0 - oy) / dy);
-    if (sy > y1) t = std::min(t, (y1 - oy) / dy);
-    t = std::max(t, 0.0f);
-    tx = std::clamp(int(std::lround(ox + dx * t)), kSightEdge, 255 - kSightEdge);
-    ty = std::clamp(int(std::lround(oy + dy * t)), kSightTop, 191);
+    ntr::edge_safe_touch(ox, oy, sx, sy, tx, ty);
 }
 
 ntr::VehicleMode mode(int course, const Readback& rb) {

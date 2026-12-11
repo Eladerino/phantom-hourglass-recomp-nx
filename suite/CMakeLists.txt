@@ -55,6 +55,7 @@ if(ANDROID)
   add_library(ntrbuild SHARED
     ${NTR_ENGINE_SRC}/android_build.cpp
     ${NTR_ENGINE_SRC}/game_builder.cpp
+    ${NTR_ENGINE_SRC}/save_pack.cpp
     ${TCC_DIR}/libtcc.c
   )
   set_source_files_properties(${TCC_DIR}/libtcc.c PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS "ONE_SOURCE=1")

@@ -597,6 +597,9 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     if (game_id.empty() || game_id == "st")
         opts.push_back({"Train controls", {"Off", "On"}, get("train_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
                         int(Category::Controls), "Lever, switch and whistle on the controller and keys", "train_controls"});
+    if (game_id.empty() || game_id == "st")
+        opts.push_back({"Spirit Flute Auto Duet", {"Off", "On"}, is_on(get("auto_duet", "0")) ? 1 : 0, {}, Kind::Toggle,
+                        int(Category::Game), "Plays your part of the Lokomo duets", "auto_duet"});
     if (game_id.empty() || game_id == "ph")
         opts.push_back({"Ship controls", {"Off", "On"}, get("ship_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
                         int(Category::Controls), "Go, stop, jump, cannon and view on the controller and keys", "ship_controls"});
@@ -622,7 +625,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}};
         case Category::Game:
-            return {{"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}};
+            return {{"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}};
         case Category::Launcher:
             return {{"update_auto", "1"}};
         case Category::Advanced:

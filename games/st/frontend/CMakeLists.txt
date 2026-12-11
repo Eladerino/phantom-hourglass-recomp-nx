@@ -54,7 +54,7 @@ if(ANDROID)
     # The shell APK: no game inside. libstbuild = the recompiler + TinyCC (LGPL, kept in its own library), which build
     # files/game/libst_game.so on the phone from the player's ROM (android_build.cpp).
     set(TCC_DIR ${NTR_ENGINE_DIR}/third_party/tinycc)
-    add_library(stbuild SHARED ${NTR_ENGINE_SRC}/android_build.cpp ${NTR_ENGINE_SRC}/game_builder.cpp src/st_game.cpp ${TCC_DIR}/libtcc.c)
+    add_library(stbuild SHARED ${NTR_ENGINE_SRC}/android_build.cpp ${NTR_ENGINE_SRC}/game_builder.cpp ${NTR_ENGINE_SRC}/save_pack.cpp src/st_game.cpp ${TCC_DIR}/libtcc.c)
     set_source_files_properties(${TCC_DIR}/libtcc.c PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS "ONE_SOURCE=1")
     target_include_directories(stbuild PRIVATE src ${NTR_ENGINE_SRC} ${TCC_DIR}/config/android ${TCC_DIR})
     target_compile_options(stbuild PRIVATE -O2)

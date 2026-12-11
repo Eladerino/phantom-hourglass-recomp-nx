@@ -166,6 +166,20 @@ void test_mode_names() {
 }  // namespace
 
 
+void test_edge_safe_touch() {
+    int x = 0, y = 0;
+    ntr::edge_safe_touch(128, 125, 100, 60, x, y);  // inside: where it points
+    CHECK(x == 100 && y == 60);
+    ntr::edge_safe_touch(128, 125, 0, 125, x, y);  // the left edge, level: off the view's strip
+    CHECK(x == ntr::kSafeEdge && y == 125);
+    ntr::edge_safe_touch(128, 125, 128, 0, x, y);  // the top: just below its strip
+    CHECK(x == 128 && y == ntr::kSafeTop);
+    ntr::edge_safe_touch(128, 125, 340, 100, x, y);  // widescreen margin: inside, same side, same line
+    CHECK(x == 255 - ntr::kSafeEdge && y < 125 && y > 100);
+    ntr::edge_safe_touch(128, 125, -80, 70, x, y);
+    CHECK(x == ntr::kSafeEdge && y < 125 && y > 70);
+}
+
 int main() {
     test_dead_zone();
     test_steer_takes_larger_source();
@@ -176,6 +190,7 @@ int main() {
     test_aim_and_throttle_pass_through();
     test_reset_rearms_edges();
     test_mode_names();
+    test_edge_safe_touch();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("vehicle input: all checks passed\n");
     return failures ? 1 : 0;
