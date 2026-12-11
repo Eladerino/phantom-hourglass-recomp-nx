@@ -59,7 +59,7 @@ Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek)
 // outside the safe box below is moved toward the cannon (`ox`,`oy`: Link on the deck, DS pixels) along the line to it
 // until it is inside: the shot keeps its direction on the sea (a straight line on the sea is straight on the screen)
 // and lands nearer. A sight inside the box is tapped where it is.
-constexpr int kSightEdge = 16, kSightTop = 12;  // the safe box: x 16..239, y 12..191
+constexpr int kSightEdge = ntr::kSafeEdge, kSightTop = ntr::kSafeTop;  // the safe box: x 16..239, y 12..191 (vehicle_input.hpp)
 void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty);
 
 // What the ship's controls are for this frame, from the course (ph_warp.hpp: 0 the sea) and the lever: the ship

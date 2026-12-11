@@ -993,7 +993,20 @@ public:
                 std::lock_guard<std::mutex> lock(s_.hud_mutex);
                 px = ntr::unmove_hud_x(pt.x, pt.y, s_.hud.data(), s_.hud_count);
             }
-            touching = true, tx = std::clamp(px, 0, 255), ty = pt.y;
+            int py = pt.y;
+            // (on the train, the cannon's reticle on the view: kept off the edges where a held touch turns the view,
+            // along the line from Link toward it - vehicle_input.hpp; a HUD button moved out for widescreen is still
+            // touched where the game has it)
+            if (train_on && !pt.is_ds && px == pt.x) {
+                int lx = 128, ly = 120;
+                st::link_on_screen(lx, ly);
+                const int sx = px, sy = py;
+                ntr::edge_safe_touch(float(lx), float(ly), float(sx), float(sy), px, py);
+                if ((px != sx || py != sy) && st::pad_debug() && (pressed & ntr::KeyA))
+                    std::fprintf(stderr, "pad: train reticle %d,%d -> touch %d,%d (frame %llu)\n", sx, sy, px, py,
+                                 (unsigned long long)f);
+            }
+            touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
         if (train_on) {
             vraw_.buttons |= train_buttons;
