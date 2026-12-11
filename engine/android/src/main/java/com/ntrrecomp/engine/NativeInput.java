@@ -176,6 +176,8 @@ public final class NativeInput {
     public static native void nativeDevQuickState(boolean load);
     public static native String[] nativeTestStates();
     public static native void nativeLoadTestState(String name);
+    public static native String[] nativeSandboxSaves();
+    public static native void nativeLoadSandboxSave(int index);
     public static native String[] nativeWarpCourses();
     public static native String nativeWarpWhere();
     public static native String nativeWarpArmed();

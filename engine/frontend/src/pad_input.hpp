@@ -97,6 +97,8 @@ extern std::atomic<int> dev_state_req;       // 0: none, 1: quick save, 2: quick
 extern std::mutex dev_data_mutex;
 extern std::vector<std::string> test_states_list;
 extern std::string load_test_state_req;
+extern std::vector<std::string> sandbox_saves_list;  // the story saves (dev/saves/, dev_save.hpp): their labels
+extern int load_sandbox_save_req;                     // -1: none; else the story save to start the dev sandbox on
 extern std::vector<std::string> warp_courses_list;
 extern std::string warp_where_text;
 extern std::string warp_armed_text;

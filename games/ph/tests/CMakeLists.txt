@@ -64,6 +64,10 @@ add_test(NAME save_sink COMMAND test_save_sink)
 add_executable(test_dev_save ${NTR_ENGINE_DIR}/tests/test_dev_save.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_save.cpp)
 target_include_directories(test_dev_save PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME dev_save COMMAND test_dev_save)
+# The dev sandbox's save pack (frontend/src/save_pack.cpp): inflate, the zip reader, the readme and the import.
+add_executable(test_save_pack ${NTR_ENGINE_DIR}/tests/test_save_pack.cpp ${NTR_ENGINE_DIR}/frontend/src/save_pack.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_save.cpp)
+target_include_directories(test_save_pack PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME save_pack COMMAND test_save_pack)
 
 # Developer save states (frontend/src/dev_states.cpp): file names, descriptions, the list, the quick saves kept.
 add_executable(test_dev_states ${NTR_ENGINE_DIR}/tests/test_dev_states.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_states.cpp)

@@ -13,6 +13,12 @@ bool row_shown(int row, const State& s) {
     if (row == kWarp || row == kWarpPlace) return !s.warps.empty();  // (a game without warps yet: no warp rows)
     if (row == kFlagDiff) return s.flag_diff;
     if (row == kStateList) return !s.dev_state_labels.empty();
+    if (row == kSandboxSaves) return !s.sandbox_saves.empty();
+    if (row == kSandboxFile1 || row == kSandboxFile2) {  // (the chosen story save's two files, a line each)
+        const int n = int(s.sandbox_saves.size());
+        if (n == 0 || int(s.sandbox_save_files.size()) != n) return false;
+        return !s.sandbox_save_files[size_t(std::clamp(s.sandbox_pick, 0, n - 1))][row == kSandboxFile1 ? 0 : 1].empty();
+    }
     return true;
 }
 
@@ -21,12 +27,30 @@ RowView row(int row, const State& s) {
         // The dev sandbox: the game starts again on the dev save (a 100% save), and saves go to the sandbox's own
         // file; "My save" starts it again on the player's. The player's save file is not written while it is on.
         case kSandbox:
-            return {s.sandbox ? "DEV SANDBOX SAVE (your own save is not touched)"
-                              : s.sandbox_save ? "Dev sandbox (a 100% save; your own save is not touched)"
-                                               : "Dev sandbox (no dev save: put one in dev/base.sav)",
+            // (short labels: beside the chips, a long one is shrunk until it cannot be read)
+            return {s.sandbox ? "DEV SANDBOX SAVE (yours is safe)"
+                              : s.sandbox_save ? "Dev sandbox (a 100% save)"
+                              : !s.sandbox_saves.empty() ? "Dev sandbox: pick a story save"
+                                                         : "Dev sandbox (no dev save)",
                     {s.sandbox ? "Load 100% again" : "Load 100% dev save", "Back to my save"},
                     s.sandbox ? 0 : -1,
                     {s.sandbox_save, s.sandbox}};
+        // The story save library (dev/saves/, dev_save.hpp): a save at each point of the game, one by one; Load starts
+        // the game again on it in the dev sandbox.
+        case kSandboxSaves: {
+            const int n = int(s.sandbox_saves.size());
+            const int at = n ? std::clamp(s.sandbox_pick, 0, n - 1) : 0;
+            // (the chips: short; the save's places are the two lines under it, kSandboxFile1 / 2)
+            const std::string name = n ? std::to_string(at + 1) + " / " + std::to_string(n) : std::string("none");
+            return {"Story saves", {"<", name, ">", "Load"}, -1, {n > 1, n > 0, n > 1, n > 0}};
+        }
+        case kSandboxFile1:
+        case kSandboxFile2: {
+            const int n = int(s.sandbox_saves.size());
+            if (n == 0 || int(s.sandbox_save_files.size()) != n) return {"", {""}, -1, {false}};
+            const std::string& line = s.sandbox_save_files[size_t(std::clamp(s.sandbox_pick, 0, n - 1))][row == kSandboxFile1 ? 0 : 1];
+            return {"", {line}, -1, {true}};
+        }
         // Dev states (dev_states.hpp): a save state of this moment kept apart from the player's slots (the newest few
         // quick saves are kept), and the newest one taken on the save the game is on now.
         case kStates:
@@ -96,6 +120,15 @@ Action choose(int row, int choice, State& s) {
             a = choice == 0 && s.sandbox_save ? Action::SandboxOn : choice == 1 && s.sandbox ? Action::SandboxOff
                                                                                              : Action::None;
             break;
+        case kSandboxSaves: {
+            const int n = int(s.sandbox_saves.size());
+            if (n == 0) a = Action::None;
+            else if (choice == 0 || choice == 2) s.sandbox_pick = (std::clamp(s.sandbox_pick, 0, n - 1) + (choice == 0 ? n - 1 : 1)) % n;
+            else a = Action::LoadSandboxSave;  // (the name or Load)
+            break;
+        }
+        case kSandboxFile1:
+        case kSandboxFile2: a = s.sandbox_saves.empty() ? Action::None : Action::LoadSandboxSave; break;
         case kStates:
             a = choice == 0 ? Action::DevQuickSave : choice == 1 && s.dev_states > 0 ? Action::DevQuickLoad : Action::None;
             break;
