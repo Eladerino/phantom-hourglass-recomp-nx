@@ -1090,7 +1090,7 @@ public:
         // lid is closed and opened for the player the moment it comes up.
         if (crest_.step(ph::crest::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
                                         ph::warp::current_map(), s_.europe))) {
-            std::fprintf(stderr, "crest: the Sea Chart is up at the crest door: closing the lid (frame %llu)\n",
+            std::fprintf(stderr, "crest: a sea chart is open at the crest door: closing the lid (frame %llu)\n",
                          (unsigned long long)f);
             ntr::pulse_lid_close();
         }

@@ -20,7 +20,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
 add_test(NAME lid_pulse COMMAND test_lid_pulse)
 
-# The temple's crest door: the lid closed for the player when the Sea Chart comes up there (frontend/src/ph_crest.hpp).
+# The temple's crest door: the lid closed for the player when a sea chart is opened there (frontend/src/ph_crest.hpp).
 add_executable(test_crest test_crest.cpp)
 target_include_directories(test_crest PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME crest COMMAND test_crest)
