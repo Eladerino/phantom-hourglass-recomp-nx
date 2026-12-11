@@ -15,6 +15,7 @@
 #include "SPI_Firmware.h"
 #include "gx_hook.hpp"
 #include "runtime_internal.hpp"
+#include "lid_pulse.hpp"
 #include "mic_input.hpp"
 
 namespace ntr {
@@ -23,6 +24,8 @@ std::atomic<bool> g_mic_blow{false};
 std::atomic<bool> g_mic_sample{false};
 std::atomic<bool> g_mic_shout{false};
 std::atomic<bool> g_lid_closed{false};
+std::atomic<bool> g_sleeping{false};
+LidPulse g_lid_pulse;
 }
 void set_mic_blow(bool on) { g_mic_blow.store(on, std::memory_order_relaxed); }
 void set_render_timing(bool on) { melonDS::FfccRenderTiming = on ? 1 : 0; }
@@ -34,6 +37,10 @@ void set_mic_shout(bool on) { g_mic_shout.store(on, std::memory_order_relaxed); 
 bool mic_shout() { return g_mic_shout.load(std::memory_order_relaxed); }
 void set_lid_closed(bool closed) { g_lid_closed.store(closed, std::memory_order_relaxed); }
 bool lid_closed() { return g_lid_closed.load(std::memory_order_relaxed); }
+void pulse_lid_close(int frames) { g_lid_pulse.start(frames); }
+bool step_lid_pulse_frame() { return g_lid_pulse.step(); }
+bool is_sleeping() { return g_sleeping.load(std::memory_order_relaxed); }
+void set_sleeping(bool on) { g_sleeping.store(on, std::memory_order_relaxed); }
 }  // namespace ntr
 
 namespace melonDS::Platform {

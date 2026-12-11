@@ -307,8 +307,13 @@ void RuntimeImpl::advance() {
     melonDS::NDS& n = *nds;
     RecompNDS& r = *nds;
     if (u64(cpu.cycles) > n.ARM9Timestamp) n.ARM9Timestamp = u64(cpu.cycles);
-    const u32 arm9_stall = melonDS::CPUStop_DMA9 | melonDS::CPUStop_GXStall;
+    // (Asleep, the ARM9 is stopped as well: time goes by a frame at a time until the DS wakes.)
+    const u32 arm9_stall = melonDS::CPUStop_DMA9 | melonDS::CPUStop_GXStall | melonDS::CPUStop_Sleep;
     while (n.ARM9Timestamp >= n.ARM9Target || (n.CPUStop & arm9_stall)) {
+        if (n.CPUStop & melonDS::CPUStop_Sleep) {
+            sleep_frame();
+            continue;
+        }
         if (n.CPUStop & melonDS::CPUStop_GXStall) {
             int32_t cycles = n.GPU.GPU3D.CyclesToRunFor();
             n.ARM9Timestamp = std::min(n.ARM9Target, n.ARM9Timestamp + (u64(cycles) << n.ARM9ClockShift));
@@ -329,6 +334,9 @@ void RuntimeImpl::advance() {
                 n.ARM7.Execute<CPUExecuteMode::Interpreter>();
             }
             n.RunTimers(1);
+            // The ARM7 put the DS to sleep (HALTCNT): it stops here. (Executing it again would wake it at once:
+            // melonDS's ARM7 leaves its sleep halt on the next Execute, its RunFrame never calls it while asleep.)
+            if (n.CPUStop & melonDS::CPUStop_Sleep) break;
         }
         r.run_system(target);
         n.CurCPU = 0;
@@ -340,10 +348,27 @@ void RuntimeImpl::advance() {
         }
         n.ARM9Target = r.next_target() << n.ARM9ClockShift;
         // While stalled the ARM9 makes no progress, so time jumps to the next event.
-        if ((n.CPUStop & melonDS::CPUStop_GXStall) == 0 && (n.CPUStop & melonDS::CPUStop_DMA9) == 0) break;
+        if ((n.CPUStop & arm9_stall) == 0) break;
     }
     cpu.cycles = int64_t(n.ARM9Timestamp);
     cpu.next_event = int64_t(n.ARM9Target);
+}
+
+void RuntimeImpl::sleep_frame() {
+    melonDS::NDS& n = *nds;
+    // A frame asleep counts as halted (the busy probe), and ends like any frame: the frontend stays live, the lid's
+    // state is applied (open: the lid-open IRQ wakes the DS), a quit or a state load is taken.
+    const u64 before = n.ARM9Timestamp;
+    const bool whole = nds->run_sleep_frame();
+    halted_cycles_ += n.ARM9Timestamp - before;
+    if (whole) {
+        end_frame();
+        n.GPU.TotalScanlines = 0;  // (the LCD resumes mid-frame on waking, as in melonDS: no StartFrame)
+    }
+    if (!(n.CPUStop & melonDS::CPUStop_Sleep)) {
+        n.CPUStop &= ~melonDS::CPUStop_Wakeup;
+        n.ARM9Target = nds->next_target() << n.ARM9ClockShift;
+    }
 }
 
 
@@ -367,6 +392,12 @@ void RuntimeImpl::mic_fast_frame() {
     using namespace micfast;
     const char* why = nullptr;
     const melonDS::Timer& t3 = n.Timers[7];
+    if (n.CPUStop & melonDS::CPUStop_Sleep) {
+        // Asleep: the ARM7's timers are stopped, so there are no samples to write.
+        melonDS::FfccMicIrqOff = false;
+        mic_fast_acc_ = 0;
+        return;
+    }
     const u32 state = n.ARM7Read32(kState + 0x20);
     const u16 flags = n.ARM7Read16(kState + 0x24), mode = n.ARM7Read16(kState + 0x26);
     const u32 buf = n.ARM7Read32(kState + 0x28), size = n.ARM7Read32(kState + 0x30);
@@ -500,7 +531,18 @@ void RuntimeImpl::end_frame() {
         n.TouchScreen(u16(touch_x_), u16(touch_y_));
     else
         n.ReleaseScreen();
-    if (const bool closed = ntr::lid_closed(); closed != n.IsLidClosed()) n.SetLidClosed(closed);
+    // The lid: held closed (ntr::set_lid_closed) or a tap (ntr::pulse_lid_close). Open while the DS is asleep, the
+    // lid-open IRQ is raised every frame until the DS wakes: a lid opened just before the game went to sleep (a tap
+    // shorter than its sleep handshake) still wakes it, as the hardware's lid switch would.
+    const bool asleep = (n.CPUStop & melonDS::CPUStop_Sleep) != 0;
+    const bool pulse = ntr::step_lid_pulse_frame();
+    if (const bool closed = ntr::lid_closed() || pulse; closed != n.IsLidClosed() || (asleep && !closed))
+        n.SetLidClosed(closed);
+    if (asleep != asleep_) {
+        asleep_ = asleep;
+        log("sleep: frame %llu: the DS %s\n", (unsigned long long)frames_, asleep ? "is asleep" : "woke up");
+    }
+    ntr::set_sleeping(asleep);
     if (video_dirty_) {
         video_dirty_ = false;
         apply_video(pending_video_);

@@ -994,7 +994,12 @@ public final class DsPad extends View {
                 case TOOL_MENU: if (menu != null) menu.open(); return;
                 case TOOL_MIC: micOn = true; fingers.put(id, c); NativeInput.nativeSetMic(true); return;
                 case TOOL_MIC_SAMPLE: micSampleOn = true; fingers.put(id, c); NativeInput.nativeSetMicSample(true); return;
-                case TOOL_LID: lidClosed = !lidClosed; NativeInput.nativeSetLid(lidClosed); return;
+                case TOOL_LID:  // a tap closes and opens the DS; held, it stays shut until let go
+                    lidClosed = true;
+                    fingers.put(id, c);
+                    NativeInput.nativePulseLid();
+                    NativeInput.nativeSetLid(true);
+                    return;
                 case TOOL_TOP: setScreen(topShown ? NativeInput.SCREEN_TOUCH : NativeInput.SCREEN_TOP); return;
                 case TOOL_ROTATE:
                     if (activity instanceof NtrGameActivity) ((NtrGameActivity) activity).setPortrait(!portrait());
@@ -1041,6 +1046,10 @@ public final class DsPad extends View {
         if (c != null && c.tool == TOOL_MIC_SAMPLE) {
             micSampleOn = false;
             NativeInput.nativeSetMicSample(false);
+        }
+        if (c != null && c.tool == TOOL_LID) {
+            lidClosed = false;
+            NativeInput.nativeSetLid(false);
         }
     }
 
@@ -1170,8 +1179,10 @@ public final class DsPad extends View {
         releaseStick();
         micOn = false;
         micSampleOn = false;
+        lidClosed = false;
         NativeInput.nativeSetMic(false);
         NativeInput.nativeSetMicSample(false);
+        NativeInput.nativeSetLid(false);
         songDrawerOpen = false;
         send();
         invalidate();

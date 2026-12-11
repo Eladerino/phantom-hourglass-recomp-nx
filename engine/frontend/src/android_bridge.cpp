@@ -9,6 +9,7 @@
 #include "achievement_view.hpp"
 #include "game.hpp"
 #include "game_info.hpp"
+#include "ntr/runtime.hpp"
 #include "pad_input.hpp"
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtons)(JNIEnv*, jclass, jint held) {
@@ -26,6 +27,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMicSample)(J
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLid)(JNIEnv*, jclass, jboolean closed) {
     ntr::pad::lid.store(closed != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativePulseLid)(JNIEnv*, jclass) {
+    ntr::pulse_lid_close();
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeShowScreen)(JNIEnv*, jclass, jint layout) {

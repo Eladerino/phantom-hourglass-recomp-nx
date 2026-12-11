@@ -324,6 +324,11 @@ final class GameMenu {
                 row(list, cfg.achievementsHandler.menuLabel(achFile, true), () ->
                         cfg.achievementsHandler.show(activity, achFile, true, this::refresh));
             }
+            // The DS's lid, for a controller (the LID button does the same): shut for a moment and opened again.
+            row(list, "Close and open the DS lid", () -> {
+                close();
+                NativeInput.nativePulseLid();
+            });
             row(list, "Report a bug", () -> BugReport.share(activity, cfg));
             row(list, "Quit the game", () -> {
                 close();

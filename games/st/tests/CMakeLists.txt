@@ -13,6 +13,13 @@ add_executable(test_input ${NTR_ENGINE_DIR}/tests/test_input.cpp)
 target_include_directories(test_input PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME input COMMAND test_input)
 
+# The one-tap lid (runtime/src/lid_pulse.hpp): a pulse's length, repeated taps, the held lid alongside.
+add_executable(test_lid_pulse ${NTR_ENGINE_DIR}/tests/test_lid_pulse.cpp)
+target_include_directories(test_lid_pulse PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+find_package(Threads REQUIRED)
+target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
+add_test(NAME lid_pulse COMMAND test_lid_pulse)
+
 # The pad editor's button map: defaults, presets, rebinding with swaps, the settings file (no SDL needed).
 add_executable(test_button_map ${NTR_ENGINE_DIR}/tests/test_button_map.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
 target_include_directories(test_button_map PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)

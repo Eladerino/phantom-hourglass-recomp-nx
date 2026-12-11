@@ -139,7 +139,7 @@ are tried on a phone first, so the PC column can lag behind; this table is kept 
 | Screens | One screen (Tab / F2 swaps), or both side by side (menu: Screen) | One screen, the other as a **minimap** in the corner; both in portrait |
 | Second display (dual-screen handhelds, a TV) | No | One screen on each display (≡ → Display); untested on a device |
 | Minimap | No (yet) | Yes: tap to swap, hold to move, pinch to resize, MAP hides it |
-| Microphone (blow, shout), lid | Hold M, N / C | BLOW, MIC and LID buttons |
+| Microphone (blow, shout), lid | Hold M, N / tap C | BLOW, MIC and LID buttons |
 | Movable on-screen controls | No (not needed) | Yes ("Move and resize controls") |
 | Fullscreen, screenshot, fast-forward | F11, F12, hold \` | No (always fullscreen) |
 | 120 Hz mode, Android performance hint | No (follows the monitor) | Yes |
@@ -321,7 +321,7 @@ phone: `android build`, then `android install` over USB with your ROM. Every com
 ## Controls
 
 **PC:** the mouse is the stylus. Arrows = D-pad, X/Z/S/A = A/B/X/Y, Q/W = L/R, Enter/Right Shift = Start/Select.
-M (hold) = blow into the microphone, N (hold) = shout into it, C (hold) = close the lid. F1 or Esc opens the menu. F5/F8 save/load a state.
+M (hold) = blow into the microphone, N (hold) = shout into it, C = close and open the lid (a tap; hold it to keep the DS shut; also in the menu's Game page). F1 or Esc opens the menu. F5/F8 save/load a state.
 Tab/F2 switch screens, F3 sharp/smooth, F4 FPS counter, F11 fullscreen, F12 screenshot, \` (hold) fast-forward.
 Gamepads work too (the menu can make the left stick an analog stick).
 

@@ -241,6 +241,12 @@ bool mic_shout();
 // runtime applies it at the next frame boundary. Thread-safe.
 void set_lid_closed(bool closed);
 bool lid_closed();
+// One tap of the lid: closed for `frames` emulated frames (with set_lid_closed's own hold, either one closes it), then
+// open again, which wakes a DS that went to sleep. Another tap meanwhile only lengthens it. Thread-safe.
+constexpr int kLidPulseFrames = 30;
+void pulse_lid_close(int frames = kLidPulseFrames);
+// Whether the DS is asleep (its lid closed, the game put it to sleep): the screens are off. Thread-safe.
+bool is_sleeping();
 
 // The message of the last fatal error ("" if there was none). A crash report quotes it: the log may not have it yet.
 const char* last_fatal();

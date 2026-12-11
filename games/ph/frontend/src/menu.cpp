@@ -27,7 +27,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kShip,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kShip,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -48,7 +48,7 @@ int row_category(int row) {
     switch (row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: case kShip: return 2;
+        case kStick: case kLanguage: case kLid: case kShip: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
@@ -151,6 +151,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
             r[kLanguage] = {"Language (restart)", {"Auto", "EN", "FR", "ES"}, chosen,
                             {true, true, true, true}, {}, {}};
     }
+    // The DS's lid (C): shut for a moment and opened again, which puts the DS to sleep and wakes it (Phantom
+    // Hourglass's sea chart takes a stamp from the top screen so).
+    r[kLid] = {"DS lid (C)", {"Close and open"}, -1, {true}, {}, {}};
     // The pad editor: a preset, or one DS button at a time (choose it, then press the gamepad button or key it becomes).
     // The ship with buttons, keys and the mouse (ph_boat.hpp): go / stop, the jump, the cannon at the sight, the chart and
     // the view; at sea only, on foot nothing changes.
@@ -343,6 +346,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             return MenuResult::MinimapEdit;
         case kStick: s.stick = choice == 1; break;
         case kLanguage: s.language = (s.europe ? kEurLanguages : kUsaLanguages)[choice]; break;
+        case kLid: return MenuResult::PulseLid;
         case kPadPlay:
             if (choice == 1 && s.rom_patched) return MenuResult::None;
             s.pad_play = choice == 1;
@@ -455,7 +459,7 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
     if (key == SDL_SCANCODE_RIGHT) return step(1);
     if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_SPACE) {
         if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset || selected == kKeyReset ||
-            selected == kMinimapEdit)
+            selected == kMinimapEdit || selected == kLid)
             return choose(selected, 0, s);  // (buttons)
         return step(1);
     }
