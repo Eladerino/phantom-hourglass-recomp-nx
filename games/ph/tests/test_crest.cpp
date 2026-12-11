@@ -48,11 +48,16 @@ void test_fires_once_per_opening() {
     CHECK(!lid.step(playing()));
     CHECK(!lid.step(floor_map()));
     CHECK(!lid.step(overview()));   // the overview: not yet
-    CHECK(lid.step(sea_chart()));   // a chart opened: the lid
+    for (int i = 1; i < ph::crest::kSettleFrames; i++) CHECK(!lid.step(sea_chart()));  // zooming in: not yet
+    CHECK(lid.step(sea_chart()));   // fully in view: the lid
     for (int i = 0; i < 100; i++) CHECK(!lid.step(sea_chart()));  // (asleep and after: still up, not again)
     CHECK(!lid.step(overview()));   // back to the overview (another quadrant was opened, say),
+    for (int i = 1; i < ph::crest::kSettleFrames; i++) CHECK(!lid.step(sea_chart()));
     CHECK(lid.step(sea_chart()));   // a chart again: again
     CHECK(!lid.step(playing()));
+    for (int i = 1; i < ph::crest::kSettleFrames; i++) CHECK(!lid.step(sea_chart()));
+    CHECK(!lid.step(overview()));   // gone before it settled (backed out mid-zoom): never
+    CHECK(!lid.step(sea_chart()));
 }
 
 void test_reads_only_at_the_door() {
