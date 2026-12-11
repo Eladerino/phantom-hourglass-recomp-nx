@@ -488,7 +488,8 @@ extern "C" void ph_shop_ware(NtrCpu* c) {
 
 // A block held (a rock, a box, a crate, after A walked Link to it): the stylus's arrows ask for a push or a pull each
 // frame (the game's own check, kept). Where the stylus asks nothing, the D-pad or the stick towards the block pushes
-// it, away from it pulls it, to the side lets go; B lets go.
+// it, away from it pulls it, to the side lets go; B lets go. Select held: the D-pad is the game's screens', not the
+// block's.
 extern "C" int ph_pad_push(NtrCpu* c) {
     if (!g_active) return 0;
     const uint32_t out = R(3), block = R(4);
@@ -506,6 +507,7 @@ extern "C" int ph_pad_push(NtrCpu* c) {
         R(0) = 0;
         return 1;
     }
+    if (g_held & ntr::KeySelect) return 1;  // (Select held: the D-pad is the screens', as for the movement)
     const int angle = pad_angle();
     if (angle < 0) return 1;
     const int step = grab_step((angle + camera_angle(c)) & 0xFFFF, facing);
@@ -529,6 +531,7 @@ extern "C" int ph_pad_push(NtrCpu* c) {
 extern "C" int ph_pad_push_hold(NtrCpu* c) {
     if (!g_active) return 0;
     bl(c, A->hold_site, A->not_touching);
+    g_grab_frame = g_frame;  // (still holding the block through the step: no pointer, A no tap - holding_block())
     if (R(0) != 0 && g_pad_grip) R(0) = 0;  // (0: "touching", he keeps hold)
     return 1;
 }
