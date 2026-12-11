@@ -210,7 +210,24 @@ static void test_aim_profiles() {
     CHECK(st::aim::overlay_of(-1) == 0);
 }
 
+// A patched build: which ROMs Button actions take over from (by SHA-1), and the Z flag for a branch the patch turned round.
+static void test_patched_rom() {
+    CHECK(patch_takes_over("6a63d88702c34da626e273dfca4931d52ac4551b"));   // USA, D-pad patch
+    CHECK(patch_takes_over("6896c1db2b3a725cb991f711a875fc2228b7620e"));   // USA, D-pad + QoL patch
+    CHECK(patch_takes_over("6896C1DB2B3A725CB991F711A875FC2228B7620E"));   // (case)
+    CHECK(!patch_takes_over("573c95f60bc0a1e6d00076066dbf84cbd2cf52c5"));  // Europe, D-pad patch PT-BR: not checked
+    CHECK(!patch_takes_over("1f0921b5e99db9d92d24710f1b004e4f3c997b73"));  // the clean USA dump (not patched)
+    CHECK(!patch_takes_over("6a63d88702c34da626e273dfca4931d52ac4551"));   // (one short)
+    CHECK(!patch_takes_over("6a63d88702c34da626e273dfca4931d52ac4551b0"));  // (one long)
+    CHECK(!patch_takes_over(""));
+    CHECK(!patch_takes_over(nullptr));
+    constexpr uint32_t kBeq = 0x0A000002, kBne = 0x1A000002;
+    CHECK(z_for_branch(kBeq, true) == 1 && z_for_branch(kBeq, false) == 0);
+    CHECK(z_for_branch(kBne, true) == 0 && z_for_branch(kBne, false) == 1);
+}
+
 int main() {
+    test_patched_rom();
     test_aim_profiles();
     test_strip();
     test_select_dpad();

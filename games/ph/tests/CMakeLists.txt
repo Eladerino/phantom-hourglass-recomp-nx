@@ -60,6 +60,16 @@ add_executable(test_shop_select ${NTR_ENGINE_DIR}/tests/test_shop_select.cpp)
 target_include_directories(test_shop_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME shop_select COMMAND test_shop_select)
 
+# The touch menus' selector (frontend/src/menu_select.hpp): OAM boxes, panels by their pieces, the input contract.
+add_executable(test_menu_select ${NTR_ENGINE_DIR}/tests/test_menu_select.cpp)
+target_include_directories(test_menu_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME menu_select COMMAND test_menu_select)
+
+# Phantom Hourglass's menu bars (frontend/src/ph_menus.hpp) against the measured sprites of each bar and other screens.
+add_executable(test_menus test_menus.cpp)
+target_include_directories(test_menus PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME menus COMMAND test_menus)
+
 # The developer menu both games share (frontend/src/dev_menu.cpp): its rows, the test state library, the debug
 # overlay's layout at every window shape (no SDL needed).
 add_executable(test_dev_menu ${NTR_ENGINE_DIR}/tests/test_dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp)

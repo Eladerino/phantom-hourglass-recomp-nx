@@ -14,8 +14,9 @@
 // map), B touches the screen's back arrow. Holding L or R (an item held, ready) brings it too, on Link: A draws the
 // boomerang's path, aims the bow, places a bomb.
 //
-// The same layout as StraDaMa's D-pad patch, so a patched ROM and a clean one play alike; on a patched ROM the patch's
-// code does it and this steps aside. It is our own code at the points in the game where it decides what a touch does
+// The same layout as StraDaMa's D-pad patch, so a patched ROM and a clean one play alike; on the USA D-pad patched ROM
+// this takes over from the patch's code (ph_pad_hooks.hpp, patch_takes_over), on other patched ROMs that code does it
+// and this steps aside. It is our own code at the points in the game where it decides what a touch does
 // (ph_pad_hooks.cpp, frontend/config/<code>/hooks.txt "at" hooks): the movement, the sword's stroke, the spin, the
 // roll, a touch in front of Link, a message's page.
 //

@@ -12,7 +12,10 @@
 namespace ph::padhooks {
 
 void set_release(bool europe);  // AZEP: the Europe release's addresses
-void set_active(bool on);       // Button actions on, and the ROM's own code not a patch of this
+void set_active(bool on);       // Button actions on (and the pointer not up): Link's moves on the buttons
+// Button actions' Layout gives the game its buttons (ph_actions.hpp): on a D-pad patched ROM the patch's own button
+// checks are set aside then, and the game reads them as a clean dump does (frontend/config/azee/hooks.txt, ph_keys_*).
+void set_clean_keys(bool on);
 void set_debug(bool on);
 bool debug();        // log A's presses and taps (PH_PAD_DEBUG, or pad-debug.txt in the data folder)
 // Each frame, before the game runs: the DS buttons the player holds and pressed (before ph::actions::Layout takes
@@ -27,8 +30,9 @@ bool tap(int& x, int& y);
 bool link_on_screen(int& x, int& y);
 // The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
 bool link_facing(float& x, float& y);
-// Link holds a block (a rock, a box, a crate) with the buttons' hooks on: the controller's pointer stays away then
-// (main.cpp), as the D-pad and the stick are the block's.
+// Link holds a block (a rock, a box, a crate): both interact sites refresh it whether the buttons' hooks are on or
+// not (ph_pad_push, ph_pad_push_hold), so it counts with Button actions off too. The controller's needed pointer
+// stays away then (main.cpp), as the D-pad and the stick are the block's.
 bool holding_block();
 
 // A block held: what the buttons' way (the world's angle, 0x10000 a turn) asks of it, with Link facing `facing` (at
@@ -42,6 +46,31 @@ inline GrabStep grab_step(int way, int facing) {
     if (off >= 0x6000) return kGrabPull;
     if (off >= 0x3000 && off <= 0x5000) return kGrabLetGo;
     return kGrabNone;
+}
+
+// A patched dump where Button actions take over from the patch's own code (its SHA-1, lower-case hex): every place
+// its patch changes has a hook (hooks.txt). So far StraDaMa's D-pad patch on the USA dump; the others (its PT-BR and
+// Europe versions, the Button controls patch) are not checked and keep their own controls.
+inline bool patch_takes_over(const char* sha1_hex) {
+    static const char* const kChecked[] = {
+        "7e0d26d143992f1eee182b24f1abb9e7f038eacf",  // USA, D-pad patch
+    };
+    if (!sha1_hex) return false;
+    for (const char* s : kChecked) {
+        const char* a = s;
+        const char* b = sha1_hex;
+        while (*a && (*b | 0x20) == *a) a++, b++;
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+
+// A hook in place of the flag-setting instruction before a conditional branch (`branch`, the branch's ARM word): the Z
+// flag to set so that the branch does what a clean ROM's beq does with `clean_z`. The patch's own code may have turned
+// it into a bne (its test the other way round).
+inline uint32_t z_for_branch(uint32_t branch, bool clean_z) {
+    const uint32_t cond = branch >> 28;
+    return (cond == 0x1) != clean_z ? 1u : 0u;  // (NE: the opposite Z takes the same way)
 }
 
 // A shop's ware or button as the game takes it (ph_shop_ware): the box on the touch screen where a touch is on it (DS
@@ -68,3 +97,12 @@ extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldr
 extern "C" void ph_shop_ware(NtrCpu* c);    // ActorShopItemBase::vfunc_14 (before): a shop's ware, each frame
 extern "C" int ph_pad_push(NtrCpu* c);      // LinkStateInteract (block held, ov005): bl PlayerControl::func_020b0778
 extern "C" int ph_pad_push_hold(NtrCpu* c); // LinkStateInteract (a push step, ov005): bl CheckNotTouching
+// A patched ROM's button checks, as a clean dump's (hooks.txt says each place; USA).
+extern "C" int ph_keys_read(NtrCpu* c);             // UnkStruct_027e05f8::func_0202adf4 (instead)
+extern "C" int ph_keys_screens_load(NtrCpu* c);     // ov009: ldrh r2, [r0, #2]
+extern "C" int ph_keys_screens_down(NtrCpu* c);     // ov009: tst r2, #0x82
+extern "C" int ph_keys_screens_left(NtrCpu* c);     // ov009: tst r2, #0x820
+extern "C" int ph_keys_collection_load(NtrCpu* c);  // ov009: ldrh r0, [r0, #2]
+extern "C" int ph_keys_collection(NtrCpu* c);       // ov009: tst r0, #4 (then beq)
+extern "C" int ph_keys_screens2_load(NtrCpu* c);    // ov014: ldrh r0, [r0, #2]
+extern "C" int ph_keys_screens2_right(NtrCpu* c);   // ov014: tst r0, #0x11

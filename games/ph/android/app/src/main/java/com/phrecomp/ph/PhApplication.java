@@ -54,7 +54,7 @@ public final class PhApplication extends NtrApplication {
                 .micSampleLabel("Blow sample button")
                 .buttonActionsHelp("A talks, picks up and attacks what is in front of Link; B swings the sword, "
                         + "Y + B spins, A + a direction rolls, the D-pad runs (Y + D-pad walks), Select + D-pad opens the menus. "
-                        + "Works with a controller and the on-screen buttons. (A ROM with a D-pad patch keeps its own.)")
+                        + "Works with a controller and the on-screen buttons, on a clean dump or the USA D-pad patch. (Other patched ROMs keep their own.)")
                 .openglNote("Compute draws the game at higher resolution with accurate 3D. OpenGL is much faster on older "
                         + "phones, but some 3D can flicker. Software uses the DS's native picture.")
                 .wideHelp("With OpenGL or Compute, shows more of the world at the sides. Some objects may appear late at the edges.")
