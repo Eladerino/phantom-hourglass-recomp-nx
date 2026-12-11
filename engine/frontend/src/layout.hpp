@@ -93,6 +93,16 @@ struct HudMove {
     int x0, y0, x1, y1, dx;
 };
 
+// Maps a widescreen DS X coordinate (`wx`, in `[-extra, 255 + extra]`) back to the underlying DS pixel if it landed
+// on a HUD cluster that was moved out by `dx`.
+inline int unmove_hud_x(int wx, int y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        const HudMove& m = moves[i];
+        if (y >= m.y0 && y < m.y1 && wx - m.dx >= m.x0 && wx - m.dx < m.x1) return wx - m.dx;
+    }
+    return wx;
+}
+
 // A point in a shown screen `r` to the DS's pixel: with `extra` wide pixels on each side, the DS's 256 are the
 // middle ones (a point beside them goes to the nearest edge). A point on a moved HUD cluster goes to the pixel the
 // cluster covers on the DS, where the game looks for the touch.
@@ -101,14 +111,66 @@ inline void to_ds(const Rect& r, int extra, float px, float py, int& x, int& y, 
     const float total = 256.0f + 2.0f * float(extra);
     int wx = int((px - r.x) / r.w * total) - extra;
     y = std::clamp(int((py - r.y) / r.h * 192.0f), 0, 191);
-    for (int i = 0; i < count; i++) {
-        const HudMove& m = moves[i];
-        if (y >= m.y0 && y < m.y1 && wx - m.dx >= m.x0 && wx - m.dx < m.x1) {
-            wx -= m.dx;
-            break;
-        }
+    x = std::clamp(unmove_hud_x(wx, y, moves, count), 0, 255);
+}
+
+// As to_ds, for aiming (item_aim.hpp): the exact point, not kept to the DS's 256 - in a widescreen margin x goes
+// beyond 0..255 (-extra..255 + extra), so a direction taken from it still points where the player points. The same
+// for any window shape or layout: `r` is the touch screen as shown.
+inline void to_ds_aim(const Rect& r, int extra, float px, float py, float& x, float& y) {
+    const float total = 256.0f + 2.0f * float(extra);
+    x = (px - r.x) / r.w * total - float(extra);
+    y = (py - r.y) / r.h * 192.0f;
+}
+
+// The other way: a DS pixel (`dx` in `[-extra, 255 + extra]` with `extra` wide pixels each side, `dy` 0-191) to the
+// window point in a shown screen `r` (its top-left corner; add half a pixel's size for its centre). For drawing on
+// top of the game: a pointer, the vehicle HUD.
+inline void from_ds(const Rect& r, int extra, float dx, float dy, float& px, float& py) {
+    const float total = 256.0f + 2.0f * float(extra);
+    px = r.x + (dx + float(extra)) * r.w / total;
+    py = r.y + dy * r.h / 192.0f;
+}
+
+// Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen
+// (covering the flute pipes and the bottom-left back arrow at (16, 180)).
+constexpr int kFluteCropY = 104;
+constexpr float kFluteCropV0 = float(kFluteCropY) / 192.0f;
+
+inline Views compute_flute_views(float win_w, float win_h, bool stretch = false, int wide_extra = 0,
+                                 int wide_layer = 1) {
+    constexpr float kW = 256.0f, kTopH = 192.0f, kBotH = float(192 - kFluteCropY);
+    constexpr float kContentH = kTopH + kBotH;
+    Views v;
+    v.top_shown = true;
+    v.bottom_shown = true;
+    if (stretch) {
+        const float top_h = win_h * (kTopH / kContentH);
+        v.top = {0, 0, win_w, top_h};
+        v.bottom = {0, top_h, win_w, win_h - top_h};
+        return v;
     }
-    x = std::clamp(wx, 0, 255);
+    const float top_w = kW + (wide_layer != 1 ? 2.0f * float(wide_extra) : 0.0f);
+    const float bottom_w = kW + (wide_layer != 0 ? 2.0f * float(wide_extra) : 0.0f);
+    const float content_w = std::max(top_w, bottom_w);
+    const float scale = std::max(0.0f, std::min(win_w / content_w, win_h / kContentH));
+    const float th = kTopH * scale, bh = kBotH * scale, tw = top_w * scale, bw = bottom_w * scale;
+    const bool tall = win_h > win_w * 1.25f;
+    const float tx = (win_w - tw) / 2.0f, bx = (win_w - bw) / 2.0f;
+    const float y = tall ? std::max(0.0f, std::min((win_h - kContentH * scale) / 2.0f, win_h * 0.035f))
+                         : (win_h - kContentH * scale) / 2.0f;
+    v.top = {tx, y, tw, th};
+    v.bottom = {bx, y + th, bw, bh};
+    return v;
+}
+
+inline void to_ds_crop(const Rect& r, int extra, float px, float py, int y_min, int y_max, int& x, int& y,
+                       const HudMove* moves = nullptr, int count = 0) {
+    const float total = 256.0f + 2.0f * float(extra);
+    int wx = int((px - r.x) / r.w * total) - extra;
+    const float span = float(y_max - y_min + 1);
+    y = std::clamp(y_min + int((py - r.y) / r.h * span), y_min, y_max);
+    x = std::clamp(unmove_hud_x(wx, y, moves, count), 0, 255);
 }
 
 }  // namespace ntr

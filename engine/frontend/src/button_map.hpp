@@ -35,6 +35,8 @@ struct ButtonMap {
     std::array<int, kDsButtons> pad{};   // a PadButton, or kPadNone
     std::array<int, kDsButtons> key{};   // a scancode, or 0
     int select_key2 = 0;                 // a second key for Select (Backspace by default), dropped when Select is rebound
+    int blow_key = 16;                   // mic blow key (SDL_SCANCODE_M by default)
+    int lid_key = 6;                     // DS lid close key (SDL_SCANCODE_C by default)
 
     bool operator==(const ButtonMap&) const = default;
 };
@@ -47,11 +49,16 @@ ButtonMap xbox_button_map();
 ButtonMap nintendo_button_map();  // = the default
 enum class PadLayout { Nintendo, Xbox, Custom };
 PadLayout pad_layout(const ButtonMap& m);
+enum class KeyLayout { Default, Wasd, Custom };
+KeyLayout key_layout(const ButtonMap& m);
+void apply_default_keys(ButtonMap& m);
+void apply_wasd_keys(ButtonMap& m);
 
 // Binds a DS button; another DS button that had it gets this one's old pad button or key (a swap), so nothing is
 // lost. False (no change) for a reserved pad button or an out-of-range DS button.
 bool bind_pad(ButtonMap& m, int ds, int pad);
 bool bind_key(ButtonMap& m, int ds, int scancode);
+bool bind_extra_key(int& slot, ButtonMap& m, int scancode);
 
 // The DS buttons a pad button / a key presses (0: none).
 uint32_t pad_bits(const ButtonMap& m, int pad);

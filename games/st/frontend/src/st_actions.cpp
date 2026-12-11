@@ -41,42 +41,6 @@ void Layout::step(uint32_t& held, uint32_t& pressed) {
 
 void Layout::reset() { select_down_ = false, select_used_ = false, select_tap_ = 0; }
 
-Pointer::Touch Pointer::step(bool active, uint32_t held, uint32_t pressed, float stick_x, float stick_y, bool item) {
-    Touch t;
-    if (!active) {
-        shown_ = false, used_ = false, dpad_frames_ = 0, back_frames_ = 0;
-        return t;
-    }
-    shown_ = true;
-    // (a press counts too: a quick tap is down and up within one frame)
-    if (((held | pressed) & (kDpad | ntr::KeyA)) || (pressed & ntr::KeyB) || std::hypot(stick_x, stick_y) > 0.2f) used_ = true;
-    // The D-pad: 1.5 pixels a frame, up to 4 when held a while; the stick: as far as it is pushed, up to 5.
-    float dx = 0, dy = 0;
-    const bool stick = std::hypot(stick_x, stick_y) > 0.2f;
-    if ((held & kDpad) && !stick) {  // (a stick pushed may also read as the D-pad: it alone moves it then)
-        const float speed = std::min(4.0f, 1.5f + float(dpad_frames_++) * 0.08f);
-        if (held & ntr::KeyLeft) dx -= speed;
-        if (held & ntr::KeyRight) dx += speed;
-        if (held & ntr::KeyUp) dy -= speed;
-        if (held & ntr::KeyDown) dy += speed;
-    } else {
-        dpad_frames_ = 0;
-    }
-    if (const float m = std::hypot(stick_x, stick_y); m > 0.2f) {
-        const float speed = 5.0f * (m - 0.2f) / 0.8f;
-        dx += stick_x / m * speed, dy += stick_y / m * speed;
-    }
-    x_ = std::clamp(x_ + dx, 0.0f, 255.0f), y_ = std::clamp(y_ + dy, 0.0f, 191.0f);
-    if ((pressed & ntr::KeyB) && !item) back_frames_ = 4;
-    if (held & ntr::KeyA) {
-        t.on = true, t.x = int(std::lround(x_)), t.y = int(std::lround(y_));
-    } else if (back_frames_ > 0) {
-        back_frames_--;
-        t.on = true, t.x = kBackX, t.y = kBackY;
-    }
-    return t;
-}
-
 Screen screen_of(const uint32_t* loaded, int count) {
     Screen s = Screen::Other;
     for (int i = 0; i < count; i++) {
@@ -101,6 +65,67 @@ Pointer::Touch Flute::step(uint32_t held, float stick_x) {
     else x_ = std::clamp(x_ + dx, 8.0f, 247.0f);
     t.on = true, t.x = int(std::lround(x_)), t.y = kY;
     return t;
+}
+
+namespace {
+struct FluteSong {
+    int len;
+    int notes[6];
+};
+// Pipe indices 0..5, left to right = lowest to highest: 0 green, 1 white, 2 teal, 3 orange, 4 yellow, 5 purple. The
+// notes as the game's Collection shows each song (a note's height on its staff is its pipe).
+constexpr FluteSong kFluteSongs[Flute::kSongCount] = {
+    {2, {2, 3, 0, 0, 0, 0}},  // 0: Song of Awakening (teal, orange)
+    {3, {0, 1, 0, 0, 0, 0}},  // 1: Song of Healing (green, white, green)
+    {3, {5, 4, 5, 0, 0, 0}},  // 2: Song of Birds (purple, yellow, purple)
+    {5, {5, 4, 3, 2, 1, 0}},  // 3: Song of Light (purple, yellow, orange, teal, white)
+    {4, {3, 4, 3, 2, 0, 0}},  // 4: Song of Discovery (orange, yellow, orange, teal)
+};
+}  // namespace
+
+void Flute::start_song(int song_index) {
+    if (song_index < 0 || song_index >= kSongCount) return;
+    song_idx_ = song_index;
+    song_note_ = 0;
+    song_len_ = kFluteSongs[song_index].len;
+    song_blow_frames_ = 0;
+    song_pause_frames_ = 0;
+}
+
+void Flute::stop_song() {
+    song_idx_ = -1;
+    song_note_ = 0;
+    song_len_ = 0;
+    song_blow_frames_ = 0;
+    song_pause_frames_ = 0;
+}
+
+void Flute::reset() {
+    dragging_ = false;
+    stop_song();
+}
+
+Flute::PipeResult Flute::step_pipe(int target_pipe) {
+    if (target_pipe >= 0 && target_pipe < kPipeCount) {
+        stop_song();
+        return {target_pipe, true};
+    }
+    if (song_idx_ >= 0 && song_note_ < song_len_) {
+        if (song_pause_frames_ > 0) {
+            song_pause_frames_--;
+            return {};
+        }
+        if (song_blow_frames_ < 26) {
+            song_blow_frames_++;
+            return {kFluteSongs[song_idx_].notes[song_note_], true};
+        }
+        song_blow_frames_ = 0;
+        song_note_++;
+        if (song_note_ >= song_len_) stop_song();
+        else song_pause_frames_ = 6;
+        return {};
+    }
+    return {};
 }
 
 }  // namespace st::actions

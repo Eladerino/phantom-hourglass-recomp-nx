@@ -1,5 +1,7 @@
 package com.phrecomp.ph;
 
+import com.ntrrecomp.engine.NativeInput;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
@@ -22,7 +24,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /** Shared native Android UI for browsing and resetting local Phantom Hourglass achievements (set #14323). */
-final class PhAchievementsUi {
+public final class PhAchievementsUi {
     private static final int GOLD = 0xFFF5C542;
     private static final int GOLD_BG = 0xFF2D2514;
     private static final int PANEL = 0xFF181820;
@@ -134,7 +136,7 @@ final class PhAchievementsUi {
     };
 
     static Snapshot fromNative() {
-        final String raw = PhInput.nativeAchievementsData();
+        final String raw = NativeInput.nativeAchievementsData();
         if (raw == null || raw.isEmpty()) return null;
         final Snapshot snap = new Snapshot();
         final String[] lines = raw.split("\n");
@@ -187,14 +189,14 @@ final class PhAchievementsUi {
         return snap;
     }
 
-    static String summaryText(File fallbackFile, boolean useNative) {
+    public static String summaryText(File fallbackFile, boolean useNative) {
         final Snapshot s = useNative ? fromNative() : fromFile(fallbackFile);
         final Snapshot snap = s != null ? s : fromFile(fallbackFile);
         return String.format(Locale.US, "%d / %d  ·  %d / %d pts",
                 snap.unlockedCount, snap.totalCount, snap.unlockedPoints, snap.totalPoints);
     }
 
-    static void showDialog(Activity activity, File fallbackFile, boolean useNative, Runnable onChanged) {
+    public static void showDialog(Activity activity, File fallbackFile, boolean useNative, Runnable onChanged) {
         final float dp = activity.getResources().getDisplayMetrics().density;
         final int[] filter = {0};
         final Snapshot[] snapRef = {useNative ? fromNative() : fromFile(fallbackFile)};
@@ -298,7 +300,7 @@ final class PhAchievementsUi {
                     .setTitle("Reset achievements?")
                     .setMessage("This clears all local unlocked achievements. Your game save is untouched.")
                     .setPositiveButton("Reset", (d2, w2) -> {
-                        if (useNative) PhInput.nativeResetAchievements();
+                        if (useNative) NativeInput.nativeResetAchievements();
                         else if (fallbackFile != null && fallbackFile.isFile()) {
                             //noinspection ResultOfMethodCallIgnored
                             fallbackFile.delete();

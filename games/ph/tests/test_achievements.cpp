@@ -45,6 +45,7 @@ public:
     unsigned render_between(double) override { return 0; }
     void request_save_state() override {}
     void request_load_state(std::vector<uint8_t>) override {}
+    void set_state_flags(uint32_t) override {}
 
     uint8_t* ptr(uint32_t addr) {
         if (addr >= 0x02000000u && addr < 0x02400000u) return ram.data() + (addr - 0x02000000u);

@@ -107,11 +107,30 @@ static void test_settings_file() {
     CHECK(e.pad == default_button_map().pad);
 }
 
+static void test_keyboard_presets_and_extra_keys() {
+    ButtonMap m = default_button_map();
+    CHECK(key_layout(m) == KeyLayout::Default);
+    apply_wasd_keys(m);
+    CHECK(key_layout(m) == KeyLayout::Wasd);
+    CHECK(key_bits(m, 26) == ntr::KeyUp);    // W
+    CHECK(key_bits(m, 22) == ntr::KeyDown);  // S
+    CHECK(key_bits(m, 4) == ntr::KeyLeft);   // A
+    CHECK(key_bits(m, 7) == ntr::KeyRight);  // D
+    CHECK(bind_extra_key(m.blow_key, m, 26));  // Blow onto W -> swaps W with Blow's old M (16)
+    CHECK(m.blow_key == 26);
+    CHECK(m.key[kDsUp] == 16);
+    CHECK(key_layout(m) == KeyLayout::Custom);
+    apply_default_keys(m);
+    CHECK(key_layout(m) == KeyLayout::Default);
+    CHECK(m.blow_key == 16 && m.lid_key == 6);
+}
+
 int main() {
     test_defaults();
     test_xbox();
     test_bind_swaps();
     test_settings_file();
+    test_keyboard_presets_and_extra_keys();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("button map: all checks passed\n");
     return failures ? 1 : 0;

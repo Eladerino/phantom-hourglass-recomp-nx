@@ -1,4 +1,4 @@
-// Android only: the on-screen pad's calls into the game (the app's <Game>Input class, game_info.hpp). (The program's output goes to
+// Android only: the on-screen pad's calls into the game (com.ntrrecomp.engine.NativeInput). (The program's output goes to
 // logcat and log.txt: log_file.cpp.)
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -67,6 +67,33 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadPlay)(JNI
     ntr::pad::pad_play.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTrainOptions)(JNIEnv*, jclass, jint bits) {
+    ntr::pad::train_opts.store(bits & 7);
+}
+
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleMode)(JNIEnv*, jclass) {
+    return ntr::pad::vehicle_mode.load();
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetVehicleOverlay)(JNIEnv*, jclass, jint scale,
+                                                                                    jint opacity, jint flags) {
+    ntr::pad::vehicle_scale.store(scale >= 50 && scale <= 200 ? int(scale) : 100);
+    ntr::pad::vehicle_opacity.store(opacity >= 5 && opacity <= 100 ? int(opacity) : 60);
+    ntr::pad::vehicle_flags.store(flags & 7);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimMode)(JNIEnv*, jclass, jint v) {
+    ntr::pad::aim_mode.store(v >= 0 && v <= 1 ? v : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimSpeed)(JNIEnv*, jclass, jint v) {
+    ntr::pad::aim_speed.store(v >= 0 && v <= 4 ? v : 2);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetItemHold)(JNIEnv*, jclass, jint v) {
+    ntr::pad::item_hold.store(v >= 0 && v <= 1 ? v : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIEnv* env, jclass, jstring map) {
     const char* text = env->GetStringUTFChars(map, nullptr);
     {
@@ -75,6 +102,18 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIE
     }
     if (text) env->ReleaseStringUTFChars(map, text);
     ntr::pad::pad_map_new = true;
+}
+
+// The vehicles' buttons (GameMenu: "train_map" / "boat_map", as in settings.ini). set: ntr::VehicleSet (0 train, 1 boat).
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetVehicleMap)(JNIEnv* env, jclass, jint set, jstring map) {
+    if (set < 0 || set > 1) return;
+    const char* text = env->GetStringUTFChars(map, nullptr);
+    {
+        std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
+        ntr::pad::vehicle_map_text[set] = text ? text : "";
+    }
+    if (text) env->ReleaseStringUTFChars(map, text);
+    ntr::pad::vehicle_map_new[set] = true;
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFps)(JNIEnv*, jclass, jboolean on) {
@@ -107,10 +146,6 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFpsCorner)(J
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetUnpaced)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::unpaced.store(on != JNI_FALSE);
-}
-
-extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStretch)(JNIEnv*, jclass, jboolean on) {
-    ntr::pad::stretch.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStick)(JNIEnv*, jclass, jfloat x, jfloat y) {
@@ -147,6 +182,26 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeRequestResume)(
     ntr::pad::resume_request.store(true);
 }
 
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeFluteActive)(JNIEnv*, jclass) {
+    return ntr::pad::flute_active.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFlutePipe)(JNIEnv*, jclass, jint pipe) {
+    ntr::pad::flute_pipe.store(pipe >= 0 && pipe < 6 ? int(pipe) : -1);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativePlayFluteSong)(JNIEnv*, jclass, jint song) {
+    ntr::pad::flute_song.store(song >= 0 && song < 5 ? int(song) : -1);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFluteSingleScreen)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::flute_single.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFluteAutoDuet)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::flute_auto_duet.store(on != JNI_FALSE);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeResumeDone)(JNIEnv*, jclass) {
     return ntr::pad::resume_done.load() && !ntr::pad::resume_request.load() ? JNI_TRUE : JNI_FALSE;
 }
@@ -169,6 +224,132 @@ extern "C" JNIEXPORT jstring JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeAchievements
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeResetAchievements)(JNIEnv*, jclass) {
     ntr::game::reset_achievements();
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFixes)(JNIEnv*, jclass, jint fixes) {
+    ntr::pad::fixes.store(std::clamp(int(fixes), 0, 3));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetKeyMap)(JNIEnv* env, jclass, jstring map) {
+    const char* text = map ? env->GetStringUTFChars(map, nullptr) : nullptr;
+    {
+        std::lock_guard<std::mutex> lock(ntr::pad::key_map_mutex);
+        ntr::pad::key_map_text = text ? text : "";
+    }
+    if (text) env->ReleaseStringUTFChars(map, text);
+    ntr::pad::key_map_new = true;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeIsDevEnabled)(JNIEnv*, jclass) {
+    return ntr::pad::dev_enabled.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDebugOverlay)(JNIEnv*, jclass) {
+    return ntr::pad::debug_overlay_state.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetDebugOverlay)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::debug_overlay_req.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDebugSpeed)(JNIEnv*, jclass) {
+    return jint(ntr::pad::debug_speed_state.load());
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetDebugSpeed)(JNIEnv*, jclass, jint idx) {
+    ntr::pad::debug_speed_req.store(std::clamp(int(idx), 0, 3));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDebugHold)(JNIEnv*, jclass) {
+    return ntr::pad::debug_hold_state.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetDebugHold)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::debug_hold_req.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDebugStep)(JNIEnv*, jclass) {
+    ntr::pad::debug_step_req.fetch_add(1);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDebugSave)(JNIEnv*, jclass) {
+    ntr::pad::debug_save_req.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDebugLoad)(JNIEnv*, jclass) {
+    ntr::pad::debug_load_req.store(true);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSandbox)(JNIEnv*, jclass) {
+    return ntr::pad::sandbox_state.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSandboxAvailable)(JNIEnv*, jclass) {
+    return ntr::pad::sandbox_available.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSandbox)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::sandbox_req.store(on != JNI_FALSE ? 1 : 2);
+}
+
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDevStates)(JNIEnv*, jclass) {
+    return jint(ntr::pad::dev_states_count.load());
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeDevQuickState)(JNIEnv*, jclass, jboolean load) {
+    ntr::pad::dev_state_req.store(load != JNI_FALSE ? 2 : 1);
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeTestStates)(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+    jclass strCls = env->FindClass("java/lang/String");
+    jobjectArray arr = env->NewObjectArray(jsize(ntr::pad::test_states_list.size()), strCls, nullptr);
+    for (size_t i = 0; i < ntr::pad::test_states_list.size(); i++) {
+        jstring s = env->NewStringUTF(ntr::pad::test_states_list[i].c_str());
+        env->SetObjectArrayElement(arr, jsize(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeLoadTestState)(JNIEnv* env, jclass, jstring name) {
+    const char* text = name ? env->GetStringUTFChars(name, nullptr) : nullptr;
+    {
+        std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+        ntr::pad::load_test_state_req = text ? text : "";
+    }
+    if (text) env->ReleaseStringUTFChars(name, text);
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpCourses)(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+    jclass strCls = env->FindClass("java/lang/String");
+    jobjectArray arr = env->NewObjectArray(jsize(ntr::pad::warp_courses_list.size()), strCls, nullptr);
+    for (size_t i = 0; i < ntr::pad::warp_courses_list.size(); i++) {
+        jstring s = env->NewStringUTF(ntr::pad::warp_courses_list[i].c_str());
+        env->SetObjectArrayElement(arr, jsize(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return arr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpWhere)(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+    return env->NewStringUTF(ntr::pad::warp_where_text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpArmed)(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+    return env->NewStringUTF(ntr::pad::warp_armed_text.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpArm)(JNIEnv*, jclass, jint course, jint exitIdx) {
+    ntr::pad::warp_arm_exit_req.store(int(exitIdx));
+    ntr::pad::warp_arm_course_req.store(int(course));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpCancel)(JNIEnv*, jclass) {
+    ntr::pad::warp_cancel_req.store(true);
 }
 
 #endif

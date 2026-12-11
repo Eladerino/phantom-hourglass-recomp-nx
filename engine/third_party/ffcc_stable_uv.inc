@@ -10,30 +10,35 @@
     // Polygon RAM is finite (2048 polygons, 6144 vertices) and a scene that runs out of it loses its last polygons (usually
     // the characters), so the cuts are budgeted: what the cuts of this scene have added so far, plus what the previous scene
     // (the game draws the same scene again and again) used without them, must leave a margin.
+    int& added_p = FfccGxReplaying ? ffcc_replay_added_p : ffcc_added_p;
+    int& added_v = FfccGxReplaying ? ffcc_replay_added_v : ffcc_added_v;
     if (!ffcc_subdividing)
     {
         if (NumPolygons == 0)  // (a new scene)
         {
-            if (ffcc_last_p > ffcc_added_p && ffcc_last_v > ffcc_added_v)
+            if (!FfccGxReplaying && ffcc_last_p > ffcc_added_p && ffcc_last_v > ffcc_added_v)
             {
                 ffcc_base_p = ffcc_last_p - ffcc_added_p;
                 ffcc_base_v = ffcc_last_v - ffcc_added_v;
             }
-            ffcc_added_p = ffcc_added_v = ffcc_last_p = ffcc_last_v = 0;
+            added_p = added_v = 0;
+            if (!FfccGxReplaying) ffcc_last_p = ffcc_last_v = 0;
         }
-        else
+        else if (!FfccGxReplaying)
         {
             ffcc_last_p = NumPolygons;
             ffcc_last_v = NumVertices;
         }
     }
     if (FfccStableUV && !ffcc_subdividing && (PolygonMode & 0x1) && ((TexParam >> 26) & 0x7) != 0 && ((TexParam >> 26) & 0x7) != 1 && ((TexParam >> 26) & 0x7) != 6 &&
-        ((CurPolygonAttr >> 16) & 0x1F) == 31 && ((CurPolygonAttr >> 4) & 0x3) != 3 &&
-        ffcc_added_p + 16 + ffcc_base_p + ffcc_base_p / 8 + 128 <= 2048 &&
-        ffcc_added_v + 52 + ffcc_base_v + ffcc_base_v / 8 + 384 <= 6144 && NumPolygons < 1900 && NumVertices < 5700)
+        ((CurPolygonAttr >> 16) & 0x1F) == 31 && ((CurPolygonAttr >> 4) & 0x3) != 3 && !(CurPolygonAttr & 0x4000) &&
+        added_p + 16 + ffcc_base_p + ffcc_base_p / 8 + 128 <= 2048 &&
+        added_v + 54 + ffcc_base_v + ffcc_base_v / 8 + 384 <= 6144 && NumPolygons < 1900 && NumVertices < 5700)
     {
         const Vertex* q = TempVertexBuffer;
-        bool outside = false;
+        bool positive_w = true;
+        for (int i = 0; i < 4; i++) positive_w = positive_w && q[i].Position[3] > 0;
+        bool outside = !positive_w;
         for (int c = 0; c < 3 && !outside; c++)
         {
             bool hi = true, lo = true;
@@ -160,8 +165,11 @@
             }
             PolygonMode = savedMode;
             ffcc_subdividing = false;
-            ffcc_added_p += (int)NumPolygons - polys0 - 1;  // (the quad itself would have used one polygon and its corners)
-            ffcc_added_v += (int)NumVertices - verts0 - 4;
+            if ((int)NumPolygons > polys0)
+            {
+                added_p += (int)NumPolygons - polys0 - 1;  // (the quad itself would have used one polygon and its corners)
+                added_v += std::max(0, (int)NumVertices - verts0 - 4);
+            }
             for (int i = 0; i < 4; i++) TempVertexBuffer[i] = saved[i];
             LastStripPolygon = nullptr;
             return;

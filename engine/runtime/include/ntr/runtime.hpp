@@ -147,13 +147,7 @@ struct RuntimeOptions {
                                // every 60 frames (arm7_pc_probe.hpp; interpreter builds only)
     bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
                                // (arm7_hot_probe.hpp)
-    int sync_cycles = 64;      // the CPU sync interval: melonDS NextTarget cap in system cycles (64 = melonDS)
-    uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = sync_cycles from the start)
     bool arm7_idle = false;    // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp)
-    int rtc_batch = 1;         // RTC 32 kHz ticks per scheduler event (1 = melonDS; only while no RTC IRQ mode is on)
-    int spu_batch = 1;         // SPU output samples per scheduler event (1 = melonDS)
-    bool spi_instant = false;  // touchscreen/mic SPI bytes complete at once
-    bool mic_fast = false;     // PH: the silent mic auto-sampler runs natively, its ARM7 timer IRQ masked
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt
     bool frame_hash = false;   // Frame::state_hash (a few hundred microseconds a frame)
@@ -168,6 +162,19 @@ struct RuntimeOptions {
     uint64_t dump_at_frame = 0;  // print the CPU state and recent function entries at this frame (debugging)
     // Write the 4 MB main RAM to <path> after these frames (reverse engineering: diff two dumps to find a variable).
     std::vector<std::pair<uint64_t, std::string>> ram_dumps;
+    // The CPU sync interval: the melonDS NextTarget cap in system cycles (64 = melonDS's value).
+    int sync_cycles = 64;
+    uint64_t sync_after_frame = 0;  // keep 64 until this frame, then sync_cycles (0 = from the start)
+    // Scheduler event batching (melonDS ffcc patches): how many RTC ticks and SPU samples run per
+    // scheduler event. 1 is melonDS's behaviour; larger values cut how often the ARM7's run is sliced.
+    int rtc_batch = 1;
+    int spu_batch = 1;
+    // Touchscreen/mic SPI transfers complete at once instead of over a scheduled event (melonDS ffcc patch).
+    bool spi_instant = false;
+    // PH only: the game's silent mic auto-sampler runs natively once a frame, its ARM7 timer IRQ masked
+    // (melonDS ffcc patch). Off by default; the runtime re-validates the sampler's layout every frame
+    // and runs the real handler on any mismatch or on mic input.
+    bool mic_fast = false;
     // The GL renderers need a current OpenGL context (3.2 core, or 4.3 for Compute) with its functions loaded through
     // melonDS's glad (gladLoadGLLoader) on the thread that calls run(). Without one they fall back to Software.
     VideoSettings video;
@@ -215,6 +222,9 @@ public:
     // only when the game next saves (Host::on_save).
     virtual void request_save_state() = 0;
     virtual void request_load_state(std::vector<uint8_t> state) = 0;
+    // Marks the states taken from now on (kStateSandbox...; 0, the start value: none). A state with no marks is
+    // written as before, so other builds read it; one with marks is read only by builds that know them.
+    virtual void set_state_flags(uint32_t flags) = 0;
 
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
@@ -227,16 +237,30 @@ public:
     virtual void wait_frame_fence(int slot) {}
 };
 
+// A save state's marks (Runtime::set_state_flags).
+constexpr uint32_t kStateSandbox = 1u << 0;  // taken in the developer sandbox: its save memory is not the player's
+// The marks of the save state in `data` (0: none, as in every state from before there were marks), or -1 if `data` is
+// not a save state. Reads its header only.
+int state_flags(const uint8_t* data, size_t size);
+
 // The microphone: while on, the DS's mic hears loud noise, as when the player blows into it or shouts (a button can
 // stand in for the mic). Thread-safe.
 void set_mic_blow(bool on);
 // The frame timing log (the frontend's Performance log): measure the CPU time melonDS's renderers take each frame
 // (Frame::render_ms). Off by default: a few hundred clock reads a frame.
 void set_render_timing(bool on);
+// Widescreen with the HUD at the sides: a cluster at a side edge half way down the touch screen goes to that edge too
+// (a vehicle's controls - Phantom Hourglass's Go / Stop lever; never on foot, where such sprites are the scene's).
+// From the game thread (Host::on_frame), which also draws.
+void set_hud_edge_controls(bool on);
 bool mic_blow();
 // Play the embedded blow sample while held (separate from generated noise for shout interactions).
 void set_mic_sample(bool on);
 bool mic_sample_active();
+// A shout while held: full-scale noise with no blow in it, for the places that ask the player to shout (a blow fails
+// them, and a shout is not a blow). It comes before the two above. Thread-safe.
+void set_mic_shout(bool on);
+bool mic_shout();
 
 // The lid: closed while on (games that ask to close the DS, e.g. to stamp a map from one screen onto the other). The
 // runtime applies it at the next frame boundary. Thread-safe.

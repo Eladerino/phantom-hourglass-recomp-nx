@@ -41,6 +41,9 @@ struct TextBox {
     float x0, y0, x1, y1;
 };
 void text_boxes(int layer, std::vector<TextBox>& out);
+// The lines of text in those boxes this frame (each: its characters' extent, DS pixels), HD text on or off: the
+// choice selector finds answers written as lines of one box (choice_select.hpp).
+void text_lines(int layer, std::vector<TextBox>& out);
 
 // Copy the glyphs currently visible on `layer` (0 = top screen, 1 = bottom screen).
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out);

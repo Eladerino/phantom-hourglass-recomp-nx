@@ -128,6 +128,20 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     }
 
     set_fast_cart(options.fast_cart);
+    // (sync_after_frame: melonDS's 64 through the boot handshakes — in PH they livelock at 256, the ARM7
+    // spinning in the BIOS with the ARM9 waiting on it — then the setting from that frame on, in end_frame)
+    melonDS::FfccMaxIterationCycles = options.sync_after_frame ? 64 : std::clamp(options.sync_cycles, 16, 4096);
+    if (options.sync_cycles != 64)
+        log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
+            options.sync_after_frame ? " from sync_after_frame on" : "");
+    melonDS::FfccRtcBatch = std::clamp(options.rtc_batch, 1, 64);
+    melonDS::FfccSpuBatch = std::clamp(options.spu_batch, 1, 32);
+    if (options.rtc_batch > 1 || options.spu_batch > 1)
+        log("events: RTC ticks x%d, SPU samples x%d per event\n", melonDS::FfccRtcBatch, melonDS::FfccSpuBatch);
+    melonDS::FfccSpiInstant = options.spi_instant;
+    if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
+    melonDS::FfccMicIrqOff = false;
+    if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
     melonDS::NDSArgs args;
 #ifndef JIT_ENABLED
     // (JIT off: the ARM7 stays on the interpreter, exactly as before this spike.)
@@ -179,20 +193,6 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 
     // --frame-time (sys split): melonDS times each fired scheduler event inside RunSystem only while this is set.
     melonDS::FfccFrameTimeEvents = options.frame_time;
-    // (sync_after_frame: melonDS's 64 through the boot handshakes, which livelock at 256 — Opt 3 flight D: the ARM7
-    // spun in the BIOS at 0x115c with the ARM9 waiting on it — then the setting from that frame on, in end_frame)
-    melonDS::FfccMaxIterationCycles = options.sync_after_frame ? 64 : std::clamp(options.sync_cycles, 16, 4096);
-    if (options.sync_cycles != 64)
-        log("sync: CPU sync interval %d system cycles (melonDS default 64)%s\n", std::clamp(options.sync_cycles, 16, 4096),
-            options.sync_after_frame ? " from sync_after_frame on" : "");
-    melonDS::FfccSpiInstant = options.spi_instant;
-    melonDS::FfccRtcBatch = std::clamp(options.rtc_batch, 1, 64);
-    melonDS::FfccSpuBatch = std::clamp(options.spu_batch, 1, 32);
-    if (options.rtc_batch > 1 || options.spu_batch > 1)
-        log("events: RTC ticks x%d, SPU samples x%d per event\n", melonDS::FfccRtcBatch, melonDS::FfccSpuBatch);
-    if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
-    melonDS::FfccMicIrqOff = false;
-    if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
     if (options.frame_time) calibrate_probe_clock();
 
     melonDS::NDSCart::NDSCartArgs cart_args;
@@ -613,7 +613,7 @@ void RuntimeImpl::mic_fast_frame() {
     else if (mode & 0x3) why = "not 8-bit unsigned";
     else if (buf != kBuffer || size != kSize) why = "buffer differs";
     else if ((t3.Cnt & 0xC0) != 0xC0) why = "timer 3 off or no IRQ";
-    else if (ntr::mic_blow() || ntr::mic_sample_active()) why = "mic input";
+    else if (ntr::mic_blow() || ntr::mic_sample_active() || ntr::mic_shout()) why = "mic input";
     const int want = why ? 0 : 1;
     if (want != mic_fast_state_ || (why && why != mic_fast_why_)) {
         if (mic_fast_frames_ < 36000 || (frames_ % 60) == 0)  // (rate limit: a flapping cause logs once a second)
@@ -661,12 +661,6 @@ void RuntimeImpl::end_frame() {
     if (arm7pc_) arm7pc_->frame = frames_;
     if (arm7hot_) arm7hot_->end_frame(frames_);
     if (options.arm7_idle) report_arm7_idle();
-    if (options.mic_fast) mic_fast_frame();
-    if (options.sync_after_frame && frames_ == options.sync_after_frame) {
-        melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
-        log("sync: frame %llu: CPU sync interval now %d system cycles\n", (unsigned long long)frames_,
-            melonDS::FfccMaxIterationCycles);
-    }
 
     // --frame-time: the emulation interval ends here (the same interval --perf reports: the end of the last
     // end_frame to now). The SPU read and on_audio below are audio time, not emulation.
@@ -687,6 +681,12 @@ void RuntimeImpl::end_frame() {
     if (options.frame_time)
         ft_audio_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - audio_t0).count();
 
+    if (options.sync_after_frame && frames_ == options.sync_after_frame) {
+        melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
+        log("sync: frame %llu: CPU sync interval now %d system cycles\n", (unsigned long long)frames_,
+            melonDS::FfccMaxIterationCycles);
+    }
+    if (options.mic_fast) mic_fast_frame();
     if (options.perf) report_perf();
     if (options.fps_probe) probe_frame();
     if (gx_) gx_->report(frames_);
@@ -1636,8 +1636,8 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 #ifndef __SWITCH__  // (FfccComputeOutputWidth lives in GPU3D_Compute.cpp, not built on Switch)
     if (s.renderer != Renderer::Compute) melonDS::FfccComputeOutputWidth = 0;
 #endif
-    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.wide_extra = 0;  // (Deko is 1x in Phase 1: no widescreen until Phase 2)
-    s.wide_extra = std::clamp(s.wide_extra, 0, 256);
+    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.wide_extra = 0;  // (deko3d has no widescreen yet)
+    s.wide_extra = std::clamp(s.wide_extra, 0, 512);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
     // (texture smoothing: the OpenGL renderer's 3D shader, and deko3d's port of it on Switch)

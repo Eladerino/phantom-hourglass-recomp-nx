@@ -22,6 +22,7 @@ namespace {
 
 constexpr u32 kStateMagic = 0x5354524Eu;  // "NTRS"
 constexpr u32 kStateVersion = 2;         // 2: melonDS's part packed (1: as it is)
+constexpr u32 kStateVersionMarked = 3;   // 3: as 2, then a word of marks (kStateSandbox...); only for a state with marks
 constexpr u32 kCtxPcPlus4 = 0x40;         // OSContext: the PC + 4 (nitro.cpp)
 constexpr int kSaveGiveUpFrames = 300;     // about five seconds without a moment to take the state
 
@@ -105,6 +106,17 @@ u32 RuntimeImpl::cart_id() const {
     u32 code = 0;
     std::memcpy(&code, h.GameCode, 4);
     return code ^ (u32(h.HeaderCRC16) << 16);
+}
+
+// The header: magic, version, cartridge, the two parts' lengths, and from version 3 the marks.
+int state_flags(const uint8_t* data, size_t size) {
+    Reader h{data, size};
+    const u32 magic = h.u32v(), version = h.u32v();
+    h.u32v(), h.u32v(), h.u32v();
+    if (!h.ok || magic != kStateMagic) return -1;
+    if (version < kStateVersionMarked) return 0;
+    const u32 flags = h.u32v();
+    return h.ok ? int(flags & 0x7FFFFFFFu) : -1;
 }
 
 void RuntimeImpl::request_save_state() { save_requested_ = true; }
@@ -209,11 +221,12 @@ void RuntimeImpl::try_save_state(u32 next_ctx) {
     std::vector<u8> out;
     Writer o{out};
     o.u32v(kStateMagic);
-    o.u32v(kStateVersion);
+    o.u32v(state_flags_ ? kStateVersionMarked : kStateVersion);  // (no marks: the format other builds read)
     o.u32v(cart_id());
     o.u32v(u32(rt.size()));
     const std::vector<u8> melon = pack(static_cast<const u8*>(st.Buffer()), st.Length());
     o.u32v(u32(melon.size()));
+    if (state_flags_) o.u32v(state_flags_);
     out.insert(out.end(), rt.begin(), rt.end());
     out.insert(out.end(), melon.begin(), melon.end());
     log("state: saved at frame %llu (%zu threads parked, %zu KB)\n", (unsigned long long)frames_, fixups.size(),
@@ -230,7 +243,9 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     const u32 magic = h.u32v(), version = h.u32v(), id = h.u32v(), rt_len = h.u32v();
     u32 melon_len = h.u32v();
     if (!h.ok || magic != kStateMagic) return error = "not a save state", false;
-    if (version != 1 && version != kStateVersion) return error = "a save state from another version of the program", false;
+    if (version < 1 || version > kStateVersionMarked) return error = "a save state from another version of the program", false;
+    if (version >= kStateVersionMarked) h.u32v();  // (the marks: the frontend reads them before it asks, state_flags)
+    if (!h.ok) return error = "the save state file is incomplete", false;
     // (the low half of the id is the game code's first two letters: the same game, another dump or release)
     if (id != cart_id())
         return error = ((id ^ cart_id()) & 0xFFFFu) == 0 ? "made with another ROM of this game (a patched or clean dump)"

@@ -50,6 +50,7 @@ ntr_validate_rom("${${ntr_rom_var}}" ${NTR_GAME_PREFIX_UPPER}_ROM_CODE ${NTR_GAM
 ntr_rom_config("${${NTR_GAME_PREFIX_UPPER}_ROM_SHA1}" "${${NTR_GAME_PREFIX_UPPER}_ROM_CODE}"
                ${NTR_GAME_PREFIX_UPPER}_CONFIG_CODE)
 include(${NTR_ENGINE_DIR}/cmake/BuildMetadata.cmake)
+include(${NTR_ENGINE_DIR}/cmake/DevSave.cmake)
 
 add_subdirectory(${NTR_ENGINE_DIR}/common common)
 option(${NTR_GAME_PREFIX_UPPER}_SHELL

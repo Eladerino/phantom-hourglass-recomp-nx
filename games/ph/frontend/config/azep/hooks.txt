@@ -28,3 +28,6 @@ ov000 020a94e0 at      ph_pad_spin              # TouchGesture::Update: strb r1,
 ov000 020aec64 at      ph_pad_roll              # LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 ov000 020b7998 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
 main  0203a4b8 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34] (its touch)
+ov031 0217eddc before  ph_shop_ware             # ActorShopItemBase::vfunc_14: a shop's ware, each frame (shop selector)
+ov005 0210b164 at      ph_pad_push      =ebfe9583  # LinkStateInteract, a block held: bl PlayerControl::func_020b0778 (arrows)
+ov005 0210b304 at      ph_pad_push_hold =ebfe95ea  # LinkStateInteract, a push step: bl PlayerControl::CheckNotTouching

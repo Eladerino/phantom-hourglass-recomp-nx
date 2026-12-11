@@ -13,6 +13,8 @@
 #include "ntr/recomp.h"
 #include "st_stick.hpp"
 
+#include <algorithm>
+
 namespace {
 // BKIE (USA). The decomp (zeldaret/st) leaves the NitroSDK ones unnamed (OS_func_00nn); each was matched to Phantom
 // Hourglass's (same SDK): the same sizes in the same order, and the same literals (ST-PORT.md, "Addresses").
@@ -21,13 +23,17 @@ namespace {
 using st::Addresses;
 constexpr Addresses kUsa = {0x027E0198, 0x01FFBDC8, 0x0204AEFC, 0x0204C38C, 0x0204AEDC, 0x02078678, 0x020764A0,
                          0x020BE554, 0x02088964, 0x020BCF60, 0x0218321C, 0x02070128, 0x01FFD43C, 0x02014230,
-                         0x02043E30, 0x02102904};
+                         0x02043E30, 0x02102904, 0x020D8690, 0x02070A7C,
+                         {0x021855E8, 0x02185610, 0x02185638, 0x02185660},  // (player_demo: read in the ROM's ov113)
+                         {0x021864E8, 0x02186510}};                          // (and ov112)
 constexpr Addresses kEur = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x02078698, 0x020764C0,
                          0x020BE574, 0x02088984, 0x020BCF80, 0x0218323C, 0x02070148, 0x01FFD43C, 0x02014230,
-                         0x02043E50, 0x02102924};
+                         0x02043E50, 0x02102924, 0x020D86B0, 0x02070A9C,
+                         {0x02185608, 0x02185630, 0x02185658, 0x02185680}, {0x02186508, 0x02186530}};
 constexpr Addresses kEur1 = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x020786CC, 0x020764F4,
                           0x020BE5B4, 0x020889D0, 0x020BCFC0, 0x0218343C, 0x0207017C, 0x01FFD43C, 0x02014230,
-                          0x02043E50, 0x02102A44};
+                          0x02043E50, 0x02102A44, 0x020D87D0, 0x02070AD0,
+                          {0x02185808, 0x02185830, 0x02185858, 0x02185880}, {0x02186708, 0x02186730}};
 const Addresses* A = &kUsa;
 }  // namespace
 
@@ -74,6 +80,8 @@ extern "C" int st_load_mtx44(NtrCpu* c) {
 // grass and signs then popped in and out at the sides. Here the table holds the picture's own 1 / aspect (and its
 // square) and the "done" bits are set, so the planes take in the whole wide picture; back in 4:3, the DS's 3/4. The
 // table and the bits are found in the function's literal pool (+0x1C8, +0x1CC; the same function in every release).
+extern "C" void st_dev_warp_request(NtrCpu* c);  // (st_dev.cpp)
+
 extern "C" void st_camera_planes(NtrCpu* c) {
     const uint32_t fn = A->camera_planes;
     const uint32_t guards = ntr_rd32(c, fn + 0x1C8), table = ntr_rd32(c, fn + 0x1CC);
@@ -112,6 +120,143 @@ extern "C" void st_dsprot_detect_not(NtrCpu* c) {
     c->r[0] = 1;
 }
 
+namespace {
+std::atomic<int> g_flute_pipe{-1};
+std::atomic<bool> g_flute_blow{false};
+std::atomic<bool> g_flute_auto_duet{false};
+std::atomic<int> g_duet_pipe{-1};
+std::atomic<bool> g_duet_blow{false};
+std::atomic<bool> g_duet_turn{false};
+// Frames left before the duet's state lapses: st_duet_update refreshes it whenever it runs, st::duet_frame counts it
+// down. The duet's update runs only while a duet is on, so when the duet ends (and the flute's screen stays up, free
+// play) nothing else would clear "Link's turn", and st_flute_touch_active would keep the stylus on the flute: the back
+// arrow (or B) could no longer put it away.
+// (a second's grace: the duet's update need not run every frame, and Link must keep playing between its calls)
+constexpr int kDuetGrace = 60;
+std::atomic<int> g_duet_live{0};
+// Frames since the Spirit Flute's update last ran (st_flute_update). The flute's overlay stays loaded after the flute
+// is put away (a song played, its message up, back on the field), so the overlay alone does not say the flute is out.
+std::atomic<int> g_flute_age{1 << 20};
+}  // namespace
+
+// ov012 0x020B7AD4 (`instead`): returns 1 when the stylus is holding the flute, which raises the flute to Link's
+// face and enables sound/animation. Report active while pressing a pipe button, auto-playing a song, or during
+// Link's turn in Auto Duet so Link holds the flute up and plays visibly without touching the DS screen.
+extern "C" int st_flute_touch_active(NtrCpu* c) {
+    if (g_flute_blow.load(std::memory_order_relaxed) ||
+        g_duet_blow.load(std::memory_order_relaxed) ||
+        g_duet_turn.load(std::memory_order_relaxed)) {
+        c->r[0] = 1u;
+        return 1;
+    }
+    return 0;
+}
+
+// ov012 0x020B7EB4 (`before`): Spirit Flute update. Forces the exact pipe index (self + 16), touch-hold state
+// (self + 10 = 1), and the game's built-in auto-blow flag (self + 13 = 1, giving 120 mic volume for this frame).
+namespace {
+// The pipe the flute is made to play this frame (a song from the drawer, a pipe button, Auto Duet), or -1.
+int forced_pipe() {
+    const bool manual_blow = g_flute_blow.load(std::memory_order_relaxed);
+    const int pipe = manual_blow ? g_flute_pipe.load(std::memory_order_relaxed)
+                                 : g_duet_pipe.load(std::memory_order_relaxed);
+    const bool blow = manual_blow || g_duet_blow.load(std::memory_order_relaxed);
+    return blow && pipe >= 0 && pipe < 6 ? pipe : -1;
+}
+}  // namespace
+
+// ov012 0x020B7768 (`before`): the flute screen's update, r2 = the pipe under Link's mouth (from the pipes' slide). It
+// shows that pipe, hands it to the flute's sound (0x020B8114) and records it for the songs: the pipe forced here, so
+// the game hears the song's notes, not the pipe the slide rests on (else every song came out as the Song of
+// Awakening, the two middle pipes).
+extern "C" void st_flute_screen(NtrCpu* c) {
+    if (const int pipe = forced_pipe(); pipe >= 0) c->r[2] = uint32_t(pipe);
+}
+
+extern "C" void st_flute_update(NtrCpu* c) {
+    g_flute_age.store(0, std::memory_order_relaxed);
+    if (const int pipe = forced_pipe(); pipe >= 0) {
+        const uint32_t self = c->r[0];
+        ntr_wr8(c, self + 10u, 1u);
+        ntr_wr32(c, self + 16u, uint32_t(pipe));
+        ntr_wr8(c, self + 13u, 1u);
+    }
+}
+
+// ov063 0x0215EA54 (`before`): Lokomo duet per-frame update during Link's turn. Reads the current song tick and
+// phrase notes so Link plays every note on beat when Auto Duet is enabled.
+extern "C" void st_duet_update(NtrCpu* c) {
+    g_duet_live.store(kDuetGrace, std::memory_order_relaxed);
+    if (!g_flute_auto_duet.load(std::memory_order_relaxed)) {
+        g_duet_pipe.store(-1, std::memory_order_relaxed);
+        g_duet_blow.store(false, std::memory_order_relaxed);
+        g_duet_turn.store(false, std::memory_order_relaxed);
+        return;
+    }
+    const uint32_t self = c->r[0];
+    if (ntr_rd8(c, self + 160u) == 0) {
+        g_duet_pipe.store(-1, std::memory_order_relaxed);
+        g_duet_blow.store(false, std::memory_order_relaxed);
+        g_duet_turn.store(false, std::memory_order_relaxed);
+        return;
+    }
+    g_duet_turn.store(true, std::memory_order_relaxed);
+    const uint32_t phrase = ntr_rd32(c, self + 68u);
+    const uint32_t bar_len = ntr_rd16(c, self + 140u);
+    const uint32_t flute_sound = ntr_rd32(c, 0x027E0CF0u);
+    if (!phrase || !bar_len || !flute_sound) {
+        g_duet_pipe.store(-1, std::memory_order_relaxed);
+        g_duet_blow.store(false, std::memory_order_relaxed);
+        return;
+    }
+
+    const uint32_t r0 = c->r[0], r1 = c->r[1], r2 = c->r[2], r3 = c->r[3], r12 = c->r[12], r14 = c->r[14];
+    const uint32_t fn = c->n, fz = c->z, fc = c->c, fv = c->v;
+    c->r[0] = flute_sound;
+    ntr_call(c, 0x020B819Du);
+    const uint32_t tick = c->r[0];
+    c->r[0] = r0, c->r[1] = r1, c->r[2] = r2, c->r[3] = r3, c->r[12] = r12, c->r[14] = r14;
+    c->n = fn, c->z = fz, c->c = fc, c->v = fv;
+
+    int32_t rem = int32_t(tick - 2u * bar_len) % int32_t(bar_len);
+    if (((tick / bar_len) & 1u) == 0u)
+        rem = (rem < int32_t(bar_len / 2u)) ? (rem + int32_t(bar_len)) : (rem - int32_t(bar_len));
+
+    const uint32_t num_notes = std::min<uint32_t>(ntr_rd8(c, phrase + 24u), 8u);
+    int want_pipe = -1;
+    bool want_blow = false;
+    for (uint32_t i = 0; i < num_notes; i++) {
+        const int note_pipe = int(ntr_rd8(c, phrase + 4u * i));
+        const int32_t note_tick = int32_t(ntr_rd16(c, phrase + 4u * i + 2u));
+        const int32_t next_tick =
+            (i + 1u < num_notes) ? int32_t(ntr_rd16(c, phrase + 4u * (i + 1u) + 2u)) : (note_tick + 30);
+        const int32_t end_tick = std::min(note_tick + 18, next_tick - 6);
+        if (rem >= note_tick - 10 && rem <= end_tick) {
+            want_pipe = note_pipe;
+            want_blow = true;
+            break;
+        }
+    }
+    g_duet_pipe.store(want_pipe, std::memory_order_relaxed);
+    g_duet_blow.store(want_blow, std::memory_order_relaxed);
+}
+
+// ov063 0x0215E860 (`before`): Lokomo duet phrase judge. When Auto Duet is enabled, marks all notes in the current
+// phrase as hit, ensures the good-blow frame count (self + 156) is in the passing range [32, 60], and clears the
+// Lokomo-turn blow counter (self + 158) and pipe-switch distance (self + 0x11A) so ov063_0215e968 returns 3 (pass).
+extern "C" void st_duet_judge(NtrCpu* c) {
+    if (!g_flute_auto_duet.load(std::memory_order_relaxed)) return;
+    const uint32_t self = c->r[0];
+    const uint32_t phrase = ntr_rd32(c, self + 68u);
+    if (!phrase) return;
+    const uint32_t n = std::min<uint32_t>(ntr_rd8(c, phrase + 24u), 8u);
+    for (uint32_t i = 0; i < n; i++) ntr_wr8(c, self + 0x10Cu + i, 1u);
+    const uint16_t blow_frames = ntr_rd16(c, self + 156u);
+    if (blow_frames < 32u || blow_frames >= 64u) ntr_wr16(c, self + 156u, 40u);
+    ntr_wr16(c, self + 158u, 0u);
+    ntr_wr16(c, self + 0x11Au, 0u);
+}
+
 namespace st {
 
 const Addresses& addresses() { return *A; }
@@ -144,6 +289,7 @@ void* find_hook(const char* name) {
         {"st_pad_roll", reinterpret_cast<void*>(&st_pad_roll)},
         {"st_pad_by", reinterpret_cast<void*>(&st_pad_by)},
         {"st_train_speed", reinterpret_cast<void*>(&st_train_speed)},
+        {"st_dev_warp_request", reinterpret_cast<void*>(&st_dev_warp_request)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},
@@ -155,6 +301,11 @@ void* find_hook(const char* name) {
         {"st_text_draw_char", reinterpret_cast<void*>(&st_text_draw_char)},
         {"st_text_obj_draw", reinterpret_cast<void*>(&st_text_obj_draw)},
         {"st_text_oam_flush", reinterpret_cast<void*>(&st_text_oam_flush)},
+        {"st_flute_touch_active", reinterpret_cast<void*>(&st_flute_touch_active)},
+        {"st_flute_update", reinterpret_cast<void*>(&st_flute_update)},
+        {"st_flute_screen", reinterpret_cast<void*>(&st_flute_screen)},
+        {"st_duet_update", reinterpret_cast<void*>(&st_duet_update)},
+        {"st_duet_judge", reinterpret_cast<void*>(&st_duet_judge)},
     };
     for (const auto& h : kHooks)
         if (std::strcmp(h.name, name) == 0) return h.fn;
@@ -163,6 +314,35 @@ void* find_hook(const char* name) {
 
 void set_wide_extra(int extra) {
     g_aspect = extra > 0 ? uint32_t(((256 + 2 * extra) * 4096 + 96) / 192) : 0x1555u;
+}
+
+void set_flute_override(int pipe, bool blow) {
+    g_flute_pipe.store(pipe, std::memory_order_relaxed);
+    g_flute_blow.store(blow, std::memory_order_relaxed);
+}
+
+void set_flute_auto_duet(bool on) {
+    g_flute_auto_duet.store(on, std::memory_order_relaxed);
+    if (!on) clear_duet_override();
+}
+
+bool flute_frame() {
+    const int age = g_flute_age.load(std::memory_order_relaxed);
+    if (age < (1 << 20)) g_flute_age.store(age + 1, std::memory_order_relaxed);
+    return age < 10;  // (a few frames' grace: the flute's update may skip a frame)
+}
+
+void duet_frame() {
+    const int n = g_duet_live.load(std::memory_order_relaxed);
+    if (n <= 0) return;
+    g_duet_live.store(n - 1, std::memory_order_relaxed);
+    if (n == 1) clear_duet_override();  // (the duet's update has not run for a second: the duet is over)
+}
+
+void clear_duet_override() {
+    g_duet_pipe.store(-1, std::memory_order_relaxed);
+    g_duet_blow.store(false, std::memory_order_relaxed);
+    g_duet_turn.store(false, std::memory_order_relaxed);
 }
 
 }  // namespace st

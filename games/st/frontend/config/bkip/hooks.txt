@@ -65,3 +65,7 @@ ov102 0218323c instead st_pad_by            =e92d4ff8  # func_ov102_0218323c: th
 # d0k3's QoL patch's train overdrive (frontend/src/st_pad.cpp, st_train_speed): the Default speed preset from the
 # buttons (L or R: a boost). Neither patch changes this function, so it has no expected word.
 ov026 02102924 instead st_train_speed                # func_ov026_02102924: a TrainSpeedPreset by index
+
+# Developer inspector (st_dev.cpp, --dev only): logs the scene changes the game asks for (scene, room, spawn), read
+# only. func_ov000_02070a9c(EntranceInfo*): the request a door or exit makes (plan G1: its argument, live).
+ov000 02070a9c before st_dev_warp_request    # func_ov000_02070a9c

@@ -162,6 +162,7 @@ extern "C" int st_pad_a_hold(NtrCpu* c) {
 // (Link's place on the touch screen, kept by st_pad_a_tap below: -1 until known)
 namespace {
 int g_link_x = -1, g_link_y = -1;
+int g_facing = -1;  // the way he faces there (0 down the screen, 0x4000 right); -1 not known
 
 // A: whom it is for - the nearest actor whose edge is this close to Link, this near the way he faces (as Phantom
 // Hourglass: 5 units, Link walks over to them as after a stylus tap, and within 60 degrees of his facing).
@@ -214,6 +215,12 @@ bool link_on_screen(int& x, int& y) {
     x = g_link_x, y = g_link_y;
     return true;
 }
+bool link_facing(float& x, float& y) {
+    if (g_facing < 0) return false;
+    const double r = double(g_facing) * (6.283185307179586 / 65536.0);
+    x = float(std::sin(r)), y = float(std::cos(r));
+    return true;
+}
 }  // namespace st
 
 // Overlay 17 0x020BE4E4 in func_ov017_020be44c (the touch movement; r0 = r8 = the camera, r4 = Link's touch control,
@@ -234,6 +241,8 @@ extern "C" int st_pad_a_tap(NtrCpu* c) {
     int32_t x = int16_t(ntr_rd16(c, out)), y = int16_t(ntr_rd16(c, out + 2));
     std::memcpy(c->r, saved, sizeof saved);
     if (x >= 0 && x < 256 && y >= 0 && y < 192) g_link_x = x, g_link_y = y;
+    // (his heading as the screen shows it, as the patch's offsets below read it: the item-aware aiming's default aim)
+    g_facing = int((camera_yaw(c, camera) + ntr_rd16(c, touch + 0x44)) & 0xFFFFu);
     if (!g_active || (g_held & kDirs) || !take(kTap, kA)) return 0;
     // Someone or something in reach the way he faces (his heading: + 0x44, world): a tap on its middle (its hit
     // sphere's height above it, 0.25 to 2 units), as in Phantom Hourglass.

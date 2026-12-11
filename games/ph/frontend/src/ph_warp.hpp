@@ -11,6 +11,11 @@
 
 struct NtrCpu;
 
+namespace ph {
+// gMapManager (both releases): the MapManager, or a pointer to it (ph_warp.cpp, ph_temple.cpp, achievements.cpp).
+constexpr uint32_t kMapManager = 0x027E0E60u;
+}  // namespace ph
+
 namespace ph::warp {
 
 constexpr int kCourseCount = 71;

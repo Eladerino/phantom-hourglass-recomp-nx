@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Apps allowed to read this app's saves through LegacyExportProvider (the Phantom Tracks suite's
+         "Move from standalone"), as SHA-256 digests of their signing certificates, lowercase hex.
+         An app signed with the same key as this one is always allowed, so this list only needs the
+         keys that differ from it. -->
+    <string-array name="ntr_migrate_reader_certs" translatable="false">
+        <!-- Phantom Tracks suite release key (CN=Phantom Hourglass Recomp) -->
+        <item>d37a20996aa8eec0a672d9e4b8ef11027322e462574551da2051c862600a7cd7</item>
+    </string-array>
+</resources>

@@ -1,8 +1,12 @@
 // InputLatch: what the DS sees of the host's buttons, against a game that reads them every second frame.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <vector>
 
 #include "input_latch.hpp"
+#include "mic_input.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -120,6 +124,83 @@ void test_fast_mashing_lag_is_bounded() {
     CHECK(!shown.back());
 }
 
+void test_mic_generator() {
+    ntr::MicGenerator gen;
+    std::vector<int16_t> buf(2048);
+
+    // Sample press produces immediate full-scale audio at kSampleStart without silent lead-in.
+    CHECK(gen.read(buf.data(), 512, true, false) == 512);
+    CHECK(buf[0] == int16_t((int(ntr::mic_sample::kSamples[ntr::MicGenerator::kSampleStart]) - 128) << 8));
+    int first_peak = 0;
+    for (int i = 0; i < 512; i++) first_peak = std::max(first_peak, std::abs(int(buf[i])));
+    CHECK(first_peak >= 8000);
+
+    // Sustaining past the entire active sample span wraps cleanly before the silent tail.
+    for (int chunk = 0; chunk < 1200; chunk++) {
+        CHECK(gen.read(buf.data(), 2048, true, false) == 2048);
+        int chunk_peak = 0;
+        for (int16_t s : buf) chunk_peak = std::max(chunk_peak, std::abs(int(s)));
+        CHECK(chunk_peak >= 4000);
+    }
+
+    // Releasing flushes one 64-sample zero buffer so CurSample drops to 0, then stays idle (0 samples).
+    std::fill(buf.begin(), buf.end(), int16_t(1234));
+    CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 64);
+    for (int i = 0; i < 64; i++) CHECK(buf[i] == 0);
+    CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 0);
+
+    // Re-pressing starts back at kSampleStart immediately.
+    CHECK(gen.read(buf.data(), 64, true, false) == 64);
+    CHECK(buf[0] == int16_t((int(ntr::mic_sample::kSamples[ntr::MicGenerator::kSampleStart]) - 128) << 8));
+    CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 64);
+    CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 0);
+
+    // Fallback blow turbulence has strong amplitude, alternates polarity, and holds >= 34 samples per half-cycle.
+    CHECK(gen.read(buf.data(), int(buf.size()), false, true) == int(buf.size()));
+    int blow_peak = 0, sign_flips = 0, cur_run = 1, min_run = int(buf.size());
+    for (size_t i = 0; i < buf.size(); i++) {
+        blow_peak = std::max(blow_peak, std::abs(int(buf[i])));
+        if (i > 0) {
+            if ((buf[i] >= 0) != (buf[i - 1] >= 0)) {
+                if (sign_flips > 0) min_run = std::min(min_run, cur_run);  // skip first partial run at start
+                sign_flips++;
+                cur_run = 1;
+            } else {
+                cur_run++;
+            }
+        }
+    }
+    CHECK(blow_peak >= 22000);
+    CHECK(sign_flips >= 20);
+    CHECK(min_run >= 34);
+    CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 64);
+    CHECK(gen.read(buf.data(), int(buf.size()), false, false) == 0);
+
+    // A shout is the same slow square wave at full scale, and comes before the sample and the noise: every sample
+    // is at +-kShoutLevel (so the game's loudness is at its top), in half cycles of >= 34 samples (so no blow is
+    // heard in it).
+    ntr::MicGenerator shout;
+    CHECK(shout.read(buf.data(), int(buf.size()), true, true, true) == int(buf.size()));
+    int shout_run = 1, shout_min_run = int(buf.size()), shout_flips = 0;
+    for (size_t i = 0; i < buf.size(); i++) {
+        CHECK(std::abs(int(buf[i])) == ntr::MicGenerator::kShoutLevel);
+        if (i == 0) continue;
+        if ((buf[i] > 0) != (buf[i - 1] > 0)) {
+            if (shout_flips > 0) shout_min_run = std::min(shout_min_run, shout_run);
+            shout_flips++, shout_run = 1;
+        } else {
+            shout_run++;
+        }
+    }
+    CHECK(shout_flips >= 20);
+    CHECK(shout_min_run >= 34);
+    // Let go, it ends as the others do; a sample after it starts at its attack.
+    CHECK(shout.read(buf.data(), int(buf.size()), false, false, false) == 64);
+    CHECK(buf[0] == 0);
+    CHECK(shout.read(buf.data(), 64, true, false, false) == 64);
+    CHECK(buf[0] == int16_t((int(ntr::mic_sample::kSamples[ntr::MicGenerator::kSampleStart]) - 128) << 8));
+}
+
 }  // namespace
 
 int main() {
@@ -129,6 +210,7 @@ int main() {
     test_hold_is_one_press();
     test_no_added_delay();
     test_fast_mashing_lag_is_bounded();
+    test_mic_generator();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

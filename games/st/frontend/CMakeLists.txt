@@ -28,13 +28,7 @@ string(JSON NTR_GAME_TITLE GET "${ST_GAME_METADATA}" name)
 string(JSON NTR_LOG_TAG GET "${ST_GAME_METADATA}" logTag)
 string(JSON NTR_REPORT_REPO GET "${ST_GAME_METADATA}" github)
 string(JSON ntr_package GET "${ST_GAME_METADATA}" package)
-string(REGEX REPLACE "^.*[.]" "" NTR_GAME_SHORT "${ntr_package}")      # com.phrecomp.ph -> ph
-string(REPLACE "." "_" ntr_jni "${ntr_package}")
-set(NTR_JNI_PREFIX "Java_${ntr_jni}_")
-string(SUBSTRING "${NTR_GAME_SHORT}" 0 1 ntr_first)
-string(SUBSTRING "${NTR_GAME_SHORT}" 1 -1 ntr_rest)
-string(TOUPPER "${ntr_first}" ntr_first)
-set(NTR_INPUT_CLASS "${ntr_first}${ntr_rest}Input")                      # PhInput (DualDisplay.java, the bridge)
+string(REGEX REPLACE "^.*[.]" "" NTR_GAME_SHORT "${ntr_package}")      # com.strecomp.st -> st
 configure_file(${NTR_ENGINE_SRC}/game_info.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/game_info.hpp @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 if(EXISTS ${NTR_REPO_DIR}/.git)
@@ -79,9 +73,10 @@ if(ANDROID)
   endif()
 
   # SDL's Android activity loads the program as libmain.so and calls its SDL_main.
-  add_library(main SHARED src/main.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_stick.cpp src/st_pad.cpp src/st_text.cpp
-              ${ST_HD_FONT_SRC} ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp ${NTR_ENGINE_SRC}/gles_compat.cpp ${NTR_ENGINE_SRC}/log_file.cpp ${NTR_ENGINE_SRC}/perf_log.cpp ${NTR_ENGINE_SRC}/cpu_info.cpp ${NTR_ENGINE_SRC}/button_map.cpp src/st_actions.cpp)
+  add_library(main SHARED src/main.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_warp.cpp src/st_stick.cpp src/st_pad.cpp src/st_dev.cpp src/st_scenes.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp src/st_text.cpp
+              ${ST_HD_FONT_SRC} ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp ${NTR_ENGINE_SRC}/gles_compat.cpp ${NTR_ENGINE_SRC}/log_file.cpp ${NTR_ENGINE_SRC}/perf_log.cpp ${NTR_ENGINE_SRC}/cpu_info.cpp ${NTR_ENGINE_SRC}/button_map.cpp ${NTR_ENGINE_SRC}/touch_seq.cpp ${NTR_ENGINE_SRC}/aim_hud.cpp ${NTR_ENGINE_SRC}/stroke.cpp ${NTR_ENGINE_SRC}/item_aim.cpp ${NTR_ENGINE_SRC}/vehicle_input.cpp ${NTR_ENGINE_SRC}/touch_zones.cpp ${NTR_ENGINE_SRC}/vehicle_binds.cpp src/st_actions.cpp src/st_aim.cpp src/st_train.cpp)
   target_include_directories(main PRIVATE src ${NTR_ENGINE_SRC} ${NTR_ENGINE_DIR}/third_party/stb)
+  ntr_dev_save(main)  # (developer builds: a save for the dev sandbox, cmake/DevSave.cmake)
   target_compile_options(main PRIVATE -O2)
   target_link_libraries(main PRIVATE ntr_runtime ntr_common SDL3::SDL3-static android log EGL
                         "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core>")
@@ -145,11 +140,12 @@ else()
 endif()
 
 # ---- the program ----
-add_executable(SpiritTracks src/main.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_stick.cpp src/st_pad.cpp src/st_text.cpp
-               ${ST_HD_FONT_SRC} ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/gl_present.cpp src/menu.cpp ${NTR_ENGINE_SRC}/log_file.cpp ${NTR_ENGINE_SRC}/perf_log.cpp ${NTR_ENGINE_SRC}/button_map.cpp src/st_actions.cpp ${NTR_ENGINE_SRC}/bug_report.cpp ${NTR_ENGINE_SRC}/cpu_info.cpp)
+add_executable(SpiritTracks src/main.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/st_game.cpp src/st_hooks.cpp src/st_warp.cpp src/st_stick.cpp src/st_pad.cpp src/st_dev.cpp src/st_scenes.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp src/st_text.cpp
+               ${ST_HD_FONT_SRC} ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/gl_present.cpp src/menu.cpp ${NTR_ENGINE_SRC}/log_file.cpp ${NTR_ENGINE_SRC}/perf_log.cpp ${NTR_ENGINE_SRC}/button_map.cpp ${NTR_ENGINE_SRC}/touch_seq.cpp ${NTR_ENGINE_SRC}/aim_hud.cpp ${NTR_ENGINE_SRC}/stroke.cpp ${NTR_ENGINE_SRC}/item_aim.cpp ${NTR_ENGINE_SRC}/vehicle_input.cpp ${NTR_ENGINE_SRC}/touch_zones.cpp ${NTR_ENGINE_SRC}/vehicle_binds.cpp src/st_actions.cpp src/st_aim.cpp src/st_train.cpp ${NTR_ENGINE_SRC}/bug_report.cpp ${NTR_ENGINE_SRC}/cpu_info.cpp)
 target_compile_definitions(SpiritTracks PRIVATE "ST_BUILD_LABEL=\"${ST_BUILD_LABEL}\"" "NTR_BUILD_LABEL=\"${ST_BUILD_LABEL}\"")
 target_include_directories(SpiritTracks PRIVATE src ${NTR_ENGINE_SRC} ${NTR_ENGINE_DIR}/third_party/stb)
 set_target_properties(SpiritTracks PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+ntr_dev_save(SpiritTracks)  # (developer builds: a save for the dev sandbox, cmake/DevSave.cmake)
 if(ST_ROM)
   add_dependencies(SpiritTracks st_game)  # (built together, next to the program)
 endif()
@@ -157,7 +153,8 @@ target_link_libraries(SpiritTracks PRIVATE ntr_runtime ntr_common SDL3::SDL3-sta
 
 # ---- first-run setup: the program builds st_game from the player's ROM itself (game_builder.cpp: the recompiler +
 # TinyCC, LGPL), into the data folder. Its headers and config are packed into the program. ----
-if(WIN32 OR (UNIX AND NOT APPLE))  # (Windows and desktop Linux; Android returned above)
+option(NTR_RUNTIME_ONLY "Build lean runtime exe without embedded launcher/TinyCC/clang" OFF)
+if((WIN32 OR (UNIX AND NOT APPLE)) AND NOT NTR_RUNTIME_ONLY)  # (Windows and desktop Linux; Android returned above)
   set(TCC_DIR ${NTR_ENGINE_DIR}/third_party/tinycc)
   target_sources(SpiritTracks PRIVATE ${NTR_ENGINE_SRC}/game_builder.cpp ${NTR_ENGINE_SRC}/pc_launcher.cpp ${TCC_DIR}/libtcc.c)
   if(WIN32)

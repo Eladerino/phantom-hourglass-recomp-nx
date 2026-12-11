@@ -65,7 +65,9 @@ status or caution note; nothing here is promised.
   and cuts flagged by the game's camera code.*
 - **Dual-screen layouts on PC.** A configurable side-by-side or picture-in-picture layout, like the phone's corner
   minimap, so the sea chart, rail map or a boss's weak point on the top screen is in view without switching screens.
-  *Note: the PC has Bottom / Top / Both today; the corner minimap is phone-only.*
+  *Note: the PC has Bottom / Top / Both and, since `feat/pc-minimap`, the corner minimap too (on by default, F6 or
+  Display → Minimap; the mouse drags it, sizes it from a corner or with the wheel and swaps screens with a click; a
+  controller uses "Move and resize minimap"). Still to come: side-by-side, and a larger picture-in-picture.*
 - **More texture filters: xBRZ, HQ2x/3x/4x (work in progress).** xBR is in (the "3D textures" setting, OpenGL
   renderer): it was the easy win, a per-pixel shader in `third_party/ffcc_smooth_tex.glsl` that works at any scale. The
   others are still to do. xBRZ and HQnx upscale each texture by a fixed factor on the CPU when it is decoded, so they
@@ -104,7 +106,7 @@ status or caution note; nothing here is promised.
 ## 6. Performance (from the phone profile, 2026-11-25)
 
 Measured on a Moto G Stylus 2025 (60 Hz) and a Pixel 8 (120 Hz), both games, clang and TinyCC game modules, four
-renderers: [the report](https://github.com/dguillot-gh/phantom-hourglass-recomp/blob/main/docs/PROFILE-2026-11-25.md)
+renderers: [the report](https://github.com/dguillot-gh/phantom-tracks/blob/main/games/ph/docs/PROFILE-2026-11-25.md)
 (in the Phantom Hourglass repository). The game build with clang (v0.2.0) already cut the game's own code from 20-31%
 of the CPU to 5-11%; what is left, most visible gain first:
 

@@ -27,33 +27,37 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kSize, kWide, kFps, kFullscreen, kStick, kLanguage,
-             kPadPlay, kPadMode, kPadLayout, kBindFace, kBindMove, kBindReset, kDev, kJump, kDebugView, kDebugSpeed, kDebugActions, kWarp, kWarpPlace, kContinue, kReport, kQuit, kRowCount };
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kShip,
+             kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
+             kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
+             kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
+             kContinue, kReport, kQuit, kRowCount };
 constexpr int kScales[] = {2, 4, 6, 8};
 constexpr int kWideModes[] = {0, 3, 1, 2};  // the Widescreen row: 4:3 (off), 16:10, 16:9, 21:9
 constexpr int kUsaLanguages[] = {-1, 1, 2, 5};        // Auto, English, French, Spanish (AZEE)
 constexpr int kEurLanguages[] = {-1, 1, 2, 3, 4, 5};  // Auto, English, French, German, Italian, Spanish (AZEP)
 constexpr int kColumns = 4;  // of the save state slots
-constexpr int kCategories = 5;
-const char* const kCategoryNames[kCategories] = {"Display", "Graphics", "Game", "Buttons", "Dev"};
-constexpr int kButtonsCategory = 3, kDevCategory = 4;
+constexpr int kCategories = 6;
+const char* const kCategoryNames[kCategories] = {"Display", "Graphics", "Game", "Buttons", "Keyboard", "Dev"};
+constexpr int kButtonsCategory = 3, kKeyboardCategory = 4, kDevCategory = 5;
 constexpr int kBindHelpLines = ntr::kDsButtons / 2;  // (the Buttons category's list of bindings: two DS buttons a line)
+constexpr int kCaptureBlow = ntr::kDsButtons, kCaptureLid = ntr::kDsButtons + 1, kKeyHelpLines = (ntr::kDsButtons + 2) / 2;
 
 // The category a Settings row is in (-1: on every one).
 int row_category(int row) {
     switch (row) {
-        case kScreen: case kPicture: case kHdText: case kSubtitles: case kSize: case kFps: case kFullscreen: return 0;
+        case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: return 2;
-        case kPadPlay: case kPadMode: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
-        case kDev: case kJump: case kDebugView: case kDebugSpeed: case kDebugActions: case kWarp: case kWarpPlace: return kDevCategory;
-        default: return -1;
+        case kStick: case kLanguage: case kShip: return 2;
+        case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
+        case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
+        case kDev: return kDevCategory;
+        default: return row >= kDevFirst && row <= kDevLast ? kDevCategory : -1;
     }
 }
-// (The test state library, kJump, only with the developer flag: players never see it.)
-bool row_shown(int row, int category, bool dev) {
-    if ((row == kJump || row == kDebugView || row == kDebugSpeed || row == kDebugActions || row == kWarp || row == kWarpPlace) && !dev)
-        return false;
+// (The shared developer rows only with the developer flag: players never see them.)
+bool row_shown(int row, int category, const MenuState& s) {
+    if (row >= kDevFirst && row <= kDevLast && !ntr::dev::row_shown(row - kDevFirst, s.dev)) return false;
     const int c = row_category(row);
     return c < 0 || c == category;
 }
@@ -62,20 +66,27 @@ bool row_shown(int row, int category, bool dev) {
 const char* const kPadHelp[] = {
     "Gamepad: Start = the game's Menu button",
     "Select + Start = this menu",
-    "L3 = swap screens, R3 = blow (mic)",
+    "L3 = swap screens, R3 / M = blow,",
+    "L3 + R3 / N = shout",
     "In this menu: D-pad, A choose, B close,",
     "L / R category, Select = next page",
 };
 
 }  // namespace
 
+int Menu::dev_category() { return kDevCategory; }
+
+int Menu::bind_focus_shown() const {
+    return selected == kBindFace || selected == kBindMove || selected == kKeyFace || selected == kKeyMove || selected == kKeyExtra ? bind_focus : -1;
+}
+
 ntr::Rect Menu::panel(float win_w, float win_h, float ui) {
     const float w = std::min(win_w, std::max(420.0f * ui, win_w * 0.42f));
     return {win_w - w, 0, w, win_h};
 }
 
-Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, float ui, int category, int capture,
-                              int focus) {
+Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, float ui, int category, int selected,
+                              int capture, int focus) {
     Geometry g;
     g.panel = panel(win_w, win_h, ui);
     const ntr::Rect& p = g.panel;
@@ -102,27 +113,21 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // never strands the player on Software for the run; the hint line says it fell back.)
     const bool deko = s.gpu && !s.compute;
     r[kRenderer] = {"Renderer", {"Software", "GPU"}, deko && !s.gpu_failed ? 1 : 0, {true, true}, {}, {}};
-#else
-    r[kRenderer] = {"Renderer", {"Software", "GPU", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
-                    {true, !s.gpu_failed, !s.gpu_failed}, {}, {}};
-#endif
-#ifdef __SWITCH__
     // (Switch: deko3d upscales 1x-4x, the scale itself (settings.ini deko_scale); software is 1x.)
     r[kResolution] = {"Resolution", {"1x", "2x", "3x", "4x"}, deko ? std::clamp(s.scale, 1, 4) - 1 : 0,
                       {true, deko, deko, deko}, {}, {}};
+    // (Switch: deko3d's port of the OpenGL renderer's texture smoothing.)
+    r[kTextures] = {"3D textures (GPU)", {"Pixels", "Smooth", "Sharp", "xBR"}, deko ? s.textures : 0,
+                    {true, deko, deko, deko}, {}, {}};
 #else
+    r[kRenderer] = {"Renderer", {"Software", "OpenGL", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
+                    {true, !s.gpu_failed, !s.gpu_failed}, {}, {}};
     {
         int chosen = 0;
         for (int i = 0; i < 4; i++)
             if (s.gpu && kScales[i] == s.scale) chosen = i + 1;
         r[kResolution] = {"Resolution", {"1x", "2x", "4x", "6x", "8x"}, chosen, {!s.gpu, s.gpu, s.gpu, s.gpu, s.gpu}, {}, {}};
     }
-#endif
-#ifdef __SWITCH__
-    // (Switch: deko3d's port of the OpenGL renderer's texture smoothing.)
-    r[kTextures] = {"3D textures (GPU)", {"Pixels", "Smooth", "Sharp", "xBR"}, deko ? s.textures : 0,
-                    {true, deko, deko, deko}, {}, {}};
-#else
     const bool gl = s.gpu && !s.compute;  // texture filtering is only implemented by the classic OpenGL renderer
     r[kTextures] = {"3D textures (GPU)", {"Pixels", "Smooth", "Sharp", "xBR"}, gl ? s.textures : 0, {true, gl, gl, gl}, {}, {}};
 #endif
@@ -134,9 +139,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kPicture] = {"Picture", {"Sharp", "Smooth"}, s.smooth ? 1 : 0, {true, true}, {}, {}};
     r[kHdText] = {"HD text", {"Off", "On"}, s.hd_text ? 1 : 0, {true, true}, {}, {}};
     r[kSubtitles] = {"Top text on touch", {"Off", "On"}, s.subtitles ? 1 : 0, {true, true}, {}, {}};
-    r[kSize] = {"Picture size", {"Fit", "Stretch"}, s.stretch ? 1 : 0, {true, true}, {}, {}};
 #ifdef __SWITCH__
-    // (Switch: wide_extra is forced to 0 without a GPU renderer, so only 4:3 is offered.)
+    // (Switch: wide_extra is forced to 0 on Software and deko3d, so only 4:3 is offered.)
     r[kWide] = {"Widescreen", {"4:3"}, 0, {true}, {}, {}};
 #else
     {
@@ -149,6 +153,10 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kFps] = {"FPS counter", {"Off", "Top L", "Top R", "Bot L", "Bot R"}, s.fps ? s.fps_corner + 1 : 0,
                {true, true, true, true, true}, {}, {}};
     r[kFullscreen] = {"Fullscreen", {"Off", "On"}, s.fullscreen ? 1 : 0, {true, true}, {}, {}};
+    // The minimap (minimap.hpp; F6): the screen not shown, small in a corner. The mouse moves it anytime; the button
+    // closes the menu into its edit mode for a controller (not with both screens shown: no minimap then).
+    r[kMinimap] = {"Minimap (F6)", {"Off", "On"}, s.minimap ? 1 : 0, {true, true}, {}, {}};
+    r[kMinimapEdit] = {"", {"Move and resize minimap"}, -1, {s.minimap && s.layout != ntr::Layout::Both}, {}, {}};
     r[kStick] = {"Gamepad's left stick", {"D-pad", "Analog"}, s.stick ? 1 : 0, {true, true}, {}, {}};
     {
         const int* codes = s.europe ? kEurLanguages : kUsaLanguages;
@@ -164,10 +172,20 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
                             {true, true, true, true}, {}, {}};
     }
     // The pad editor: a preset, or one DS button at a time (choose it, then press the gamepad button or key it becomes).
+    // The ship with buttons, keys and the mouse (ph_boat.hpp): go / stop, the jump, the cannon at the sight, the chart and
+    // the view; at sea only, on foot nothing changes.
+    r[kShip] = {"Ship: controller controls", {"Off", "On"}, (s.boat & 1) ? 1 : 0, {true, true}, {}, {}};
     // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp); a patched ROM has its own.
     r[kPadPlay] = {"Button actions (sword, roll, talk)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,
                    {true, !s.rom_patched}, {}, {}};
     r[kPadMode] = {"Controls", {"Auto", "Controller", "Touch"}, s.pad_mode, {true, true, true}, {}, {}};
+    // The controller's pointer (pointer.hpp): how fast the stick and the D-pad move it.
+    r[kPointerSpeed] = {"Pointer speed", {"Slow", "Normal", "Fast"}, s.pointer_speed, {true, true, true}, {}, {}};
+    r[kChoiceSelect] = {"Choices with D-pad", {"Off", "On"}, s.choice_select ? 1 : 0, {true, true}, {}, {}};
+    // Item aiming: an item held ready aimed its own way (item_aim.hpp), or with the pointer as before.
+    r[kAimMode] = {"Item aiming", {"Item-aware", "Classic pointer"}, s.aim_mode, {true, true}, {}, {}};
+    r[kAimSpeed] = {"Aim speed (stick)", {"1", "2", "3", "4", "5"}, s.aim_speed, std::vector<bool>(5, true), {}, {}};
+    r[kItemHold] = {"Item hold (L / R)", {"Hold", "Toggle"}, s.item_hold, {true, true}, {}, {}};
     r[kPadLayout] = {"Gamepad layout", {"Nintendo", "Xbox", "Custom"}, int(pad_layout(s.buttons)), {true, true, false}, {}, {}};
     {
         const int lit = capture >= 0 ? capture : focus;  // (the chip waiting for its button, else the chosen one)
@@ -177,32 +195,22 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
                         std::vector<bool>(6, true), {}, {}};
     }
     r[kBindReset] = {"", {"Reset all buttons and keys"}, -1, {true}, {}, {}};
+    r[kKeyLayout] = {"Keyboard layout", {"Default", "WASD", "Custom"}, int(key_layout(s.buttons)), {true, true, false}, {}, {}};
+    {
+        const int lit = capture >= 0 ? capture : focus;
+        r[kKeyFace] = {"Change a key, then press the new one", {"A", "B", "X", "Y", "L", "R"},
+                       lit >= 0 && lit < 6 ? lit : -1, std::vector<bool>(6, true), {}, {}};
+        r[kKeyMove] = {"", {"Start", "Select", "Up", "Down", "Left", "Right"},
+                       lit >= 6 && lit < 12 ? lit - 6 : -1, std::vector<bool>(6, true), {}, {}};
+        r[kKeyExtra] = {"", {"Blow", "Lid"}, lit >= 12 ? lit - 12 : -1, {true, true}, {}, {}};
+    }
+    r[kKeyReset] = {"", {"Reset keyboard keys"}, -1, {true}, {}, {}};
     // Developer options, for testing only (the hint line below says so): no 60 fps limit, as --unpaced.
     r[kDev] = {"Developer (testing only)", {"60 fps", "Unpaced"}, s.unpaced ? 1 : 0, {true, true}, {}, {}};
-    // Developer only: jump to a test state (teststates/ in the data folder): previous, the chosen one, next, load it.
-    {
-        const int n = int(s.test_states.size());
-        const int at = n ? std::clamp(s.test_state, 0, n - 1) : 0;
-        const std::string name = n ? s.test_states[size_t(at)] + " (" + std::to_string(at + 1) + "/" + std::to_string(n) + ")"
-                                   : std::string("No states in teststates/");
-        r[kJump] = {"Jump to (test states)", {"<", name, ">", "Load"}, -1, {n > 1, n > 0, n > 1, n > 0}, {}, {}};
-    }
-    // Developer only: debug. The overlay (live info), the speed, a pause (F10 pause / run, F7 one frame: the menu
-    // closes, as it is drawn by the paused game thread), and a debug state slot, a bug report and the log.
-    r[kDebugView] = {"Debug overlay", {"Off", "On", "Pause"}, s.debug_hold ? 2 : s.debug_overlay ? 1 : 0, {true, true, true}, {}, {}};
-    r[kDebugSpeed] = {"Game speed", {"1x", "2x", "4x", "Max"}, s.debug_speed, {true, true, true, true}, {}, {}};
-    r[kDebugActions] = {"", {"Debug save", "Debug load", "Bug report", "Open log"}, -1, {true, true, true, true}, {}, {}};
-    // Developer only: warp. The course (previous, its name, next), then arm / cancel; the map and entrance in it. Armed,
-    // the next exit Link takes (a door, stairs, a map's edge) leads there instead.
-    {
-        const int n = int(s.warp_courses.size());
-        const int at = n ? std::clamp(s.warp_course, 0, n - 1) : 0;
-        const std::string name = n ? std::to_string(at) + " " + s.warp_courses[size_t(at)] : std::string("No courses");
-        r[kWarp] = {s.warp_armed ? "Warp to (armed: take any exit)" : "Warp to (at the next exit)",
-                    {"<", name, ">", s.warp_armed ? "Cancel" : "Arm"}, s.warp_armed ? 3 : -1, {n > 1, false, n > 1, n > 0}, {}, {}};
-        r[kWarpPlace] = {"", {"Map -", "Map " + std::to_string(s.warp_map), "Map +", "Entr. -",
-                              "Entrance " + std::to_string(s.warp_entrance), "Entr. +"},
-                         -1, {true, false, true, true, false, true}, {}, {}};
+    // Developer only: the shared rows (test states, debug, warp; dev_menu.hpp).
+    for (int i = kDevFirst; i <= kDevLast; i++) {
+        ntr::dev::RowView v = ntr::dev::row(i - kDevFirst, s.dev);
+        r[size_t(i)] = {std::move(v.label), std::move(v.choices), v.chosen, std::move(v.enabled), {}, {}};
     }
     r[kContinue] = {"", {s.resume_time.empty() ? std::string("Continue: nothing yet") : "Continue from " + s.resume_time},
                     -1, {!s.resume_time.empty()}, {}, {}};
@@ -211,16 +219,17 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // Each row's label over its chips, or (when that does not fit the window) beside them.
     // Only the chosen category's rows (and the ones on every category) are laid out; the others have no chips.
     const float help_h = category == 2 ? float(std::size(kPadHelp)) * 18 * ui + 10 * ui
-                       : category == kButtonsCategory ? float(kBindHelpLines) * 18 * ui + 10 * ui : 0;
+                       : category == kButtonsCategory ? float(kBindHelpLines) * 18 * ui + 10 * ui
+                       : category == kKeyboardCategory ? float(kKeyHelpLines) * 18 * ui + 10 * ui : 0;
     float stacked = y + help_h;
     for (int i = 0; i < kRowCount; i++)
-        if (row_shown(i, category, s.dev)) stacked += (r[size_t(i)].label.empty() ? 0 : text + 8 * ui) + chip_h + 14 * ui;
+        if (row_shown(i, category, s)) stacked += (r[size_t(i)].label.empty() ? 0 : text + 8 * ui) + chip_h + 14 * ui;
     const bool beside = stacked > win_h - pad - 10 * ui * 1.5f;
     const float label_w = beside ? (p.w - 2 * pad) * 0.36f : 0;
     float ry = y;
     for (int i = 0; i < kRowCount; i++) {
         Row& row = r[size_t(i)];
-        if (!row_shown(i, category, s.dev)) {
+        if (!row_shown(i, category, s)) {
             row.label.clear();
             continue;
         }
@@ -243,6 +252,35 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
         for (int i = 0; i < n; i++) row.chips.push_back({cx + float(i) * (cw + gap), ry, cw, chip_h});
         ry += chip_h + (beside ? 8 : 14) * ui;
         if (i == kCategory) ry += 4 * ui;  // (a little room under the categories)
+    }
+    // Rows that do not fit above the hint line (a small window, a long category) scroll under the categories, as far
+    // as keeps the row chosen shown; the rows outside get no chips (not drawn, not clicked), the help lines are cut.
+    {
+        const float top = r[kCategory].chips.front().y + chip_h + 12 * ui;
+        const float bottom = win_h - pad - 8 * ui * 1.5f - 6 * ui;
+        auto row_top = [&](const Row& row) { return row.label.empty() || beside ? row.chips.front().y : row.label_at.y; };
+        const float end = std::max(ry, g.help_y > 0 ? g.help_y + help_h : 0.0f);
+        float offset = 0;
+        if (end > bottom && selected > kCategory && selected < kRowCount && row_shown(selected, category, s) &&
+            !r[size_t(selected)].chips.empty()) {
+            const Row& sel = r[size_t(selected)];
+            offset = std::clamp(sel.chips.front().y + chip_h - bottom, 0.0f, std::max(0.0f, row_top(sel) - top));
+        }
+        g.rows_top = top, g.rows_bottom = bottom;
+        if (g.help_y > 0) g.help_y -= offset;
+        for (int i = kCategory + 1; i < kRowCount; i++) {
+            Row& row = r[size_t(i)];
+            if (row.chips.empty()) continue;
+            const float t = row_top(row) - offset, b = row.chips.front().y + chip_h - offset;
+            if (t < top - 0.5f || b > bottom + 0.5f) {
+                (t < top - 0.5f ? g.more_above : g.more_below) = true;
+                row.label.clear();
+                row.chips.clear();
+                continue;
+            }
+            row.label_at.y -= offset;
+            for (ntr::Rect& c : row.chips) c.y -= offset;
+        }
     }
 
     // Save states: a grid of cards (the picture, then the slot's number and time), then Save and Load.
@@ -278,6 +316,14 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
 }
 
 MenuResult Menu::choose(int row, int choice, MenuState& s) {
+    if (row >= kDevFirst && row <= kDevLast) {  // (the shared developer rows: what they ask, in s.dev.action)
+        switch (ntr::dev::choose(row - kDevFirst, choice, s.dev)) {
+            case ntr::dev::Action::None: return MenuResult::None;
+            case ntr::dev::Action::Changed: return MenuResult::Changed;
+            case ntr::dev::Action::ReportBug: return MenuResult::ReportBug;
+            default: return MenuResult::Dev;
+        }
+    }
     switch (row) {
         case kScreen: s.layout = ntr::Layout(choice); break;
         case kRenderer:
@@ -312,10 +358,9 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kPicture: s.smooth = choice == 1; break;
         case kHdText: s.hd_text = choice == 1; break;
         case kSubtitles: s.subtitles = choice == 1; break;
-        case kSize: s.stretch = choice == 1; break;
         case kWide:
 #ifdef __SWITCH__
-            if (choice != 0) return MenuResult::None;  // (4:3 only: no widescreen without a GPU renderer)
+            if (choice != 0) return MenuResult::None;  // (4:3 only on Switch)
 #endif
             if (choice != 0 && !s.gpu) return MenuResult::None;
             s.wide = choice != 0;
@@ -326,6 +371,10 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             if (choice) s.fps_corner = choice - 1;
             break;
         case kFullscreen: s.fullscreen = choice == 1; break;
+        case kMinimap: s.minimap = choice == 1; break;
+        case kMinimapEdit:
+            if (!s.minimap || s.layout == ntr::Layout::Both) return MenuResult::None;
+            return MenuResult::MinimapEdit;
         case kStick: s.stick = choice == 1; break;
         case kLanguage: s.language = (s.europe ? kEurLanguages : kUsaLanguages)[choice]; break;
         case kPadPlay:
@@ -333,47 +382,25 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             s.pad_play = choice == 1;
             break;
         case kPadMode: s.pad_mode = choice; break;
+        case kShip: s.boat = (s.boat & ~1) | (choice == 1 ? 1 : 0); break;
+        case kPointerSpeed: s.pointer_speed = choice; break;
+        case kChoiceSelect: s.choice_select = choice == 1; break;
+        case kAimMode: s.aim_mode = choice; break;
+        case kAimSpeed: s.aim_speed = choice; break;
+        case kItemHold: s.item_hold = choice; break;
         case kPadLayout:
             if (choice == 0) s.buttons.pad = ntr::nintendo_button_map().pad;
             else if (choice == 1) s.buttons.pad = ntr::xbox_button_map().pad;
             else return MenuResult::None;  // ("Custom" only shows the map is neither)
             break;
         case kBindReset: s.buttons = ntr::default_button_map(); break;
+        case kKeyLayout:
+            if (choice == 0) ntr::apply_default_keys(s.buttons);
+            else if (choice == 1) ntr::apply_wasd_keys(s.buttons);
+            else return MenuResult::None;
+            break;
+        case kKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kDev: s.unpaced = choice == 1; break;
-        case kJump: {
-            const int n = int(s.test_states.size());
-            if (n == 0) return MenuResult::None;
-            if (choice == 0 || choice == 2) {
-                s.test_state = (std::clamp(s.test_state, 0, n - 1) + (choice == 0 ? n - 1 : 1)) % n;
-                break;
-            }
-            return MenuResult::LoadTestState;  // (the name or Load)
-        }
-        case kWarp: {
-            const int n = int(s.warp_courses.size());
-            if (n == 0) return MenuResult::None;
-            if (choice == 0 || choice == 2) {
-                s.warp_course = (std::clamp(s.warp_course, 0, n - 1) + (choice == 0 ? n - 1 : 1)) % n;
-                s.warp_map = s.warp_entrance = 0;
-                break;
-            }
-            if (choice == 3) return s.warp_armed ? MenuResult::WarpCancel : MenuResult::WarpArm;
-            return MenuResult::None;
-        }
-        case kWarpPlace:
-            if (choice == 0) s.warp_map = (s.warp_map + 255) % 256;
-            if (choice == 2) s.warp_map = (s.warp_map + 1) % 256;
-            if (choice == 3) s.warp_entrance = (s.warp_entrance + 255) % 256;
-            if (choice == 5) s.warp_entrance = (s.warp_entrance + 1) % 256;
-            break;
-        case kDebugView:
-            s.debug_overlay = choice >= 1;
-            s.debug_hold = choice == 2;
-            break;
-        case kDebugSpeed: s.debug_speed = choice; break;
-        case kDebugActions:
-            return choice == 0 ? MenuResult::DebugSave : choice == 1 ? MenuResult::DebugLoad
-                 : choice == 2 ? MenuResult::ReportBug : MenuResult::OpenLog;
         case kContinue: return s.resume_time.empty() ? MenuResult::None : MenuResult::Continue;
         case kReport: return MenuResult::ReportBug;
         case kQuit: return MenuResult::Quit;
@@ -426,12 +453,12 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
         selected = kCategory;
         return MenuResult::None;
     }
-    if (!row_shown(selected, category, s.dev)) selected = kCategory;
-    const std::vector<Row> r = geometry(s, 1000, 1000, 1, category).rows;  // (choices only: the geometry does not matter)
+    if (!row_shown(selected, category, s)) selected = kCategory;
+    const std::vector<Row> r = geometry(s, 1000, 1000, 1, category, selected).rows;  // (choices only: the geometry does not matter)
     if (key == SDL_SCANCODE_UP || key == SDL_SCANCODE_DOWN) {  // the next row shown, that way
         const int dir = key == SDL_SCANCODE_UP ? kRowCount - 1 : 1;
         do selected = (selected + dir) % kRowCount;
-        while (!row_shown(selected, category, s.dev));
+        while (!row_shown(selected, category, s));
     }
     if (selected == kCategory) {  // the categories: Left / Right (or Enter) choose one
         const int dir = key == SDL_SCANCODE_LEFT ? -1
@@ -439,11 +466,13 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
         if (dir) category = (category + dir + kCategories) % kCategories;
         return MenuResult::None;
     }
-    if (selected == kBindFace || selected == kBindMove) {  // a DS button: Left / Right choose it, Enter waits for its new one
-        const int first = selected == kBindFace ? 0 : 6;
-        if (bind_focus < first || bind_focus >= first + 6) bind_focus = first;
-        if (key == SDL_SCANCODE_LEFT) bind_focus = first + (bind_focus - first + 5) % 6;
-        if (key == SDL_SCANCODE_RIGHT) bind_focus = first + (bind_focus - first + 1) % 6;
+    if (selected == kBindFace || selected == kBindMove || selected == kKeyFace || selected == kKeyMove || selected == kKeyExtra) {
+        const int first = (selected == kBindFace || selected == kKeyFace) ? 0
+                        : (selected == kBindMove || selected == kKeyMove) ? 6 : 12;
+        const int count = selected == kKeyExtra ? 2 : 6;
+        if (bind_focus < first || bind_focus >= first + count) bind_focus = first;
+        if (key == SDL_SCANCODE_LEFT) bind_focus = first + (bind_focus - first + count - 1) % count;
+        if (key == SDL_SCANCODE_RIGHT) bind_focus = first + (bind_focus - first + 1) % count;
         if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_SPACE) capture = bind_focus;
         return MenuResult::None;
     }
@@ -459,7 +488,8 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
     if (key == SDL_SCANCODE_LEFT) return step(-1);
     if (key == SDL_SCANCODE_RIGHT) return step(1);
     if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_SPACE) {
-        if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset)
+        if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset || selected == kKeyReset ||
+            selected == kMinimapEdit)
             return choose(selected, 0, s);  // (buttons)
         return step(1);
     }
@@ -472,14 +502,31 @@ MenuResult Menu::bind_input(int pad, int scancode, MenuState& s) {
         capture = -1;
         return MenuResult::None;
     }
-    if (pad >= 0 ? !bind_pad(s.buttons, capture, pad) : !bind_key(s.buttons, capture, scancode))
+    if (category == kKeyboardCategory && pad >= 0) return MenuResult::None;
+    if (capture == kCaptureBlow) {
+        if (pad >= 0 || !bind_extra_key(s.buttons.blow_key, s.buttons, scancode)) return MenuResult::None;
+    } else if (capture == kCaptureLid) {
+        if (pad >= 0 || !bind_extra_key(s.buttons.lid_key, s.buttons, scancode)) return MenuResult::None;
+    } else if (pad >= 0 ? !bind_pad(s.buttons, capture, pad) : !bind_key(s.buttons, capture, scancode)) {
         return MenuResult::None;  // (a reserved button: still waiting)
+    }
     capture = -1;
     return MenuResult::Changed;
 }
 
 void Menu::wheel(float delta_y, const MenuState& s) {
-    if (!open || page != 2) return;
+    if (!open) return;
+    if (page == 0 && capture < 0 && delta_y != 0) {  // the row chosen moves (no wrapping): the rows scroll with it
+        if (!row_shown(selected, category, s)) selected = kCategory;
+        const int dir = delta_y > 0 ? -1 : 1;
+        for (int i = selected + dir; i >= 0 && i < kRowCount; i += dir)
+            if (row_shown(i, category, s)) {
+                selected = i;
+                break;
+            }
+        return;
+    }
+    if (page != 2) return;
     const auto items = filtered_achievements(s.achievements, ach_filter);
     const int max_scroll = std::max(0, int(items.size()) - 1);
     const int step = delta_y > 0 ? -3 : (delta_y < 0 ? 3 : 0);
@@ -487,7 +534,7 @@ void Menu::wheel(float delta_y, const MenuState& s) {
 }
 
 MenuResult Menu::click(float x, float y, float win_w, float win_h, float ui, MenuState& s) {
-    const Geometry g = geometry(s, win_w, win_h, ui, category);
+    const Geometry g = geometry(s, win_w, win_h, ui, category, selected, capture, bind_focus_shown());
     if (!g.panel.contains(x, y)) {
         open = false;
         ach_reset_confirm = false;
@@ -552,8 +599,9 @@ MenuResult Menu::click(float x, float y, float win_w, float win_h, float ui, Men
                     capture = -1;
                     return MenuResult::None;
                 }
-                if (i == kBindFace || i == kBindMove) {  // a DS button: now waiting for its new gamepad button or key
-                    bind_focus = capture = int(c) + (i == kBindMove ? 6 : 0);
+                if (i == kBindFace || i == kBindMove || i == kKeyFace || i == kKeyMove || i == kKeyExtra) {
+                    const int base = (i == kBindMove || i == kKeyMove) ? 6 : i == kKeyExtra ? 12 : 0;
+                    bind_focus = capture = int(c) + base;
                     return MenuResult::None;
                 }
                 return choose(int(i), int(c), s);
@@ -571,8 +619,7 @@ void chip(ntr::GlPresenter& gl, const ntr::Rect& b, const std::string& t, bool c
 }  // namespace
 
 void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, float fps) const {
-    const Geometry g = geometry(s, win_w, win_h, ui, category, capture,
-                                selected == kBindFace || selected == kBindMove ? bind_focus : -1);
+    const Geometry g = geometry(s, win_w, win_h, ui, category, selected, capture, bind_focus_shown());
     const ntr::Rect& p = g.panel;
     const float pad = 16 * ui, text = 16 * ui;
     gl.fill({0, 0, win_w, win_h}, kShade);
@@ -724,7 +771,21 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
         for (size_t c = 0; c < row.chips.size(); c++)
             chip(gl, row.chips[c], row.choices[c], int(c) == row.chosen, row.enabled[c], text, ui);
     }
-    // The pad editor's list of bindings (shared: the Buttons category exists on Switch too).
+    if (g.more_above || g.more_below) {  // (rows scrolled out: marks in the right margin; the wheel or arrows scroll)
+        const float m = 10 * ui, x = p.x + p.w - pad + 3 * ui;
+        if (g.more_above) gl.text(x, g.rows_top, m, "^", kHint);
+        if (g.more_below) gl.text(x, g.rows_bottom - m, m, "v", kHint);
+    }
+    // (a help line only where the rows are: scrolled, it may be partly out)
+    auto help_shown = [&](int l) {
+        const float ly = g.help_y + float(l) * 18 * ui;
+        return ly >= g.rows_top - 0.5f && ly + 13 * ui <= g.rows_bottom + 0.5f;
+    };
+    if (category == 2 && g.help_y > 0)
+        for (size_t l = 0; l < std::size(kPadHelp); l++)
+            if (help_shown(int(l)))
+                gl.text(p.x + pad, g.help_y + float(l) * 18 * ui, std::min(13 * ui, (p.w - 2 * pad) / 40.0f), kPadHelp[l],
+                    kHint);
     if (category == kButtonsCategory && g.help_y > 0) {  // what each DS button is now: "A  Right / X"
         std::vector<std::string> lines;
         size_t longest = 1;
@@ -745,38 +806,86 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
         }
         const float size = std::min(13 * ui, (p.w - 2 * pad) / float(longest));
         for (int l = 0; l < kBindHelpLines; l++)
+            if (help_shown(l))
+                gl.text(p.x + pad, g.help_y + float(l) * 18 * ui, size, lines[size_t(l)],
+                    capture == 2 * l || capture == 2 * l + 1 ? kAccent : kHint);
+    }
+    if (category == kKeyboardCategory && g.help_y > 0) {
+        std::vector<std::string> lines;
+        size_t longest = 1;
+        auto key_entry = [&](int idx) -> std::string {
+            const char* label = idx == kCaptureBlow ? "Blow" : idx == kCaptureLid ? "Lid" : ntr::kDsButtonNames[idx];
+            const int sc = idx == kCaptureBlow ? s.buttons.blow_key
+                         : idx == kCaptureLid ? s.buttons.lid_key
+                         : s.buttons.key[size_t(idx)];
+            std::string item = std::string(label) + "  " + (sc ? SDL_GetScancodeName(SDL_Scancode(sc)) : "-");
+            if (idx == ntr::kDsSelect && s.buttons.select_key2)
+                item += std::string(", ") + SDL_GetScancodeName(SDL_Scancode(s.buttons.select_key2));
+            if (idx == kCaptureBlow && s.buttons.blow_key == SDL_SCANCODE_M &&
+                ntr::key_bits(s.buttons, SDL_SCANCODE_N) == 0 && s.buttons.lid_key != SDL_SCANCODE_N)
+                item += ", N";
+            item.resize(std::max<size_t>(item.size(), 21), ' ');
+            return item;
+        };
+        for (int l = 0; l < kKeyHelpLines; l++) {
+            std::string line = key_entry(2 * l) + key_entry(2 * l + 1);
+            longest = std::max(longest, line.size());
+            lines.push_back(line);
+        }
+        const float size = std::min(13 * ui, (p.w - 2 * pad) / float(longest));
+        for (int l = 0; l < kKeyHelpLines; l++)
+            if (help_shown(l))
+                gl.text(p.x + pad, g.help_y + float(l) * 18 * ui, size, lines[size_t(l)],
+                    capture == 2 * l || capture == 2 * l + 1 ? kAccent : kHint);
+    }
+    if (category == kKeyboardCategory && g.help_y > 0) {
+        std::vector<std::string> lines;
+        size_t longest = 1;
+        auto key_entry = [&](int idx) -> std::string {
+            const char* label = idx == kCaptureBlow ? "Blow" : idx == kCaptureLid ? "Lid" : ntr::kDsButtonNames[idx];
+            const int sc = idx == kCaptureBlow ? s.buttons.blow_key
+                         : idx == kCaptureLid ? s.buttons.lid_key
+                         : s.buttons.key[size_t(idx)];
+            std::string item = std::string(label) + "  " + (sc ? SDL_GetScancodeName(SDL_Scancode(sc)) : "-");
+            if (idx == ntr::kDsSelect && s.buttons.select_key2)
+                item += std::string(", ") + SDL_GetScancodeName(SDL_Scancode(s.buttons.select_key2));
+            if (idx == kCaptureBlow && s.buttons.blow_key == SDL_SCANCODE_M &&
+                ntr::key_bits(s.buttons, SDL_SCANCODE_N) == 0 && s.buttons.lid_key != SDL_SCANCODE_N)
+                item += ", N";
+            item.resize(std::max<size_t>(item.size(), 21), ' ');
+            return item;
+        };
+        for (int l = 0; l < kKeyHelpLines; l++) {
+            std::string line = key_entry(2 * l) + key_entry(2 * l + 1);
+            longest = std::max(longest, line.size());
+            lines.push_back(line);
+        }
+        const float size = std::min(13 * ui, (p.w - 2 * pad) / float(longest));
+        for (int l = 0; l < kKeyHelpLines; l++)
             gl.text(p.x + pad, g.help_y + float(l) * 18 * ui, size, lines[size_t(l)],
                     capture == 2 * l || capture == 2 * l + 1 ? kAccent : kHint);
     }
     std::string waiting;
-    if (capture >= 0)
-        waiting = std::string("Press the new button or key for ") + ntr::kDsButtonNames[capture] + " (Esc: cancel)";
-#ifdef __SWITCH__
-    // (Switch: the PC's hints, with the pad's menu keys (main.cpp maps the DS's buttons onto the menu).)
+    if (capture >= 0) {
+        const char* target = capture == kCaptureBlow ? "Blow"
+                           : capture == kCaptureLid ? "Lid" : ntr::kDsButtonNames[capture];
+        const char* what = category == kKeyboardCategory ? "key" : "button or key";
+        waiting = std::string("Press the new ") + what + " for " + target + " (Esc: cancel)";
+    }
     const char* hint = capture >= 0 ? waiting.c_str()
                      : s.unpaced ? "Unpaced (testing only): no frame limit, no sound; gameplay bugs may happen."
-                     : category == kDevCategory && s.dev ? "Testing only. F10 pause / run, F7 one frame while paused."
+                     : category == kDevCategory && s.dev.on ? ntr::dev::hint()
                      : category == kDevCategory ? "Developer options are for testing only: gameplay bugs may happen."
-                     : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own button controls."
+                     : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own controls. Right stick: pointer."
                      : category == kButtonsCategory && s.pad_play ? "A act, B sword, Y+B spin, A+way roll, Select+D-pad menus."
                      : category == kButtonsCategory ? "A button already in use swaps places."
+                     : category == kKeyboardCategory ? "A key already in use swaps places."
                      : s.gpu_failed ? "The GPU renderer could not start: software only."
+#ifdef __SWITCH__
                      : category == 1 && s.gpu && s.scale > 1 ? "Higher resolution: sharper, more GPU work. 1x is the DS's."
                      : category == 1 && s.interp ? "3D at 60 fps (test): blends the 3D, 1 frame more lag, more work."
                                     : "B: close. D-pad: choose. L/R: category. Select: page.";
 #else
-    if (category == 2 && g.help_y > 0)
-        for (size_t l = 0; l < std::size(kPadHelp); l++)
-            gl.text(p.x + pad, g.help_y + float(l) * 18 * ui, std::min(13 * ui, (p.w - 2 * pad) / 40.0f), kPadHelp[l],
-                    kHint);
-    const char* hint = capture >= 0 ? waiting.c_str()
-                     : s.unpaced ? "Unpaced (testing only): no frame limit, no sound; gameplay bugs may happen."
-                     : category == kDevCategory && s.dev ? "Testing only. F10 pause / run, F7 one frame while paused."
-                     : category == kDevCategory ? "Developer options are for testing only: gameplay bugs may happen."
-                     : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own button controls."
-                     : category == kButtonsCategory && s.pad_play ? "A act, B sword, Y+B spin, A+stick roll, Select+D-pad menus."
-                     : category == kButtonsCategory ? "A button already in use swaps places."
-                     : s.gpu_failed ? "The GPU renderer could not start: software only."
                      : category == 1 && s.interp ? "3D at 60 fps (test): blends the 3D, 1 frame more lag, more work."
                                     : "Esc: close. Arrows: choose. PgUp/PgDn: category. Tab: page.";
 #endif
