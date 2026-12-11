@@ -110,6 +110,52 @@ void listing_and_pruning() {
     fs::remove_all(dir);
 }
 
+void labels() {
+    DevStateInfo info;
+    info.id = "20261210-085930-quick";
+    info.name = "quick";
+    info.created = "2026-12-10 08:59:30";
+    CHECK(dev_state_label(info) == "12-10 08:59 quick");
+    info.sandbox = true;
+    info.scene = 53;
+    CHECK(dev_state_label(info) == "12-10 08:59 quick [sandbox] scene 53");
+    info.room = 0;
+    CHECK(dev_state_label(info) == "12-10 08:59 quick [sandbox] scene 53/0");
+    DevStateInfo loose;  // (a .state with no .json: its file name)
+    loose.id = loose.name = "loose";
+    CHECK(dev_state_label(loose) == "loose");
+}
+
+void keeping_and_deleting() {
+    const fs::path dir = fresh_dir("ntr_test_dev_states_keep");
+    std::vector<fs::path> quick;
+    for (int i = 0; i < 6; i++) quick.push_back(make(dir, kNoon + i * 60, "quick"));
+    const fs::path named = make(dir, kNoon - 60, "Boss door");
+    CHECK(keep_dev_state(quick[0]));  // (the oldest: the next prune would remove it)
+    DevStateInfo info;
+    CHECK(read_dev_state_info(quick[0], info) && info.name == "kept" && info.id == quick[0].stem().string());
+    CHECK(info.game == "ph" && info.scene == 11 && info.room == 3);  // (the rest of what it was is kept)
+    CHECK(fs::exists(quick[0]));                                     // (not renamed)
+    CHECK(prune_quick_states(dir) == 0);  // (5 quick saves left: none past the newest 5)
+    make(dir, kNoon + 600, "quick");
+    CHECK(prune_quick_states(dir) == 1 && fs::exists(quick[0]) && !fs::exists(quick[1]));
+    CHECK(keep_dev_state(named));  // (not a quick save: no change)
+    CHECK(read_dev_state_info(named, info) && info.name == "Boss door");
+    std::ofstream(dir / "loose.state", std::ios::binary) << "NTRS";  // (no .json: it gets one)
+    CHECK(keep_dev_state(dir / "loose.state"));
+    CHECK(read_dev_state_info(dir / "loose.state", info) && info.name == "kept" && info.id == "loose");
+    CHECK(!keep_dev_state(dir / "none.state"));
+
+    const size_t before = list_dev_states(dir).size();
+    CHECK(delete_dev_state(quick[2]));
+    CHECK(!fs::exists(quick[2]) && !fs::exists(fs::path(quick[2]).replace_extension(".json")) &&
+          !fs::exists(fs::path(quick[2]).replace_extension(".png")));
+    CHECK(list_dev_states(dir).size() == before - 1);
+    CHECK(fs::exists(quick[3]) && fs::exists(fs::path(quick[3]).replace_extension(".png")) && fs::exists(named));
+    CHECK(delete_dev_state(dir / "none.state"));  // (nothing there: nothing left)
+    fs::remove_all(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -117,6 +163,8 @@ int main() {
     slugs();
     ids_and_info();
     listing_and_pruning();
+    labels();
+    keeping_and_deleting();
     if (failures) return std::fprintf(stderr, "%d check(s) failed\n", failures), 1;
     std::puts("dev_states: all checks passed");
     return 0;
