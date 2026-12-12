@@ -2,6 +2,7 @@
 #include "menu.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -109,6 +110,24 @@ void badge(GlPresenter& gl, const std::string& text, float x, float cy, float u)
     gl.ui_text(b.x + w / 2, cy, 10 * u, text, c, 1);
 }
 
+// A switch at the right of `b`, with its word beside it (never told by its colour alone).
+void toggle(GlPresenter& gl, const ntr::Rect& b, bool on, bool usable, uint32_t acc, float u) {
+    const ntr::Rect track{b.x + b.w - 44 * u, b.y + (b.h - 24 * u) / 2, 44 * u, 24 * u};
+    const float knob = 18 * u, in = 3 * u;
+    const float a = usable ? 1.0f : 0.45f;
+    gl.round_rect(track, track.h / 2, dim(on ? acc : kSwitchOff, a));
+    gl.round_rect({on ? track.x + track.w - in - knob : track.x + in, track.y + in, knob, knob}, knob / 2,
+                  dim(on ? 0xFFFFFFFF : kSwitchOffKnob, a));
+    gl.ui_text(track.x - 8 * u, b.y + b.h / 2, 13 * u, on ? "ON" : "OFF", !usable ? kDisabled : on ? acc : kMuted, 2);
+}
+
+// Why a row can't be used, as the help pane says it: "Not available: needs the GPU renderer."
+std::string not_available(const std::string& reason) {
+    std::string r = reason;
+    if (r.size() > 1 && !std::isupper(static_cast<unsigned char>(r[1]))) r[0] = char(std::tolower(static_cast<unsigned char>(r[0])));
+    return "Not available: " + r;
+}
+
 }  // namespace
 
 void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, const MenuArt& a,
@@ -125,7 +144,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     gl.round_rect(p, g.narrow ? 0 : 14 * u, kPanel);
     if (!g.narrow) gl.round_rect(p, 14 * u, kEdge, 1 * u);
 
-    // The header: the emblem, the game's name, the build.
+    // The header: the emblem, the game's name. (The build is on the Info tab.)
     if (const int frames = a.emblem_frames())
         art(gl, a, kArtEmblem0 + int((now_ms / 900) % uint64_t(frames)), g.emblem);
     else
@@ -136,7 +155,6 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         const float tw = ui_text_width(28 * u, game_title(s));
         gl.ui_text(title_x + tw + 14 * u, hy + 1 * u, 13 * u, "MENU", acc);
     }
-    if (!s.build.empty()) gl.ui_text(g.header.x + g.header.w, hy, 13 * u, s.build, kMuted, 2);
     // (the rail under it: the game's colour, then brass)
     const float rail_y = g.header.y + g.header.h + 2 * u;
     gl.fill({g.header.x, rail_y, g.header.w * 0.28f, 2 * u}, acc);
@@ -152,11 +170,8 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         const bool on = g.tab_ids[i] == tab;
         const char* name = menu_tab_name(MenuTab(g.tab_ids[i]));
         const float px = ui_text_width(14 * u, name) > b.w - 8 * u ? 12 * u : 14 * u;
-        if (on) {
-            gl.round_rect({b.x + 2 * u, b.y, b.w - 4 * u, b.h}, 8 * u, kTabBg);
-            gl.fill({b.x + b.w / 2 - std::min(b.w * 0.3f, 40 * u), b.y + b.h - 3 * u, std::min(b.w * 0.6f, 80 * u), 3 * u}, kBrass);
-        }
-        gl.ui_text(b.x + b.w / 2, b.y + b.h / 2 - (on ? 1 : 0) * u, px, name, on ? kText : kTabText, 1);
+        if (on) gl.round_rect({b.x + 2 * u, b.y, b.w - 4 * u, b.h}, 8 * u, kBrass);
+        gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, px, name, on ? kInk : kMuted, 1);
     }
 
     // The two panes.
@@ -235,7 +250,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                 const ntr::Rect& b = g.ach_filters[f];
                 gl.round_rect(b, 8 * u, ach_filter == f ? kTabBg : kChip);
                 if (ach_filter == f) gl.round_rect(b, 8 * u, kBrass, 1.5f * u);
-                gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, 13 * u, names[f], ach_filter == f ? kText : kTabText, 1);
+                gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, 13 * u, names[f], ach_filter == f ? kText : kMuted, 1);
             }
             const auto items = filtered(snap, ach_filter);
             const int n = int(items.size());
@@ -349,9 +364,11 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                         art(gl, a, kArtSection0 + k, {sx, b.section_y - 12 * u, 24 * u, 24 * u});
                         sx += 30 * u;
                     }
-                gl.ui_text(sx, b.section_y, 12 * u, r.section, kMuted);
-                const float tw = ui_text_width(12 * u, r.section);
-                gl.fill({sx + tw + 12 * u, b.section_y, b.band.x + b.band.w - (sx + tw + 12 * u) - 12 * u, 1 * u}, kEdge);
+                gl.ui_text(sx, b.section_y, 14 * u, r.section, acc);
+                // (the rule after it: a brass tick, then the edge's colour)
+                const float rx = sx + ui_text_width(14 * u, r.section) + 12 * u, rw = b.band.x + b.band.w - 12 * u - rx;
+                gl.fill({rx, b.section_y, rw, 1 * u}, kEdge);
+                gl.fill({rx, b.section_y, std::min(40 * u, rw), 1 * u}, kBrass);
             }
             if (!b.visible) continue;
             const bool on = int(i) == g.focus && popup < 0;
@@ -369,15 +386,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             gl.ui_text(lx, cy, 17 * u, r.label, r.danger && usable ? (on ? kDanger : kText) : label_c);
             if (!r.badge.empty()) badge(gl, r.badge, lx + ui_text_width(17 * u, r.label) + 10 * u, cy, u);
             switch (r.kind) {
-                case RowKind::Toggle: {
-                    const bool is_on = r.chosen == 1;
-                    const uint32_t c = !usable ? kDisabled : is_on ? kOnGreen : kOff;
-                    if (is_on && usable) gl.round_rect(b.value, b.value.h / 2, c);
-                    else gl.round_rect(b.value, b.value.h / 2, c, 1.5f * u);
-                    gl.ui_text(b.value.x + b.value.w / 2, b.value.y + b.value.h / 2, 13 * u, is_on ? "ON" : "OFF",
-                               is_on && usable ? kInk : c, 1);
-                    break;
-                }
+                case RowKind::Toggle: toggle(gl, b.value, r.chosen == 1, usable, acc, u); break;
                 case RowKind::Choice:
                 case RowKind::Stepper: {
                     const std::string v = r.kind == RowKind::Stepper ? r.value
@@ -481,9 +490,9 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                 y += 28 * u;
             }
             if (!help_reason.empty()) {
-                gl.round_rect({hx, y - 12 * u, hw, 24 * u + float(ui_wrap(14 * u, hw - 20 * u, help_reason).size() - 1) * 20 * u},
-                              6 * u, dim(kBrass, 0.14f));
-                for (const std::string& l : ui_wrap(14 * u, hw - 20 * u, help_reason))
+                const std::vector<std::string> why = ui_wrap(14 * u, hw - 20 * u, not_available(help_reason));
+                gl.round_rect({hx, y - 12 * u, hw, 24 * u + float(why.size() - 1) * 20 * u}, 6 * u, dim(kBrass, 0.14f));
+                for (const std::string& l : why)
                     gl.ui_text(hx + 10 * u, y, 14 * u, l, kBrass), y += 20 * u;
                 y += 14 * u;
             }

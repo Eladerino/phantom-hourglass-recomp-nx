@@ -119,7 +119,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
                 const float cy = below ? row_h - 2 * u : 6 * u;
                 for (float w : widths) b.chips.push_back({x, cy, w, 28 * u}), x += w + 8 * u;
             } else if (r.kind == RowKind::Toggle) {
-                b.value = {right - 60 * u, 8 * u, 60 * u, 24 * u};
+                b.value = {right - 84 * u, 8 * u, 84 * u, 24 * u};  // ("OFF", then the switch, 44 wide)
             } else if (r.kind == RowKind::Choice) {
                 const std::string v = r.chosen >= 0 && r.chosen < int(r.choices.size()) ? r.choices[size_t(r.chosen)] : "-";
                 const float w = std::clamp(ui_text_width(15 * u, v) + 28 * u, 120 * u, std::max(120 * u, room - 40 * u));

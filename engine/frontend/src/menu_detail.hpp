@@ -17,12 +17,13 @@ namespace menu_detail {
 // ---- the look: "chart and rail" -----------------------------------------------------------------------------------
 // Ink navy panels, a brass accent, and the game's own colour: the sea for Phantom Hourglass, a signal's green for
 // Spirit Tracks.
-constexpr uint32_t kScrim = 0x61000000, kPanel = 0xF6121A22, kRowsBg = 0xFF0B1219, kHelpBg = 0xFF16222E,
+constexpr uint32_t kScrim = 0x8C000000, kPanel = 0xF6121A22, kRowsBg = 0xFF0B1219, kHelpBg = 0xFF16222E,
                    kSelection = 0xFF1E3446, kTabBg = 0xFF1B2836, kChip = 0xFF070D13, kEdge = 0xFF2E4356,
                    kText = 0xFFEDF2F5, kMuted = 0xFFA9B8C4, kHelpText = 0xFFC7D3DD, kBrass = 0xFFE8B84B,
-                   kInk = 0xFF161106, kSea = 0xFF5BC8D6, kSignal = 0xFF8FD07A, kOnGreen = 0xFF6FCE6B,
-                   kOff = 0xFF9AA9B5, kDisabled = 0xFF8A9AA8, kDanger = 0xFFFF8A7A, kTabText = 0xFFB7C5D1,
-                   kModalScrim = 0x73000000;
+                   kInk = 0xFF161106, kSea = 0xFF5BC8D6, kSignal = 0xFF8FD07A, kDisabled = 0xFF5F7080,
+                   kDanger = 0xFFFF8A7A, kModalScrim = 0x73000000;
+// A switch that is off: its track and its knob (on: the game's colour and kText).
+constexpr uint32_t kSwitchOff = 0xFF24323F, kSwitchOffKnob = 0xFF6D7C88;
 
 constexpr float kLabelInset = 44;  // (a row's label: after the pointer's room)
 
