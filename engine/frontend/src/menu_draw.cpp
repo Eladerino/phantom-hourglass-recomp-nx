@@ -258,8 +258,18 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                     continue;
                 }
                 const AchievementView& av = *items[size_t(idx)];
-                gl.round_rect({b.x + 10 * u, b.y + b.h / 2 - 7 * u, 14 * u, 14 * u}, 7 * u, av.unlocked ? kBrass : kChip);
-                if (!av.unlocked) gl.round_rect({b.x + 10 * u, b.y + b.h / 2 - 7 * u, 14 * u, 14 * u}, 7 * u, kEdge, 1.5f * u);
+                // (the player's icon, when there is one: its locked look, or faded; else a dot)
+                const int lock_cell = av.unlocked ? -1 : a.trophy_icon(av.number, true);
+                const int cell = lock_cell >= 0 ? lock_cell : a.trophy_icon(av.number, false);
+                if (cell >= 0 && a.trophy_cols > 0 && a.trophy_rows > 0) {
+                    const float is = 28 * u, cu = 1.0f / float(a.trophy_cols), cv = 1.0f / float(a.trophy_rows);
+                    const float cx = float(cell % a.trophy_cols), cy = float(cell / a.trophy_cols);
+                    gl.ui_image_part(MenuArt::kArtTrophyIcons, {b.x + 3 * u, b.y + (b.h - is) / 2, is, is}, cx * cu,
+                                     cy * cv, (cx + 1) * cu, (cy + 1) * cv, av.unlocked || lock_cell >= 0 ? 1.0f : 0.35f);
+                } else {
+                    gl.round_rect({b.x + 10 * u, b.y + b.h / 2 - 7 * u, 14 * u, 14 * u}, 7 * u, av.unlocked ? kBrass : kChip);
+                    if (!av.unlocked) gl.round_rect({b.x + 10 * u, b.y + b.h / 2 - 7 * u, 14 * u, 14 * u}, 7 * u, kEdge, 1.5f * u);
+                }
                 const std::string pts = std::to_string(av.points) + " pts";
                 const float pw = ui_text_width(13 * u, pts);
                 gl.ui_text(b.x + 34 * u, b.y + b.h / 2 - (av.progress_max > 0 ? 5 : 0) * u, 16 * u,

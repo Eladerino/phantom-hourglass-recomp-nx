@@ -111,6 +111,9 @@
 #include "ph_pad_hooks.hpp"
 #include "rom_art.hpp"
 #ifndef __ANDROID__
+#include "trophy_icons.hpp"
+#endif
+#ifndef __ANDROID__
 #include "bug_report.hpp"
 #include "menu.hpp"
 #include "minimap_draw.hpp"
@@ -1699,6 +1702,17 @@ private:
                     menu_art_.w[size_t(i)] = pic.w, menu_art_.h[size_t(i)] = pic.h;
                 }
                 menu_art_.section = s_.menu_pictures.section;
+                // (and the player's trophy icons, if they put some in the data folder: trophy_icons.hpp)
+                const ntr::TrophyIcons icons =
+                    ntr::load_trophy_icons(s_.state_dir.parent_path() / "trophy-icons", s_.achievements.snapshot().total_count);
+                if (!icons.empty()) {
+                    gl_->set_ui_image(ntr::MenuArt::kArtTrophyIcons, icons.cols * ntr::TrophyIcons::kCell,
+                                      icons.rows * ntr::TrophyIcons::kCell, icons.argb.data());
+                    menu_art_.trophy_cols = icons.cols, menu_art_.trophy_rows = icons.rows;
+                    menu_art_.trophy_cell = icons.cell, menu_art_.trophy_lock_cell = icons.lock_cell;
+                    std::fprintf(stderr, "menu: trophy icons from %s\n",
+                                 (s_.state_dir.parent_path() / "trophy-icons").string().c_str());
+                }
             }
             menu.open = true;
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),

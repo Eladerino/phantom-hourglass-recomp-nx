@@ -88,6 +88,15 @@ struct MenuArt {
     bool has(int slot) const { return slot >= 0 && slot < kArtSlots && w[size_t(slot)] > 0 && h[size_t(slot)] > 0; }
     // The emblem's frames, shown in turn (the hourglass's sand); 0: none.
     int emblem_frames() const { return has(kArtEmblem0) ? has(kArtEmblem1) ? has(kArtEmblem2) ? 3 : 2 : 1 : 0; }
+    // The player's trophy icons (trophy_icons.hpp), one picture in the presenter's slot kArtTrophyIcons: its grid of
+    // cells, and each trophy's cell by its number (-1 none; lock_cell: its locked look).
+    static constexpr int kArtTrophyIcons = 7;
+    int trophy_cols = 0, trophy_rows = 0;
+    std::vector<int> trophy_cell, trophy_lock_cell;
+    int trophy_icon(int number, bool locked) const {
+        const std::vector<int>& v = locked ? trophy_lock_cell : trophy_cell;
+        return number >= 0 && size_t(number) < v.size() ? v[size_t(number)] : -1;
+    }
 };
 
 enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,
