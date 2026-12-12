@@ -10,7 +10,6 @@
 #include <iterator>
 #include <windows.h>
 #include <winhttp.h>
-#pragma comment(lib, "winhttp")
 #endif
 
 namespace ntr {
