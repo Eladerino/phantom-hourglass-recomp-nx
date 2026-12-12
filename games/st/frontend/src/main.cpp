@@ -5,7 +5,7 @@
 // generated noise, or N / BLOW for the bundled blow sample. Lid: tap C to close and open the DS (hold it to keep it shut). F1 or Esc opens the menu (PC);
 // the Android app has its own (StMenu).
 // Save states: 12 slots in <data>/states (slot-NN.state, .png both screens when taken, .txt when); F5 saves to the slot
-// chosen in the menu, F8 loads it. The cartridge save (the game's own saving) is never touched by them.
+// chosen in the menu (F7 the next, Shift+F7 the one before), F8 loads it. The cartridge save (the game's own saving) is never touched by them.
 // Continue: quitting (and on the phone, going to the background) first writes a "resume" state (resume.state, .png,
 // .txt in the same folder); --continue, the PC menu's Continue or F9 loads it. When the game saves itself later in a
 // session the resume state is older than the save, so it is deleted (and written again at the next quit).
@@ -3480,6 +3480,11 @@ int main(int argc, char** argv) {
                         shared.say(shared.debug_hold.load() ? "Paused (F7: one frame, F10: run)" : "Running");
                     } else if (k == SDL_SCANCODE_F7 && dev && shared.debug_hold.load()) {  // developer: one frame
                         shared.debug_step = true;
+                    } else if (k == SDL_SCANCODE_F7) {  // the next save state slot (Shift: the one before), for F5 / F8
+                        const int step = (e.key.mod & SDL_KMOD_SHIFT) ? kSlots - 1 : 1;
+                        settings.slot = (settings.slot - 1 + step) % kSlots + 1;
+                        save_settings(settings_path, settings);
+                        shared.say("State slot " + std::to_string(settings.slot));
                     }
                     publish(layout_video);
                     break;
