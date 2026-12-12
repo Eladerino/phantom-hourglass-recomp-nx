@@ -132,6 +132,9 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
     out.push_back(action(kRowLid, "game.lid", "Close and open the DS lid", "Close",
                          "Back to the game with the DS shut for a moment and opened again, which puts it to sleep "
                          "and wakes it. Close the lid (Controls) holds it shut instead."));
+    out.push_back(toggle(kRowMenuPause, "game.menu_pause", "Pause in this menu", s.menu_pause,
+                         "The game waits while this menu is open. Off: it keeps running behind the menu, so a change "
+                         "shows live (the game still gets no buttons)."));
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", "Ship controller controls", (s.boat & 1) != 0,
                            "At sea, the ship on buttons, keys and the mouse: go and stop, jump, fire the cannon at the "
@@ -703,6 +706,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowPadReset: s.buttons = ntr::default_button_map(); break;
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
+        case kRowMenuPause: s.menu_pause = c == 1; break;
         case kRowDevTab: s.dev_tab = c == 1; break;
         default: return MenuResult::None;
     }

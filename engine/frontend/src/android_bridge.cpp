@@ -100,6 +100,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPointerSpeed
     ntr::pad::pointer_speed.store(v >= 0 && v <= 2 ? v : 1);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMenuHold)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::menu_hold.store(on != JNI_FALSE);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetChoiceSelect)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::choice_select.store(on ? 1 : 0);
 }

@@ -98,6 +98,8 @@ final class GameMenu {
 
     boolean isOpen() { return root != null; }
 
+    private boolean menuPause() { return prefs.getBoolean("menu_pause", true); }  // (Pause in this menu)
+
     void close() {
         if (root == null) return;
         handler.removeCallbacksAndMessages(null);
@@ -106,6 +108,7 @@ final class GameMenu {
         root = null;
         items.clear();
         focus = -1;
+        NativeInput.nativeSetMenuHold(false);
     }
 
     /** Back (B, or the phone's Back): a page goes back to its tab, the tab closes the menu. */
@@ -172,6 +175,7 @@ final class GameMenu {
         if (tab == MenuRows.DEV && !dev()) tab = MenuRows.GAME;
         rebuild(null);
         handler.post(tick);
+        if (menuPause()) NativeInput.nativeSetMenuHold(true);  // (the game waits behind the menu)
     }
 
     // ---- the header, the tabs, the footer ---------------------------------------------------------------------------
@@ -995,6 +999,10 @@ final class GameMenu {
         actionRow(list, "game.lid", null, null, false, () -> {
             close();
             NativeInput.nativePulseLid();
+        });
+        toggleRow(list, "game.menu_pause", null, menuPause(), on -> {
+            prefs.edit().putBoolean("menu_pause", on).apply();
+            NativeInput.nativeSetMenuHold(on);  // (the menu is open: at once)
         });
 
         if (ph) {

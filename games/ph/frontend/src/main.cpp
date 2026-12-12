@@ -318,6 +318,7 @@ struct Settings {
     int textures = 0;     // the 3D's textures with the GPU renderer: 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
+    bool menu_pause = true;    // the game waits while the menu is open (Pause in this menu)
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
@@ -361,6 +362,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "wide_mode") s.wide_mode = std::clamp(std::atoi(v.c_str()), 1, 3);
         else if (k == "textures") s.textures = std::clamp(std::atoi(v.c_str()), 0, 3);
         else if (k == "fixes") s.fixes = std::clamp(std::atoi(v.c_str()), 0, 3);
+        else if (k == "menu_pause") s.menu_pause = v != "0";
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -417,6 +419,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "textures=" << s.textures << "\n";
     f << "fixes=" << s.fixes << "\n";
     f << "language=" << language_name(s.language) << "\n";
+    f << "menu_pause=" << (s.menu_pause ? 1 : 0) << "\n";
     f << "hd_text=" << (s.hd_text ? 1 : 0) << "\n";
     f << "interpolate=" << (s.interp ? 1 : 0) << "\n";
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
@@ -1710,6 +1713,7 @@ private:
             ms.interp = view.interp;
             ms.compute = view.compute;
             ms.language = view.language;
+            ms.menu_pause = view.menu_pause;
             ms.europe = s_.europe;
             ms.hd_text = view.hd_text;
             ms.unpaced = ntr::pad::unpaced.load();
@@ -1782,6 +1786,20 @@ private:
         if (s_.debug_hold.load()) {
             while (s_.debug_hold.load() && !s_.debug_step.exchange(false) && !s_.quit.load()) SDL_Delay(5);
             next_ = {}, perf_end_ = {};  // (the time paused is not a slow frame)
+        }
+        // Pause in this menu: the game waits here while the menu is open, its last picture drawn again with the menu
+        // over it (still inside on_frame, so the frame's pictures are the runtime's still).
+        // A state saved or loaded from the menu, or a save under way, lets the game run on to do it.
+        const auto hold = [this] {
+            return ntr::pad::menu_hold.load() && !s_.quit.load() && !s_.paused.load() && !save_slot_ && !load_slot_ &&
+                   !s_.state_save.load() && !s_.state_load.load() && !s_.restart.load();
+        };
+        if (hold() && have_last_) {
+            while (hold()) {
+                if (gl_) draw(last_, false);
+                SDL_Delay(gl_ ? 1 : 16);
+            }
+            next_ = {}, perf_end_ = {};
         }
     }
 
@@ -3041,6 +3059,7 @@ int main(int argc, char** argv) {
         shared.view = settings;
 #ifndef __ANDROID__
         shared.menu_open = menu.open;
+        ntr::pad::menu_hold = menu.open && settings.menu_pause;  // (the game waits: Pause in this menu)
         if (menu.open && shared.debug_hold.load()) shared.debug_hold = false;
         shared.menu = menu;
         menu_open = menu.open || map_edit;  // (the game's input held back)
@@ -3066,6 +3085,7 @@ int main(int argc, char** argv) {
         ms.interp = settings.interp;
         ms.compute = settings.compute;
         ms.language = settings.language;
+        ms.menu_pause = settings.menu_pause;
         ms.europe = is_europe;
         ms.hd_text = settings.hd_text;
         ms.unpaced = ntr::pad::unpaced.load();
@@ -3149,6 +3169,7 @@ int main(int argc, char** argv) {
         settings.interp = ms.interp;
         settings.compute = ms.compute;
         settings.language = ms.language;
+        settings.menu_pause = ms.menu_pause;
         settings.dev = ms.dev_tab;
         if (const bool now = dev_arg || settings.dev; now != dev) {  // (INFO: Developer tab)
             dev = now;

@@ -47,6 +47,7 @@ struct MenuState {
     bool europe = false;       // a Europe ROM (AZEP, BKIP): also carries German and Italian
     bool hd_text = false;      // HD vector dialogue text (Inter Bold TrueType font)
     bool unpaced = false;      // developer option (testing only): no frame limit; not saved
+    bool menu_pause = true;    // the game waits while the menu is open (off: it runs on behind it)
     bool dev_tab = false;      // the DEV tab shown (dev=1 in settings.ini; --dev shows it for one run too)
     bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
     bool minimap = true;       // the screen not shown, small in a corner (minimap.hpp); its row also opens its edit mode
@@ -118,7 +119,7 @@ enum class Kept { Settings, Session, Nothing, OwnFile };
 
 // The stable ids of the rows (never an index: rows come and go with the game and the device).
 enum MenuRowId {
-    kRowResume, kRowContinue, kRowReport, kRowQuit, kRowLanguage, kRowShip, kRowTrain, kRowTrainDetent, kRowTrainQueue,
+    kRowResume, kRowContinue, kRowReport, kRowQuit, kRowLanguage, kRowMenuPause, kRowShip, kRowTrain, kRowTrainDetent, kRowTrainQueue,
     kRowAutoDuet, kRowFluteSong, kRowLid,
     kRowScreen, kRowFullscreen, kRowPicture, kRowHdText, kRowSubtitles, kRowMinimap, kRowMinimapEdit, kRowFps,
     kRowRenderer, kRowResolution, kRowTextures, kRowFixes, kRowFrameRate, kRowWide,

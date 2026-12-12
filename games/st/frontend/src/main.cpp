@@ -326,6 +326,7 @@ struct Settings {
     // are the train's, not the DS buttons the On foot map makes them.
     ntr::VehicleBinds train_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Train);
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
+    bool menu_pause = true;    // the game waits while the menu is open (Pause in this menu)
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
@@ -383,6 +384,8 @@ Settings load_settings(const fs::path& p) {
         } else if (k == "lid_key") {
             const int sc = std::atoi(v.c_str());
             if (sc >= 0 && sc < 512) s.buttons.lid_key = sc;
+        } else if (k == "menu_pause") {
+            s.menu_pause = v != "0";
         } else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -431,6 +434,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "blow_key=" << s.buttons.blow_key << "\n";
     f << "lid_key=" << s.buttons.lid_key << "\n";
     f << "language=" << language_name(s.language) << "\n";
+    f << "menu_pause=" << (s.menu_pause ? 1 : 0) << "\n";
 #ifndef __ANDROID__
     f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
     if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
@@ -1697,6 +1701,7 @@ private:
             ms.rom_patched = s_.rom_patched;
             ms.unpaced = ntr::pad::unpaced.load();
             ms.language = view.language;
+            ms.menu_pause = view.menu_pause;
             ms.europe = s_.europe;
             {
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
@@ -1754,6 +1759,20 @@ private:
         if (s_.debug_hold.load()) {
             while (s_.debug_hold.load() && !s_.debug_step.exchange(false) && !s_.quit.load()) SDL_Delay(5);
             next_ = {}, perf_end_ = {};  // (the time paused is not a slow frame)
+        }
+        // Pause in this menu: the game waits here while the menu is open, its last picture drawn again with the menu
+        // over it (still inside on_frame, so the frame's pictures are the runtime's still).
+        // A state saved or loaded from the menu, or a save under way, lets the game run on to do it.
+        const auto hold = [this] {
+            return ntr::pad::menu_hold.load() && !s_.quit.load() && !s_.paused.load() && !save_slot_ && !load_slot_ &&
+                   !s_.state_save.load() && !s_.state_load.load() && !s_.restart.load();
+        };
+        if (hold() && have_last_) {
+            while (hold()) {
+                if (gl_) draw(last_, false);
+                SDL_Delay(gl_ ? 1 : 16);
+            }
+            next_ = {}, perf_end_ = {};
         }
     }
 
@@ -2984,6 +3003,7 @@ int main(int argc, char** argv) {
         shared.view = settings;
 #ifndef __ANDROID__
         shared.menu_open = menu.open;
+        ntr::pad::menu_hold = menu.open && settings.menu_pause;  // (the game waits: Pause in this menu)
         if (menu.open && shared.debug_hold.load()) shared.debug_hold = false;
         shared.menu = menu;
         shared.menu_flute_song = flute_song_pick;
@@ -3026,6 +3046,7 @@ int main(int argc, char** argv) {
         ms.rom_patched = rom_patched;
         ms.unpaced = ntr::pad::unpaced.load();
         ms.language = settings.language;
+        ms.menu_pause = settings.menu_pause;
         ms.europe = is_europe;
         ms.dev.on = dev;
         ms.dev_tab = settings.dev;
@@ -3102,6 +3123,7 @@ int main(int argc, char** argv) {
         settings.interp = ms.interp;
         settings.compute = ms.compute;
         settings.language = ms.language;
+        settings.menu_pause = ms.menu_pause;
         settings.dev = ms.dev_tab;
         if (const bool now = dev_arg || settings.dev; now != dev) {  // (INFO: Developer tab)
             dev = now;

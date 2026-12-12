@@ -92,6 +92,9 @@ final class MenuRows {
         add("game.lid", GAME, "", "Close and open the DS lid", ACTION,
                 "Back to the game with the DS shut for a moment and opened again, which puts it to sleep and wakes "
                         + "it. The Lid button on the touch screen does the same.");
+        add("game.menu_pause", GAME, MAIN, "", "Pause in this menu", TOGGLE,
+                "The game waits while this menu is open. Off: it keeps running behind the menu, so a change shows "
+                        + "live (the game still gets no buttons).", false, BOTH_GAMES, "");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
                         + "and open the sea chart; the triggers go and stop too, the right stick looks around. On the "

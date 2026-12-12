@@ -6,6 +6,7 @@ ph GAME main game.report action Report a bug
 ph GAME main game.quit action Quit the game
 ph GAME main game.language choice Language
 ph GAME main game.lid action Close and open the DS lid
+ph GAME main game.menu_pause toggle Pause in this menu
 ph GAME main ship.controls toggle Ship controller controls
 ph DISPLAY main display.screen choice Screen
 ph DISPLAY main display.fullscreen toggle Fullscreen
@@ -88,6 +89,7 @@ st GAME main game.report action Report a bug
 st GAME main game.quit action Quit the game
 st GAME main game.language choice Language
 st GAME main game.lid action Close and open the DS lid
+st GAME main game.menu_pause toggle Pause in this menu
 st GAME main train.controls toggle Train button controls
 st GAME main train.detent toggle Stop before reverse
 st GAME main train.queue toggle Choose switch ahead
