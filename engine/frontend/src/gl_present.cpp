@@ -29,12 +29,13 @@ const char* kVertex = R"(
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUV;
 uniform vec2 uView;
+uniform float uShift;
 out vec2 vUV;
 out vec2 vPos;
 void main() {
     vUV = aUV;
     vPos = aPos;
-    gl_Position = vec4(aPos.x / uView.x * 2.0 - 1.0, 1.0 - aPos.y / uView.y * 2.0, 0.0, 1.0);
+    gl_Position = vec4(aPos.x / uView.x * 2.0 - 1.0, 1.0 - (aPos.y + uShift) / uView.y * 2.0, 0.0, 1.0);
 }
 )";
 
@@ -56,6 +57,7 @@ uniform int uSwap;
 uniform vec4 uRect;
 uniform float uRadius;
 uniform float uBorder;
+uniform float uFade;
 void main() {
     if (uMode == 0) {
         vec3 c = texture(uTex, vec3(vUV, uLayer)).rgb;
@@ -75,6 +77,7 @@ void main() {
         oColor = vec4(c.rgb, c.a * uColor.a);
     }
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
+    oColor.a *= uFade;
 }
 )";
 
@@ -160,6 +163,8 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
     u_tex_ = glGetUniformLocation(program_, "uTex");
     u_font_ = glGetUniformLocation(program_, "uFont");
     u_swap_ = glGetUniformLocation(program_, "uSwap");
+    u_fade_ = glGetUniformLocation(program_, "uFade");
+    u_shift_ = glGetUniformLocation(program_, "uShift");
     u_rect_ = glGetUniformLocation(program_, "uRect");
     u_radius_ = glGetUniformLocation(program_, "uRadius");
     u_border_ = glGetUniformLocation(program_, "uBorder");
@@ -263,8 +268,15 @@ void GlPresenter::begin(int width, int height) {
     glUniform1i(u_font_, 1);
     glUniform1i(u_image_, 2);
     glUniform1i(u_swap_, 0);
+    ui_layer(1, 0);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+void GlPresenter::ui_layer(float alpha, float dy) {
+    shift_ = dy;
+    glUniform1f(u_fade_, std::clamp(alpha, 0.0f, 1.0f));
+    glUniform1f(u_shift_, dy);
 }
 
 void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1) {
@@ -656,7 +668,8 @@ void GlPresenter::clip(const Rect* where) {
     }
     // (window pixels, top down; the scissor counts from the bottom)
     const int x0 = std::max(0, int(std::floor(where->x))), x1 = std::min(width_, int(std::ceil(where->x + where->w)));
-    const int y0 = std::max(0, int(std::floor(where->y))), y1 = std::min(height_, int(std::ceil(where->y + where->h)));
+    const int y0 = std::max(0, int(std::floor(where->y + shift_)));
+    const int y1 = std::min(height_, int(std::ceil(where->y + shift_ + where->h)));
     glEnable(GL_SCISSOR_TEST);
     glScissor(x0, height_ - y1, std::max(0, x1 - x0), std::max(0, y1 - y0));
 }

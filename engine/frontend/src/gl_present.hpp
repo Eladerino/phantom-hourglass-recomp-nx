@@ -68,6 +68,9 @@ public:
     void ui_image(int slot, const Rect& where, float alpha = 1.0f);
     // A part of one (u0, v0)-(u1, v1), 0-1 across it: a cell of a picture of many (the trophy icons).
     void ui_image_part(int slot, const Rect& where, float u0, float v0, float u1, float v1, float alpha = 1.0f);
+    // All that is drawn from here on `alpha` as strong and `dy` pixels lower, until it is called again (1, 0: as it is;
+    // begin() sets that). The menu fading in.
+    void ui_layer(float alpha, float dy);
     void end();
     // How long the last end()'s swap took (ms): long when the GPU is behind (the frame timing log, perf_log.hpp).
     double last_swap_ms() const { return swap_ms_; }
@@ -117,7 +120,8 @@ private:
     mutable unsigned checked_frame_texture_ = 0;
     mutable bool checked_frame_texture_valid_ = true;
     int u_view_ = -1, u_mode_ = -1, u_layer_ = -1, u_color_ = -1, u_tex_ = -1, u_font_ = -1;
-    int u_swap_ = -1;
+    int u_swap_ = -1, u_fade_ = -1, u_shift_ = -1;
+    float shift_ = 0;  // (ui_layer's dy)
     int width_ = 1, height_ = 1;
     bool gpu_ok_ = false;
     int errors_logged_ = 0;

@@ -45,6 +45,10 @@ inline std::array<int, 4> menu_pad_face(SDL_Gamepad* pad) {
 // bar lit while the list moves). Whoever draws the menu owns it: the menu it draws is a fresh copy every time.
 // `{}`: the menu just opened.
 struct MenuMotion {
+    uint64_t opened_at = 0;     // when the menu opened (ms): it fades in
+    int body = -1;              // the tab and page shown, and when they came (0: with the menu): they fade in
+    uint64_t body_at = 0;
+    bool still = false;         // the system asks for less motion: all of it at once
     int where = -1;             // the tab and page it is for, and the window: another one, and everything is at once in place
     float win_w = 0, win_h = 0;
     ntr::Rect from, to;         // the focus band: where it set off, where it goes

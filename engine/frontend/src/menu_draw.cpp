@@ -7,6 +7,16 @@
 #include <cstdio>
 #include <cstring>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "gl_present.hpp"
 #include "menu_detail.hpp"
 #include "ui_text.hpp"
@@ -117,6 +127,23 @@ void focus_band(GlPresenter& gl, const ntr::Rect& b, float u) {
     gl.round_rect({b.x, b.y + 7 * u, 3 * u, b.h - 14 * u}, 1.5f * u, kBrass);
 }
 
+// The player asked the system for less motion (Windows: Settings, Accessibility, Visual effects, Animation effects off).
+bool less_motion() {
+#ifdef _WIN32
+    BOOL on = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) && !on;
+#else
+    return false;
+#endif
+}
+
+constexpr float kOpenMs = 120, kBodyMs = 100;  // the menu opening, a tab's rows coming
+// How far something that began at `at` is, 0 to 1, slowing as it arrives.
+float eased(uint64_t at, uint64_t now, float ms) {
+    const float t = now <= at ? 0.0f : std::min(1.0f, float(now - at) / ms);
+    return 1 - (1 - t) * (1 - t);
+}
+
 constexpr float kGlideMs = 80;         // the focus band, from row to row
 constexpr uint64_t kScrollLitMs = 500;  // the scroll bar stays lit this long after the list moved
 
@@ -124,7 +151,7 @@ constexpr uint64_t kScrollLitMs = 500;  // the scroll bar stays lit this long af
 ntr::Rect glide(MenuMotion* m, const ntr::Rect& to, uint64_t now) {
     if (!m) return to;
     const auto at = [&] {
-        const float t = std::clamp(float(now - m->band_at) / kGlideMs, 0.0f, 1.0f), k = 1 - (1 - t) * (1 - t);
+        const float k = eased(m->band_at, now, kGlideMs);
         return ntr::Rect{m->to.x, m->from.y + (m->to.y - m->from.y) * k, m->to.w, m->from.h + (m->to.h - m->from.h) * k};
     };
     if (m->to.w <= 0) m->from = m->to = to;  // (the first time here: at once)
@@ -226,16 +253,28 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     const ntr::Rect& p = g.panel;
     const uint32_t acc = accent(s);
     const MenuTab t = current();
+    float shown = 1, body = 1;  // (the menu, the tab's rows and help: how far they have come)
     if (motion) {
+        if (!motion->opened_at) motion->opened_at = std::max<uint64_t>(now_ms, 1), motion->still = less_motion();
+        if (motion->body != pin_key()) motion->body_at = motion->body < 0 ? 0 : now_ms, motion->body = pin_key();
         const int where = pin_key() * 4 + (t == MenuTab::Trophies ? ach_filter : 0);
         if (motion->where != where || motion->win_w != win_w || motion->win_h != win_h) {
-            *motion = {};
             motion->where = where, motion->win_w = win_w, motion->win_h = win_h;
+            motion->from = motion->to = {}, motion->band_at = 0;
+            motion->scroll = -1, motion->scroll_at = 0;
+        }
+        if (!motion->still) {
+            shown = eased(motion->opened_at, now_ms, kOpenMs);
+            if (motion->body_at) body = eased(motion->body_at, now_ms, kBodyMs);
         }
     }
+    MenuMotion* const moves = motion && !motion->still ? motion : nullptr;  // (what the focus band glides by)
 
-    // The panel over the game.
+    // The panel over the game: it fades in, rising a little.
+    const float rise = std::round((1 - shown) * 8 * u);
+    gl.ui_layer(shown, 0);
     gl.fill({0, 0, win_w, win_h}, kScrim);
+    gl.ui_layer(shown, rise);
     gl.round_rect(p, g.narrow ? 0 : 14 * u, kPanel);
     if (!g.narrow) gl.round_rect(p, 14 * u, kEdge, 1 * u);
 
@@ -272,6 +311,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     // The two panes.
     gl.round_rect(g.rows, 10 * u, kRowsBg);
     gl.round_rect(g.help, 10 * u, kHelpBg);
+    gl.ui_layer(shown * body, rise);
 
     std::string help_title, help_body, help_reason, help_badge;
     Applies help_applies = Applies::Nothing;
@@ -372,7 +412,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             const auto items = filtered(snap, ach_filter);
             const int n = int(items.size());
             for (size_t k = 0; k < g.ach_items.size(); k++)  // (the row chosen: under all of them, as it moves)
-                if (g.ach_index[k] == ach_focus) focus_band(gl, glide(motion, g.ach_items[k], now_ms), u);
+                if (g.ach_index[k] == ach_focus) focus_band(gl, glide(moves, g.ach_items[k], now_ms), u);
             for (size_t k = 0; k < g.ach_items.size(); k++) {
                 const ntr::Rect& b = g.ach_items[k];
                 const AchievementView& av = *items[size_t(g.ach_index[k])];
@@ -404,7 +444,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         // ---- the setting tabs' rows
         gl.clip(&g.rows);
         if (g.focus >= 0 && g.boxes[size_t(g.focus)].visible) {  // (the row chosen: under all of them, as it moves)
-            const ntr::Rect band = glide(motion, g.boxes[size_t(g.focus)].band, now_ms);
+            const ntr::Rect band = glide(moves, g.boxes[size_t(g.focus)].band, now_ms);
             focus_band(gl, band, u);
             const ntr::Rect mark{band.x + 5 * u, band.y + (kRowH / 2 - 12) * u, 34 * u, 24 * u};
             if (a.has(kArtCursor)) art(gl, a, kArtCursor, mark);
@@ -582,6 +622,8 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         gl.ui_text(hx, fy, 14 * u, ui_fit(14 * u, hw, menu_tab_intro(t)), kMuted);
     }
 
+    gl.ui_layer(shown, rise);
+
     // ---- the footer
     gl.fill({p.x + 14 * u, g.footer.y, p.w - 28 * u, 1 * u}, kEdge);
     for (size_t i = 0; i < g.hints.size(); i++) {
@@ -629,6 +671,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, 15 * u, labels[k], on ? (k == 1 ? kInk : kText) : c, 1);
         }
     }
+    gl.ui_layer(1, 0);
 }
 
 }  // namespace ntr
