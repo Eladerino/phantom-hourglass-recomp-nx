@@ -176,11 +176,7 @@ final class GameMenu {
 
     // ---- the header, the tabs, the footer ---------------------------------------------------------------------------
 
-    private String gameTitle() {
-        if (ph) return "PHANTOM HOURGLASS";
-        if (st) return "SPIRIT TRACKS";
-        return cfg.shortTitle.toUpperCase(Locale.US);
-    }
+    private String gameTitle() { return cfg.shortTitle.toUpperCase(Locale.US); }  // (the game's own name, its config)
 
     private View header() {
         final LinearLayout head = new LinearLayout(activity);

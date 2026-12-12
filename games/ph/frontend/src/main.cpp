@@ -109,11 +109,11 @@
 #include "ph_aim.hpp"
 #include "ph_boat.hpp"
 #include "ph_pad_hooks.hpp"
+#include "rom_art.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
 #include "menu.hpp"
 #include "minimap_draw.hpp"
-#include "rom_art.hpp"
 #ifdef PH_PC_SETUP
 #include <thread>
 
