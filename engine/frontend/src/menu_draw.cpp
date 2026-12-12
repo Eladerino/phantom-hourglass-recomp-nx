@@ -143,6 +143,72 @@ void toggle(GlPresenter& gl, const ntr::Rect& b, bool on, bool usable, uint32_t 
     gl.ui_text(track.x - 8 * u, b.y + b.h / 2, 13 * u, on ? "ON" : "OFF", !usable ? kDisabled : on ? acc : kMuted, 2);
 }
 
+// A trophy's picture in `box` (square): the player's icon if there is one (its locked look, or faded), at a whole
+// number of times its own size where that nearly fills the box; else a plain medal of our own, with its number.
+void trophy_picture(GlPresenter& gl, const MenuArt& a, const AchievementView& av, const ntr::Rect& box, float u) {
+    const int lock_cell = av.unlocked ? -1 : a.trophy_icon(av.number, true);
+    const int cell = lock_cell >= 0 ? lock_cell : a.trophy_icon(av.number, false);
+    if (cell < 0 || a.trophy_cols <= 0 || a.trophy_rows <= 0) {
+        const ntr::Rect disc{std::round(box.x), std::round(box.y), std::round(box.w), std::round(box.w)};  // (a round edge)
+        gl.round_rect(disc, disc.w / 2, av.unlocked ? kBrass : kChip);
+        gl.round_rect(disc, disc.w / 2, av.unlocked ? kText : kEdge, std::max(1.5f * u, box.w / 40));
+        gl.ui_text(box.x + box.w / 2, box.y + box.h / 2, box.w * 0.38f, std::to_string(av.number), av.unlocked ? kInk : kMuted, 1);
+        return;
+    }
+    constexpr float kCell = float(MenuArt::kTrophyCell);
+    const float whole = std::floor(box.w / kCell) * kCell;
+    const bool sharp = whole >= box.w * 0.8f;
+    const float size = sharp ? whole : std::round(box.w);
+    const ntr::Rect r{std::round(box.x + (box.w - size) / 2), std::round(box.y + (box.h - size) / 2), size, size};
+    // (smoothed: half a pixel in from the cell's edges, so the next cell's never show)
+    const float in = sharp ? 0 : 0.5f / kCell, cu = 1.0f / float(a.trophy_cols), cv = 1.0f / float(a.trophy_rows);
+    const float cx = float(cell % a.trophy_cols), cy = float(cell / a.trophy_cols);
+    gl.ui_image_part(MenuArt::kArtTrophyIcons, r, (cx + in) * cu, (cy + in) * cv, (cx + 1 - in) * cu, (cy + 1 - in) * cv,
+                     av.unlocked || lock_cell >= 0 ? 1.0f : 0.35f);
+}
+
+// A bar `part` full.
+void progress_bar(GlPresenter& gl, const ntr::Rect& b, float part, uint32_t c) {
+    gl.round_rect(b, b.h / 2, kChip);
+    part = std::clamp(part, 0.0f, 1.0f);
+    if (part > 0) gl.round_rect({b.x, b.y, std::max(b.h, b.w * part), b.h}, b.h / 2, c);
+}
+
+float progress_of(const AchievementView& av) { return float(av.progress_cur) / float(std::max(1, av.progress_max)); }
+
+// The help pane for a trophy: its picture large (at the side in a low pane), its name, what it asks for, how far it is;
+// at the foot whether it is unlocked, and its points.
+void trophy_help(GlPresenter& gl, const MenuArt& a, const AchievementView& av, const ntr::Rect& p, uint32_t acc, float u) {
+    float x = p.x + 20 * u, w = p.w - 40 * u, y;
+    const float foot = p.y + p.h - 44 * u;
+    if (p.h < 340 * u) {
+        const float size = std::min(64 * u, foot - p.y - 24 * u);
+        trophy_picture(gl, a, av, {x, p.y + 14 * u, size, size}, u);
+        x += size + 16 * u, w -= size + 16 * u, y = p.y + 28 * u;
+    } else {
+        trophy_picture(gl, a, av, {p.x + (p.w - 128 * u) / 2, p.y + 22 * u, 128 * u, 128 * u}, u);
+        y = p.y + 180 * u;
+    }
+    for (const std::string& l : ui_wrap(22 * u, w, av.title)) gl.ui_text(x, y, 22 * u, l, kBrass), y += 28 * u;
+    y += 2 * u;
+    const bool counts = av.progress_max > 0;
+    const float bottom = foot - (counts ? 46 : 12) * u;
+    for (const std::string& l : ui_wrap(16 * u, w, av.description)) {
+        if (y > bottom) break;
+        gl.ui_text(x, y, 16 * u, l, kHelpText), y += 23 * u;
+    }
+    if (counts && y <= bottom + 8 * u) {
+        progress_bar(gl, {x, y, w, 6 * u}, progress_of(av), acc);
+        gl.ui_text(x, y + 22 * u, 14 * u, std::to_string(av.progress_cur) + " of " + std::to_string(av.progress_max), kMuted);
+    }
+    gl.fill({p.x + 20 * u, foot, p.w - 40 * u, 1 * u}, kEdge);
+    const float fy = foot + 22 * u, right = p.x + p.w - 20 * u;
+    gl.ui_text(p.x + 20 * u, fy, 15 * u, av.unlocked ? "Unlocked" : "Locked", av.unlocked ? kBrass : kMuted);
+    const std::string points = av.points == 1 ? " point" : " points";
+    gl.ui_text(right, fy, 15 * u, points, kMuted, 2);
+    gl.ui_text(right - ui_text_width(15 * u, points), fy, 15 * u, std::to_string(av.points), kText, 2);
+}
+
 // Why a row can't be used, as the help pane says it: "Not available: needs the GPU renderer."
 std::string not_available(const std::string& reason) {
     std::string r = reason;
@@ -210,6 +276,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     std::string help_title, help_body, help_reason, help_badge;
     Applies help_applies = Applies::Nothing;
     Kept help_kept = Kept::Nothing;
+    const AchievementView* trophy_shown = nullptr;  // (Trophies: the help pane is this trophy's)
 
     if (t == MenuTab::States) {
         // ---- States
@@ -263,23 +330,26 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             help_title = "Trophies";
             help_body = "This game has no trophies yet.";
         } else {
-            char sum[128];
-            std::snprintf(sum, sizeof sum, "%d of %d unlocked   %d of %d points", snap.unlocked_count, snap.total_count,
-                          snap.unlocked_points, snap.total_points);
-            gl.ui_text(g.ach_summary.x, g.ach_summary.y + g.ach_summary.h / 2, 15 * u, sum, kBrass);
-            gl.round_rect(g.ach_bar, 3 * u, kChip);
-            if (snap.unlocked_count > 0)
-                gl.round_rect({g.ach_bar.x, g.ach_bar.y, g.ach_bar.w * float(snap.unlocked_count) / float(snap.total_count),
-                               g.ach_bar.h}, 3 * u, kBrass);
-            const int locked = std::max(0, snap.total_count - snap.unlocked_count);
-            const std::string names[3] = {"All " + std::to_string(snap.total_count),
-                                          "Unlocked " + std::to_string(snap.unlocked_count),
-                                          "Locked " + std::to_string(locked)};
+            // (the totals: three sizes on one line)
+            const auto words = summary_words(snap);
+            float sx = g.ach_summary.x;
+            const float sy = g.ach_summary.y + g.ach_summary.h / 2;
+            sx += gl.ui_text(sx, sy, 40 * u, words[0], kText) + 8 * u;
+            sx += gl.ui_text(sx, sy + 6 * u, 20 * u, words[1], kMuted) + 14 * u;
+            gl.ui_text(sx, sy + 7 * u, 16 * u, words[2], kBrass);
+            progress_bar(gl, g.ach_bar, float(snap.unlocked_count) / float(snap.total_count), kBrass);
+            // (the filters, and the button that goes through them)
+            const ntr::Rect& fb = g.ach_filter_bar;
+            gl.round_rect(fb, 10 * u, kChip);
+            glyph(gl, "X", pad_hints, s, fb.x + 4 * u, fb.y + fb.h / 2, u);
+            const auto names = filter_names(snap);
             for (int f = 0; f < 3; f++) {
                 const ntr::Rect& b = g.ach_filters[f];
-                gl.round_rect(b, 8 * u, ach_filter == f ? kTabBg : kChip);
-                if (ach_filter == f) gl.round_rect(b, 8 * u, kBrass, 1.5f * u);
-                gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, 14 * u, names[f], ach_filter == f ? kText : kMuted, 1);
+                if (ach_filter == f) {  // (a brass edge showing under it)
+                    gl.round_rect(b, 7 * u, kBrass);
+                    gl.round_rect({b.x, b.y, b.w, b.h - 2 * u}, 7 * u, kSelection);
+                }
+                gl.ui_text(b.x + b.w / 2, b.y + b.h / 2 - 1 * u, 14 * u, names[size_t(f)], ach_filter == f ? kText : kMuted, 1);
             }
             const auto items = filtered(snap, ach_filter);
             const int n = int(items.size());
@@ -287,95 +357,29 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                 if (g.ach_index[k] == ach_focus) focus_band(gl, glide(motion, g.ach_items[k], now_ms), u);
             for (size_t k = 0; k < g.ach_items.size(); k++) {
                 const ntr::Rect& b = g.ach_items[k];
-                const int idx = g.ach_index[k];
-                const bool on = idx == ach_focus;
-                if (idx == n) {  // Reset
-                    const bool can = snap.unlocked_count > 0;
-                    gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "Reset trophies", can ? kDanger : kDisabled);
-                    if (on) {
-                        help_title = "Reset trophies";
-                        help_body = "Locks every trophy again, on this device. It asks first.";
-                        if (!can) help_reason = "No trophy is unlocked yet.";
-                    }
-                    continue;
-                }
-                if (idx == n + 1) {  // the icons' key
-                    gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "RetroAchievements key",
-                               s.trophy_icons_ok ? kText : kDisabled);
-                    gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 14 * u, s.trophy_key ? "Saved" : "Paste", s.trophy_key ? kBrass : kMuted, 2);
-                    if (on) {
-                        help_title = "RetroAchievements key";
-                        help_body = "For the trophy icons: copy your Web API key (retroachievements.org, signed in: "
-                                    "Settings, Keys), then choose this to paste it. It stays in this computer's settings "
-                                    "file and is only sent to RetroAchievements.";
-                        if (!s.trophy_icons_ok) help_reason = "Not on this system yet.";
-                    }
-                    continue;
-                }
-                if (idx == n + 2) {  // the icons' download
-                    const bool can = s.trophy_icons_ok && s.trophy_key && s.icons_state != 1;
-                    std::string state;
-                    if (s.icons_state == 1) state = std::to_string(s.icons_done) + " / " + std::to_string(s.icons_total);
-                    else if (s.icons_state == 2) state = "Done";
-                    else if (s.icons_state >= 3) state = "Failed";
-                    gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "Download trophy icons", can ? kText : kDisabled);
-                    if (!state.empty()) gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 14 * u, state, s.icons_state == 2 ? kBrass : kMuted, 2);
-                    if (on) {
-                        help_title = "Download trophy icons";
-                        help_body = "Downloads each trophy's badge from RetroAchievements with your key, once, into the "
-                                    "trophy-icons folder in this game's data folder. The badges belong to their makers and "
-                                    "stay on this computer. Without them the list shows plain icons.";
-                        if (s.icons_state == 2)
-                            help_body += "\n\nDone" + (s.icons_missing ? " (" + std::to_string(s.icons_missing) +
-                                                                            " without a badge)" : std::string()) +
-                                         ". Shown the next time the game starts.";
-                        else if (s.icons_state == 3) help_body += "\n\nNo key saved, or it isn't a key.";
-                        else if (s.icons_state == 4) help_body += "\n\nRetroAchievements refused the key.";
-                        else if (s.icons_state == 5) help_body += "\n\nCould not reach RetroAchievements.";
-                        if (!s.trophy_icons_ok) help_reason = "Not on this system yet.";
-                        else if (!s.trophy_key) help_reason = "Paste your RetroAchievements key first (above).";
-                    }
-                    continue;
-                }
-                const AchievementView& av = *items[size_t(idx)];
-                // (the player's icon, when there is one: its locked look, or faded; else a dot)
-                const int lock_cell = av.unlocked ? -1 : a.trophy_icon(av.number, true);
-                const int cell = lock_cell >= 0 ? lock_cell : a.trophy_icon(av.number, false);
-                if (cell >= 0 && a.trophy_cols > 0 && a.trophy_rows > 0) {
-                    const float is = 28 * u, cu = 1.0f / float(a.trophy_cols), cv = 1.0f / float(a.trophy_rows);
-                    const float cx = float(cell % a.trophy_cols), cy = float(cell / a.trophy_cols);
-                    gl.ui_image_part(MenuArt::kArtTrophyIcons, {b.x + 3 * u, b.y + (b.h - is) / 2, is, is}, cx * cu,
-                                     cy * cv, (cx + 1) * cu, (cy + 1) * cv, av.unlocked || lock_cell >= 0 ? 1.0f : 0.35f);
-                } else {  // (a plain medal of our own, with its number)
-                    const float is = 24 * u;
-                    const ntr::Rect m{b.x + 5 * u, b.y + (b.h - is) / 2, is, is};
-                    gl.round_rect(m, is / 2, av.unlocked ? kBrass : kChip);
-                    gl.round_rect(m, is / 2, av.unlocked ? kText : kEdge, 1.5f * u);
-                    gl.ui_text(m.x + is / 2, m.y + is / 2, 11 * u, std::to_string(av.number), av.unlocked ? kInk : kMuted, 1);
-                }
-                const std::string pts = std::to_string(av.points) + " pts";
-                const float pw = ui_text_width(14 * u, pts);
-                gl.ui_text(b.x + 34 * u, b.y + b.h / 2 - (av.progress_max > 0 ? 5 : 0) * u, 16 * u,
-                           ui_fit(16 * u, b.w - 34 * u - pw - 24 * u, av.title), av.unlocked ? kText : kHelpText);
-                gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 14 * u, pts, av.unlocked ? kBrass : kMuted, 2);
-                if (av.progress_max > 0) {
-                    const ntr::Rect bar{b.x + 34 * u, b.y + b.h - 11 * u, b.w - 34 * u - pw - 24 * u, 4 * u};
-                    gl.round_rect(bar, 2 * u, kChip);
-                    const float f = std::clamp(float(av.progress_cur) / float(av.progress_max), 0.0f, 1.0f);
-                    if (f > 0) gl.round_rect({bar.x, bar.y, bar.w * f, bar.h}, 2 * u, av.unlocked ? kBrass : acc);
-                }
-                if (on) {
-                    help_title = av.title;
-                    help_body = av.description;
-                    if (av.progress_max > 0)
-                        help_body += "\n\nProgress: " + std::to_string(av.progress_cur) + " of " + std::to_string(av.progress_max);
-                    help_body += std::string("\n\n") + (av.unlocked ? "Unlocked. " : "Locked. ") + std::to_string(av.points) +
-                                 " points.";
-                }
+                const AchievementView& av = *items[size_t(g.ach_index[k])];
+                trophy_picture(gl, a, av, {b.x + 12 * u, b.y + (b.h - 48 * u) / 2, 48 * u, 48 * u}, u);
+                const std::string pts = std::to_string(av.points) + (av.points == 1 ? " pt" : " pts");
+                const float pw = ui_text_width(14 * u, pts) + 18 * u;
+                const ntr::Rect pill{b.x + b.w - 12 * u - pw, b.y + (b.h - 26 * u) / 2, pw, 26 * u};
+                gl.round_rect(pill, pill.h / 2, av.unlocked ? kBrass : kChip);
+                gl.ui_text(pill.x + pw / 2, pill.y + pill.h / 2, 14 * u, pts, av.unlocked ? kInk : kMuted, 1);
+                const bool counts = av.progress_max > 0;
+                const float tx = b.x + 74 * u, tw = pill.x - 14 * u - tx, up = counts ? 5 * u : 0;
+                gl.ui_text(tx, b.y + 21 * u - up, 18 * u, ui_fit(18 * u, tw, av.title), av.unlocked ? kText : kHelpText);
+                gl.ui_text(tx, b.y + 43 * u - up, 14 * u, ui_fit(14 * u, tw, av.description), kMuted);
+                if (counts) progress_bar(gl, {tx, b.y + b.h - 10 * u, tw * 0.7f, 4 * u}, progress_of(av), acc);
+            }
+            if (popup == kPopupTrophies) {  // (Icons & reset open: what the entry chosen does)
+                const std::vector<PopupEntry> e = trophy_entries(s);
+                const PopupEntry& x = e[size_t(std::clamp(popup_pick, 0, int(e.size()) - 1))];
+                help_title = x.label, help_body = x.help, help_reason = x.reason;
+            } else if (ach_focus >= 0 && ach_focus < n) {
+                trophy_shown = items[size_t(ach_focus)];
             }
             if (n == 0) {
-                gl.ui_text(g.rows.x + g.rows.w / 2, g.rows.y + g.rows.h / 2 + 30 * u, 15 * u,
-                           ach_filter == 1 ? "No trophies unlocked yet." : "Every trophy is unlocked.", kMuted, 1);
+                gl.ui_text(g.rows.x + g.rows.w / 2, g.ach_list.y + g.ach_list.h / 2, 15 * u,
+                           ach_filter == 2 ? "No trophies unlocked yet." : "Every trophy is unlocked.", kMuted, 1);
             }
         }
     } else {
@@ -492,13 +496,14 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         if (g.more_above) arrow(gl, g.rows.x + g.rows.w / 2, g.rows.y + 11 * u, 5 * u, 0, kMuted);
         if (g.more_below) arrow(gl, g.rows.x + g.rows.w / 2, g.rows.y + g.rows.h - 11 * u, 5 * u, 1, kMuted);
     }
-    if (t == MenuTab::Trophies && (g.more_above || g.more_below)) {
+    if (t == MenuTab::Trophies && !g.ach_items.empty()) {
         if (g.more_above) arrow(gl, g.rows.x + g.rows.w - 16 * u, g.ach_items.front().y - 8 * u, 5 * u, 0, kMuted);
         if (g.more_below) arrow(gl, g.rows.x + g.rows.w - 16 * u, g.rows.y + g.rows.h - 6 * u, 5 * u, 1, kMuted);
     }
 
     if (t != MenuTab::States && (g.more_above || g.more_below)) {  // the scroll bar, at the pane's right edge
-        const ntr::Rect track{g.rows.x + g.rows.w - 6 * u, g.rows.y + 10 * u, 4 * u, g.rows.h - 20 * u};
+        const ntr::Rect in = t == MenuTab::Trophies ? g.ach_list : ntr::Rect{g.rows.x, g.rows.y + 10 * u, g.rows.w, g.rows.h - 20 * u};
+        const ntr::Rect track{g.rows.x + g.rows.w - 6 * u, in.y, 4 * u, in.h};
         const float h = std::max(24 * u, track.h * std::min(1.0f, g.scroll_view / g.scroll_total));
         const float y = track.y + (track.h - h) * std::clamp(g.scroll_at / (g.scroll_total - g.scroll_view), 0.0f, 1.0f);
         if (motion && motion->scroll != g.scroll_at) {
@@ -511,7 +516,9 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     }
 
     // ---- the help pane: what the chosen row does
-    if (t != MenuTab::States) {
+    if (trophy_shown) {
+        trophy_help(gl, a, *trophy_shown, g.help, acc, u);
+    } else if (t != MenuTab::States) {
         const float hx = g.help.x + 20 * u, hw = g.help.w - 40 * u;
         float y = g.help.y + 30 * u;
         if (capture >= 0) {
@@ -577,7 +584,8 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             const ntr::Rect& b = g.popup_items[i];
             if (int(i) == popup_pick) focus_band(gl, b, u);
             if (e[i].chosen) gl.round_rect({b.x + 12 * u, b.y + b.h / 2 - 4 * u, 8 * u, 8 * u}, 4 * u, acc);
-            gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 15 * u, e[i].label, e[i].enabled ? kText : kDisabled);
+            gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 15 * u, e[i].label, !e[i].enabled ? kDisabled : e[i].danger ? kDanger : kText);
+            if (!e[i].note.empty()) gl.ui_text(b.x + b.w - 14 * u, b.y + b.h / 2, 14 * u, e[i].note, kMuted, 2);
         }
     }
 

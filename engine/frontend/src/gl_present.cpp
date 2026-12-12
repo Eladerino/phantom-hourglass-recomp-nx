@@ -790,8 +790,11 @@ void GlPresenter::ui_image_part(int slot, const Rect& where, float u0, float v0,
     if (slot < 0 || slot >= kUiImages || !ui_image_tex_[slot]) return;
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, ui_image_tex_[slot]);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    // (at its own size or a whole number of times larger, its pixels stay sharp; else smooth)
+    const float times = where.w / std::max(1.0f, (u1 - u0) * float(ui_image_w_[slot]));
+    const GLint filter = times > 0.99f && std::abs(times - std::round(times)) < 0.01f ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(u_mode_, 4);
     set_color(u_color_, (uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24) | 0xFFFFFF);

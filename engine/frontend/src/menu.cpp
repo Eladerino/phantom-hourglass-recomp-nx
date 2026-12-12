@@ -184,22 +184,35 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         for (int i = 0; i < 3; i++) g.state_buttons[i] = {g.help.x + 20 * u + float(i) * (bw + 8 * u), by, bw, 34 * u};
     }
 
-    // ---- Trophies: the totals, the filters, the list
+    // ---- Trophies: the totals and the filters (side by side, or one under the other), the list
     if (t == MenuTab::Trophies && s.achievements.total_count > 0) {
-        const float inset = 12 * u;
-        g.ach_summary = {g.rows.x + inset, g.rows.y + inset, g.rows.w - 2 * inset, 24 * u};
-        g.ach_bar = {g.ach_summary.x, g.ach_summary.y + 30 * u, g.ach_summary.w, 6 * u};
-        const float fy = g.ach_bar.y + 16 * u, fw = (g.ach_summary.w - 16 * u) / 3;
-        for (int i = 0; i < 3; i++) g.ach_filters[i] = {g.ach_summary.x + float(i) * (fw + 8 * u), fy, fw, 30 * u};
-        const float list_top = fy + 42 * u, list_bottom = g.rows.y + g.rows.h - inset;
-        const auto items = filtered(s.achievements, ach_filter);
-        const int n = int(items.size()) + kTrophyExtras;  // (and Reset, the key, the download)
-        const float item_h = 44 * u, step = item_h + 4 * u;
+        const float inset = 14 * u, x0 = g.rows.x + inset, w = g.rows.w - 2 * inset;
+        const auto words = summary_words(s.achievements);
+        const float sum_w = ui_text_width(40 * u, words[0]) + ui_text_width(20 * u, words[1]) + ui_text_width(16 * u, words[2]) + 22 * u;
+        const auto names = filter_names(s.achievements);
+        const float sign = std::max(kGlyphH * u, ui_text_width(kGlyphPx * u, key_word("X", pad_hints, s)) + 14 * u);
+        float bar_w = 4 * u + sign + 6 * u + 3 * u;
+        for (const std::string& n : names) bar_w += ui_text_width(14 * u, n) + 24 * u;
+        const float line = 36 * u;
+        g.ach_summary = {x0, g.rows.y + inset, std::min(sum_w, w), line};
+        const bool beside = sum_w + 16 * u + bar_w <= w;
+        g.ach_filter_bar = {beside ? x0 + w - bar_w : x0, beside ? g.ach_summary.y : g.ach_summary.y + line + 8 * u, bar_w, line};
+        float fx = g.ach_filter_bar.x + 4 * u + sign + 6 * u;
+        for (int i = 0; i < 3; i++) {
+            const float fw = ui_text_width(14 * u, names[size_t(i)]) + 24 * u;
+            g.ach_filters[i] = {fx, g.ach_filter_bar.y + 3 * u, fw, line - 6 * u};
+            fx += fw;
+        }
+        g.ach_bar = {x0, g.ach_filter_bar.y + line + 10 * u, w, 8 * u};
+        const float list_top = g.ach_bar.y + g.ach_bar.h + 12 * u, list_bottom = g.rows.y + g.rows.h - 12 * u;
+        g.ach_list = {x0, list_top, w, std::max(0.0f, list_bottom - list_top)};
+        const int n = int(filtered(s.achievements, ach_filter).size());
+        const float item_h = 62 * u, step = item_h + 4 * u;
         const int fit = std::max(1, int((list_bottom - list_top + 4 * u) / step));
         const int anchor = ach_scroll_pin >= 0 && pin_where == pin_key() ? ach_scroll_pin : ach_focus;
         const int first = std::clamp(anchor - fit / 2, 0, std::max(0, n - fit));
         for (int i = first; i < n && i < first + fit; i++) {
-            g.ach_items.push_back({g.ach_summary.x, list_top + float(i - first) * step, g.ach_summary.w, item_h});
+            g.ach_items.push_back({x0, list_top + float(i - first) * step, w, item_h});
             g.ach_index.push_back(i);
         }
         g.more_above = first > 0, g.more_below = first + fit < n;
@@ -210,7 +223,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
     if (popup >= 0) {
         const std::vector<PopupEntry> e = popup_entries(*this, s, g.rows_data);
         float w = 220 * u;
-        for (const PopupEntry& x : e) w = std::max(w, ui_text_width(15 * u, x.label) + 64 * u);
+        for (const PopupEntry& x : e)
+            w = std::max(w, ui_text_width(15 * u, x.label) + (x.note.empty() ? 0 : ui_text_width(14 * u, x.note) + 8 * u) + 64 * u);
         const float ih = 34 * u, h = float(e.size()) * ih + 12 * u;
         ntr::Rect anchor = g.rows;
         if (popup == kPopupSlot) anchor = g.state_buttons[0];
@@ -220,6 +234,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         float x = std::clamp(anchor.x + anchor.w - w, p.x + 8 * u, p.x + p.w - w - 8 * u);
         float y = anchor.y + anchor.h + 4 * u;
         if (y + h > p.y + p.h - 8 * u) y = std::max(p.y + 8 * u, anchor.y - h - 4 * u);
+        if (popup == kPopupTrophies) x = g.rows.x + 14 * u, y = std::max(p.y + 8 * u, g.footer.y - h - 8 * u);  // (over its hint)
         g.popup = {x, y, w, h};
         for (size_t i = 0; i < e.size(); i++) g.popup_items.push_back({x + 6 * u, y + 6 * u + float(i) * ih, w - 12 * u, ih});
     }
@@ -264,7 +279,10 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
                 h.push_back({{"X"}, "Save", SDL_SCANCODE_S});
                 h.push_back({{"Y"}, "Load", SDL_SCANCODE_L});
             } else if (t == MenuTab::Trophies) {
-                if (s.achievements.total_count > 0) h.push_back({{"LEFTRIGHT"}, "Filter", {}});
+                if (s.achievements.total_count > 0) {
+                    h.push_back({{"X"}, "Filter", SDL_SCANCODE_S});
+                    h.push_back({{"SELECT"}, "Icons & reset", SDL_SCANCODE_DELETE});
+                }
             } else if (row && row->focusable()) {
                 switch (row->kind) {
                     case RowKind::Toggle: h.push_back({{"A"}, "Switch", SDL_SCANCODE_RETURN}); break;
@@ -472,6 +490,14 @@ MenuResult Menu::pick_popup(int entry, MenuState& s) {
     const std::vector<MenuRow> r = rows(s);
     const std::vector<PopupEntry> e = popup_entries(*this, s, r);
     const int id = popup;
+    if (id == kPopupTrophies) {  // (stays open: it shows the key saved, and how far the download is; Reset asks)
+        if (entry < 0 || entry >= int(e.size()) || !e[size_t(entry)].enabled) return MenuResult::None;
+        popup_pick = entry;
+        if (entry == 0) return MenuResult::TrophyIcons;
+        if (entry == 1) return MenuResult::TrophyKey;
+        popup = -1, modal = kAskResetTrophies, modal_pick = 0;
+        return MenuResult::None;
+    }
     popup = -1;
     if (entry < 0 || entry >= int(e.size()) || !e[size_t(entry)].enabled) return MenuResult::None;
     const int c = e[size_t(entry)].choice;
@@ -536,22 +562,22 @@ MenuResult Menu::states_key(SDL_Scancode key, MenuState& s) {
 
 MenuResult Menu::trophies_key(SDL_Scancode key, MenuState& s) {
     if (s.achievements.total_count == 0) return MenuResult::None;  // ("Coming soon")
-    const int n = int(filtered(s.achievements, ach_filter).size());  // (Reset; then the key, the download)
-    const int last = n + kTrophyExtras - 1;
-    const bool enter = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE;
-    if (enter && ach_focus == n + 1) return s.trophy_icons_ok ? MenuResult::TrophyKey : MenuResult::None;
-    if (enter && ach_focus == n + 2)
-        return s.trophy_icons_ok && s.trophy_key && s.icons_state != 1 ? MenuResult::TrophyIcons : MenuResult::None;
-    if (key == SDL_SCANCODE_UP) ach_focus = std::max(0, ach_focus - 1);
-    else if (key == SDL_SCANCODE_DOWN) ach_focus = std::min(last, ach_focus + 1);
+    if (key == SDL_SCANCODE_DELETE) {  // (Select: Icons & reset)
+        popup = kPopupTrophies, popup_pick = 0;
+        const std::vector<PopupEntry> e = trophy_entries(s);
+        while (popup_pick + 1 < int(e.size()) && !e[size_t(popup_pick)].enabled) popup_pick++;
+        if (!e[size_t(popup_pick)].enabled) popup_pick = 0;
+        return MenuResult::None;
+    }
+    const int last = std::max(0, int(filtered(s.achievements, ach_filter).size()) - 1);
+    if (key == SDL_SCANCODE_UP) ach_focus--;
+    else if (key == SDL_SCANCODE_DOWN) ach_focus++;
     else if (key == SDL_SCANCODE_HOME) ach_focus = 0;
     else if (key == SDL_SCANCODE_END) ach_focus = last;
-    else if (key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) {
+    else if (key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT || key == SDL_SCANCODE_S) {  // (S: X)
         ach_filter = (ach_filter + (key == SDL_SCANCODE_LEFT ? 2 : 1)) % 3;
         ach_focus = 0;
-    } else if ((key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE) && ach_focus == n &&
-               s.achievements.unlocked_count > 0) {
-        modal = kAskResetTrophies, modal_pick = 0;
+        return MenuResult::None;
     }
     ach_focus = std::clamp(ach_focus, 0, last);
     return MenuResult::None;
@@ -584,14 +610,14 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
             const int dir = key == SDL_SCANCODE_UP ? -1 : 1;
             for (int k = 1; k <= n; k++) {
                 const int i = ((popup_pick + dir * k) % n + n) % n;
-                if (e[size_t(i)].enabled) {
+                if (e[size_t(i)].enabled || popup == kPopupTrophies) {  // (there the help pane says why not)
                     popup_pick = i;
                     break;
                 }
             }
         } else if (enter) {
             return pick_popup(popup_pick, s);
-        } else if (esc) {
+        } else if (esc || (popup == kPopupTrophies && key == SDL_SCANCODE_DELETE)) {
             popup = -1;
         }
         return MenuResult::None;
@@ -659,7 +685,7 @@ void Menu::wheel(float delta_y, const MenuState& s) {
     if (popup >= 0) return;
     const bool pinned = pin_where == pin_key();
     if (on_tab(MenuTab::Trophies)) {
-        const int last = int(filtered(s.achievements, ach_filter).size()) + kTrophyExtras - 1;
+        const int last = std::max(0, int(filtered(s.achievements, ach_filter).size()) - 1);
         ach_focus = std::clamp(ach_focus + dir, 0, last);
         if (pinned && ach_scroll_pin >= 0) ach_scroll_pin = std::clamp(ach_scroll_pin + dir, 0, last);  // (scrolls a row)
         return;
@@ -774,10 +800,7 @@ MenuResult Menu::click_at(float x, float y, float win_w, float win_h, float ui, 
         for (int i = 0; i < 3; i++)
             if (g.ach_filters[i].contains(x, y)) ach_filter = i, ach_focus = 0, unpin();
         for (size_t i = 0; i < g.ach_items.size(); i++)
-            if (g.ach_items[i].contains(x, y)) {
-                ach_focus = g.ach_index[i];
-                return key(SDL_SCANCODE_RETURN, s);
-            }
+            if (g.ach_items[i].contains(x, y)) ach_focus = g.ach_index[i];
         return MenuResult::None;
     }
     for (size_t i = 0; i < g.boxes.size(); i++) {

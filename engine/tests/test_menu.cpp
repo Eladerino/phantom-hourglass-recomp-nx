@@ -6,6 +6,7 @@
 //  - the keys, the gamepad's buttons (as the main loop turns them into keys) and the mouse: tabs, rows, lists,
 //    questions (Cancel first), the binding pages, the states and the trophies;
 //  - a long run of random input on every tab, at window sizes from a phone to 21:9, never leaving the menu broken.
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -519,27 +520,42 @@ void input() {
     CHECK(m.popup == Menu::kPopupSlot && m.popup_pick == 0);  // ("Load this state")
     CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::LoadState);
 
-    // Trophies: Left / Right filter, the list's last entry resets (asking first).
+    // Trophies: X goes through the filters (All, Locked, Unlocked), Left / Right too; the list holds only trophies.
     m.tab = int(MenuTab::Trophies);
     m.reset();
     m.ach_focus = 0;
-    keys(m, s, {SDL_SCANCODE_RIGHT});
+    keys(m, s, {SDL_SCANCODE_S});
+    CHECK(m.ach_filter == 1 && menu_detail::filtered(s.achievements, m.ach_filter).size() == 2);  // (Locked)
+    keys(m, s, {SDL_SCANCODE_S});
+    CHECK(m.ach_filter == 2 && menu_detail::filtered(s.achievements, m.ach_filter).size() == 1);  // (Unlocked)
+    keys(m, s, {SDL_SCANCODE_S, SDL_SCANCODE_RIGHT});
     CHECK(m.ach_filter == 1);
-    keys(m, s, {SDL_SCANCODE_LEFT, SDL_SCANCODE_END});  // (the last: the icons' download, after Reset and the key)
-    CHECK(m.ach_filter == 0 && m.ach_focus == 3 + 2);
-    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None);  // (no key saved)
-    s.trophy_icons_ok = s.trophy_key = true;
-    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::TrophyIcons);
-    CHECK(keys(m, s, {SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}) == MenuResult::TrophyKey);
+    keys(m, s, {SDL_SCANCODE_LEFT, SDL_SCANCODE_END});
+    CHECK(m.ach_filter == 0 && m.ach_focus == 2);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1 && m.popup == -1);
+    // Select: Icons & reset. Without a key it starts on the key; the list stays open after the paste and the download.
+    s.trophy_icons_ok = true, s.trophy_key = false;
+    keys(m, s, {SDL_SCANCODE_DELETE});
+    CHECK(m.popup == Menu::kPopupTrophies && m.popup_pick == 1);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::TrophyKey && m.popup == Menu::kPopupTrophies);
     keys(m, s, {SDL_SCANCODE_UP});
-    CHECK(m.ach_focus == 3);
-    keys(m, s, {SDL_SCANCODE_RETURN});
-    CHECK(m.modal == Menu::kAskResetTrophies);
-    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None);  // (Cancel)
-    CHECK(keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN}) == MenuResult::ResetAchievements);
+    CHECK(m.popup_pick == 0 && keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None);  // (no key saved)
+    s.trophy_key = true;
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::TrophyIcons && m.popup == Menu::kPopupTrophies);
+    s.icons_state = 1;  // (running: not again)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None);
+    s.icons_state = 0;
+    keys(m, s, {SDL_SCANCODE_DELETE});
+    CHECK(m.popup == -1 && m.open);
+    // ...and Reset asks first, with Cancel chosen.
+    keys(m, s, {SDL_SCANCODE_DELETE, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN});
+    CHECK(m.modal == Menu::kAskResetTrophies && m.modal_pick == 0 && m.popup == -1);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1);  // (Cancel)
+    CHECK(keys(m, s, {SDL_SCANCODE_DELETE, SDL_SCANCODE_UP, SDL_SCANCODE_RETURN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RETURN}) ==
+          MenuResult::ResetAchievements);
     MenuState none = s;
     none.achievements = {};
-    CHECK(keys(m, none, {SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1);
+    CHECK(keys(m, none, {SDL_SCANCODE_DOWN, SDL_SCANCODE_DELETE, SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1 && m.popup == -1);
 
     // The developer's rows that lose something ask first.
     MenuState d = full_state(MenuGame::PhantomHourglass);
@@ -631,6 +647,17 @@ struct MenuLayoutTest {
             if (int(i) == g.focus) CHECK(b.visible);
         }
         if (g.more_above || g.more_below) CHECK(g.scroll_total > g.scroll_view && g.scroll_at <= g.scroll_total - g.scroll_view + 1);
+        if (m.on_tab(MenuTab::Trophies)) {  // (the totals, the filters, the bar, the list, from the top down)
+            const bool beside = g.ach_filter_bar.y < g.ach_summary.y + g.ach_summary.h;
+            CHECK(inside(g.ach_summary, g.rows) && inside(g.ach_filter_bar, g.rows));
+            if (beside) CHECK(g.ach_summary.x + g.ach_summary.w <= g.ach_filter_bar.x);
+            for (const Rect& r : g.ach_filters) CHECK(inside(r, g.ach_filter_bar));
+            CHECK(g.ach_bar.y >= g.ach_filter_bar.y + g.ach_filter_bar.h && !g.ach_items.empty());
+            for (size_t i = 0; i < g.ach_items.size(); i++) CHECK(inside(g.ach_items[i], g.ach_list));
+            CHECK(std::count(g.ach_index.begin(), g.ach_index.end(), m.ach_focus) == 1);
+            CHECK(std::any_of(g.hints.begin(), g.hints.end(), [](const Hint& x) { return x.label == "Filter"; }) || m.popup >= 0);
+            CHECK(std::any_of(g.hints.begin(), g.hints.end(), [](const Hint& x) { return x.label == "Icons & reset"; }) || m.popup >= 0);
+        }
         if (m.popup >= 0) CHECK(inside(g.popup, g.panel));
         if (m.modal >= 0) CHECK(inside(g.modal, g.panel));
         if (failures != before)
@@ -643,8 +670,14 @@ struct MenuLayoutTest {
             for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks})
                 for (bool pad : {true, false}) {
                     MenuState s = full_state(game);
+                    while (s.achievements.items.size() < 67) s.achievements.items.push_back(s.achievements.items.back());
+                    s.achievements.total_count = 67, s.achievements.unlocked_points = 185, s.achievements.total_points = 610;
                     Menu m;
                     m.open = true, m.pad_hints = pad;
+                    m.tab = int(MenuTab::Trophies);
+                    for (m.ach_focus = 0; m.ach_focus < 67; m.ach_focus += 11) one(m, s, wh[0], wh[1]);
+                    m.ach_focus = 0, m.popup = Menu::kPopupTrophies;
+                    one(m, s, wh[0], wh[1]);
                     for (int t = 0; t < kMenuTabs; t++)
                         for (MenuPage page : kPages) {
                             if (page != MenuPage::Main && MenuTab(t) != MenuTab::Controls) continue;
@@ -668,7 +701,7 @@ void fuzz() {
     std::mt19937 rng(1234);
     const SDL_Scancode kKeys[] = {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN,
                                   SDL_SCANCODE_ESCAPE, SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_S,
-                                  SDL_SCANCODE_L, SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_TAB};
+                                  SDL_SCANCODE_L, SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_TAB, SDL_SCANCODE_DELETE};
     for (int run = 0; run < 40; run++) {
         MenuState s = full_state(run % 2 ? MenuGame::SpiritTracks : MenuGame::PhantomHourglass);
         if (run % 3 == 0) s.dev.on = false;

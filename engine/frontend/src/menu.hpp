@@ -66,16 +66,16 @@ public:
     int modal = -1;                  // a question open: the row's id, or kAsk* (-1: none)
     int modal_arg = 0;               // ...the choice it asks about (a developer row's)
     int modal_pick = 0;              // 0 Cancel (the default), 1 the action
-    int ach_filter = 0;              // Trophies: 0 All, 1 Unlocked, 2 Locked
-    int ach_focus = 0;               // Trophies: the trophy chosen in the list (the last entry is Reset)
+    int ach_filter = 0;              // Trophies: 0 All, 1 Locked, 2 Unlocked
+    int ach_focus = 0;               // Trophies: the trophy chosen in the list
     // The mouse: the row the list stays scrolled to while it points (pointing chooses a row, it doesn't scroll; the
     // wheel, keys and buttons do). -1: none, the list follows the row chosen. pin_where: the tab and page it is for.
     int scroll_pin = -1, ach_scroll_pin = -1, pin_where = -1;
     bool pad_hints = false;          // the footer names the gamepad's buttons (else the keyboard's keys)
     std::array<int, 4> pad_face{1, 2, 3, 4};  // the controller last pressed: its face buttons' letters (menu_pad_face)
 
-    static constexpr int kTrophyExtras = 3;  // Trophies: after the list, Reset, the icons' key, their download
     static constexpr int kPopupSlot = 1 << 20;        // States: a slot's Load / Save here
+    static constexpr int kPopupTrophies = kPopupSlot + 1;  // Trophies: the icons' download, their key, Reset
     static constexpr int kAskOverwrite = 1 << 21;     // States: save over a slot that has a state
     static constexpr int kAskResetTrophies = (1 << 21) + 1;
     static constexpr int kAskDevChoice = (1 << 21) + 2;  // a developer row's choice that loses something (modal_arg)

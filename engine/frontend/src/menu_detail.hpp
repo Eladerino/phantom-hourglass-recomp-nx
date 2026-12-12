@@ -42,11 +42,21 @@ inline const char* game_title(const MenuState& s) {
 // The design's unit: 1 at 1280 x 720 (the Switch), larger windows larger, within limits.
 inline float unit_for(float w, float h) { return std::clamp(std::min(w / 1280.0f, h / 720.0f), 0.72f, 2.4f); }
 
+// The Trophies tab's filters, in order: all, the locked ones, the unlocked ones (Menu::ach_filter).
 inline std::vector<const AchievementView*> filtered(const AchievementsSnapshot& snap, int filter) {
     std::vector<const AchievementView*> out;
     for (const auto& a : snap.items)
-        if (filter == 0 || (filter == 1) == a.unlocked) out.push_back(&a);
+        if (filter == 0 || (filter == 2) == a.unlocked) out.push_back(&a);
     return out;
+}
+inline std::array<std::string, 3> filter_names(const AchievementsSnapshot& snap) {
+    return {"All", "Locked " + std::to_string(std::max(0, snap.total_count - snap.unlocked_count)),
+            "Unlocked " + std::to_string(snap.unlocked_count)};
+}
+// The totals, in their three sizes: "23", " / 67", "185 of 610 points".
+inline std::array<std::string, 3> summary_words(const AchievementsSnapshot& snap) {
+    return {std::to_string(snap.unlocked_count), "/ " + std::to_string(snap.total_count),
+            std::to_string(snap.unlocked_points) + " of " + std::to_string(snap.total_points) + " points"};
 }
 
 // The shown tabs, in order.
@@ -85,7 +95,44 @@ struct PopupEntry {
     bool enabled = true;
     bool chosen = false;
     int choice = 0;  // what picking it gives choose_row (States: 0 Load, 1 Save here)
+    // Trophies (Icons & reset): how it stands, at the right ("Saved", "12 / 67"), and what the help pane says of it.
+    bool danger = false;
+    std::string note{}, help{}, reason{};
 };
+
+// The Trophies tab's "Icons & reset" list: the icons' download, the key it needs, and Reset.
+inline std::vector<PopupEntry> trophy_entries(const MenuState& s) {
+    const char* const kNotHere = "Not on this system yet.";
+    PopupEntry icons{"Download trophy icons", s.trophy_icons_ok && s.trophy_key && s.icons_state != 1, false, 0};
+    icons.help = "Downloads each trophy's badge from RetroAchievements with your key, once, into the trophy-icons folder in "
+                 "this game's data folder. The badges belong to their makers and stay on this computer. Without them the "
+                 "list shows plain icons.";
+    if (s.icons_state == 1) icons.note = std::to_string(s.icons_done) + " / " + std::to_string(s.icons_total);
+    else if (s.icons_state == 2) {
+        icons.note = "Done";
+        if (s.icons_missing) icons.help += "\n\nDone (" + std::to_string(s.icons_missing) + " without a badge).";
+    } else if (s.icons_state >= 3) {
+        icons.note = "Failed";
+        icons.help += s.icons_state == 3   ? "\n\nNo key saved, or it isn't a key."
+                      : s.icons_state == 4 ? "\n\nRetroAchievements refused the key."
+                      : s.icons_state == 5 ? "\n\nCould not reach RetroAchievements."
+                                           : "\n\nThe download did not finish.";
+    }
+    if (!s.trophy_icons_ok) icons.reason = kNotHere;
+    else if (!s.trophy_key) icons.reason = "Paste your RetroAchievements key first (below).", icons.note = "Needs the key";
+
+    PopupEntry key{"RetroAchievements key", s.trophy_icons_ok, false, 1};
+    key.note = s.trophy_key ? "Saved" : "Paste";
+    key.help = "For the trophy icons: copy your Web API key (retroachievements.org, signed in: Settings, Keys), then choose "
+               "this to paste it. It stays in this computer's settings file and is only sent to RetroAchievements.";
+    if (!s.trophy_icons_ok) key.reason = kNotHere, key.note.clear();
+
+    PopupEntry reset{"Reset trophies", s.achievements.unlocked_count > 0, false, 2};
+    reset.danger = true;
+    reset.help = "Locks every trophy again, on this device. It asks first.";
+    if (!reset.enabled) reset.reason = "No trophy is unlocked yet.";
+    return {icons, key, reset};
+}
 
 inline const MenuRow* find_row(const std::vector<MenuRow>& rows, int id) {
     for (const MenuRow& r : rows)
@@ -95,6 +142,7 @@ inline const MenuRow* find_row(const std::vector<MenuRow>& rows, int id) {
 
 inline std::vector<PopupEntry> popup_entries(const Menu& m, const MenuState& s, const std::vector<MenuRow>& rows) {
     std::vector<PopupEntry> e;
+    if (m.popup == Menu::kPopupTrophies) return trophy_entries(s);
     if (m.popup == Menu::kPopupSlot) {
         const bool used = !s.slot_time[size_t(std::clamp(s.slot, 1, kStateSlots) - 1)].empty();
         e.push_back({"Load this state", used, false, 0});
@@ -148,6 +196,7 @@ inline std::string key_word(const std::string& k, bool pad, const MenuState& s) 
     if (k == "L") return "PgUp";
     if (k == "R") return "PgDn";
     if (k == "START") return "F1";
+    if (k == "SELECT") return "Del";
     return k;
 }
 
@@ -183,9 +232,10 @@ struct Menu::Geometry {
     std::array<ntr::Rect, kStateSlots> cards{}, thumbs{};
     ntr::Rect preview, state_buttons[3];  // the chosen slot's picture; Options, Save, Load
     // Trophies
-    ntr::Rect ach_summary, ach_bar, ach_filters[3];
-    std::vector<ntr::Rect> ach_items;  // the list's entries shown (the last one may be Reset)
-    std::vector<int> ach_index;        // ...which entry each is (the filtered list's index; n: Reset)
+    ntr::Rect ach_summary, ach_bar, ach_list;
+    ntr::Rect ach_filter_bar, ach_filters[3];  // the filters: one control, its button's sign at its left
+    std::vector<ntr::Rect> ach_items;  // the list's trophies shown
+    std::vector<int> ach_index;        // ...which each is (the filtered list's index)
     // A list open
     ntr::Rect popup;
     std::vector<ntr::Rect> popup_items;

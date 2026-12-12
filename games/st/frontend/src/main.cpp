@@ -3454,8 +3454,9 @@ int main(int argc, char** argv) {
                             case ntr::kDsStart: k = SDL_SCANCODE_F1; break;   // close
                             case ntr::kDsL: k = SDL_SCANCODE_PAGEUP; break;   // tabs
                             case ntr::kDsR: k = SDL_SCANCODE_PAGEDOWN; break;
-                            case ntr::kDsX: k = SDL_SCANCODE_S; break;        // save states: save
+                            case ntr::kDsX: k = SDL_SCANCODE_S; break;        // save states: save; trophies: the filter
                             case ntr::kDsY: k = SDL_SCANCODE_L; break;        // ...load
+                            case ntr::kDsSelect: k = SDL_SCANCODE_DELETE; break;  // trophies: Icons & reset
                             default: break;
                         }
                         if (k != SDL_SCANCODE_UNKNOWN) {

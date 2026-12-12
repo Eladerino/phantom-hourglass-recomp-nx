@@ -95,6 +95,7 @@ struct MenuArt {
     // The player's trophy icons (trophy_icons.hpp), one picture in the presenter's slot kArtTrophyIcons: its grid of
     // cells, and each trophy's cell by its number (-1 none; lock_cell: its locked look).
     static constexpr int kArtTrophyIcons = 7;
+    static constexpr int kTrophyCell = 64;  // (a cell's side, in its own pixels: TrophyIcons::kCell)
     int trophy_cols = 0, trophy_rows = 0;
     std::vector<int> trophy_cell, trophy_lock_cell;
     int trophy_icon(int number, bool locked) const {
