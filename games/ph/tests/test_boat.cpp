@@ -168,24 +168,44 @@ static void test_fire() {
     CHECK(shots == 3);
 }
 
-// The view: a touch held at the edge the stick points to, the stronger way; none while a tap plays.
+// The view: a touch held at the edge the stick points to, the stronger way, once the stick has asked kLookStart
+// frames running; once down it stays kLookMinHold frames (never a tap); none while a tap plays.
 static void test_look() {
     Boat b;
     ntr::TouchSeq seq;
     ntr::TouchPoint look;
     ntr::VehicleIntent v;
     v.cam_dx = -3;
+    for (int i = 1; i < kLookStart; i++) {
+        b.step(v, lever(true), seq, look);
+        CHECK(!look.on);  // (not yet: a blip of drift must not touch)
+    }
     b.step(v, lever(true), seq, look);
     CHECK(look.on && look.x == kLookLeft[0] && look.y == kLookLeft[1]);
     v.cam_dx = 1, v.cam_dy = 4;
     b.step(v, lever(true), seq, look);
     CHECK(look.on && look.x == kLookDown[0] && look.y == kLookDown[1]);
+    // Let go early: held on where it was until kLookMinHold, then up.
     v.cam_dx = 0.2f, v.cam_dy = 0;
-    b.step(v, lever(true), seq, look);
+    int held = 0;
+    for (int i = 0; i < kLookMinHold + 2; i++) {
+        b.step(v, lever(true), seq, look);
+        if (look.on) {
+            held++;
+            CHECK(look.x == kLookDown[0] && look.y == kLookDown[1]);
+        }
+    }
+    CHECK(held == kLookMinHold - 2);
     CHECK(!look.on);
+    // Drift: the stick over the line now and then, never kLookStart frames running - no touch at all.
+    for (int i = 0; i < 60; i++) {
+        v.cam_dx = (i % 4 == 0) ? 0.0f : -0.8f;
+        b.step(v, lever(true), seq, look);
+        CHECK(!look.on);
+    }
     // Looking, then a jump: the view's touch is lifted first, so the jump is a tap of its own.
     v.cam_dx = 5;
-    b.step(v, lever(true), seq, look);
+    for (int i = 0; i < kLookStart; i++) b.step(v, lever(true), seq, look);
     CHECK(look.on);
     ntr::VehicleIntent j;
     j.jump = j.jump_pressed = true;
@@ -199,7 +219,8 @@ static void test_look() {
 static void test_read() {
     const Addresses a = addresses_for("AZEE", 0);
     CHECK(a.oam_lo && a.oam_hi > a.oam_lo);
-    CHECK(!addresses_for("AZEP", 0).oam_lo);
+    CHECK(addresses_for("AZEP", 0).oam_lo == a.oam_lo && addresses_for("AZEP", 0).oam_hi == a.oam_hi);
+    CHECK(!addresses_for("AZEJ", 0).oam_lo);
     std::map<uint32_t, uint32_t> mem;
     const auto peek = [&](uint32_t p) { auto it = mem.find(p); return it == mem.end() ? 0u : it->second; };
     // (the unlit buttons, palette 7, as in the states)

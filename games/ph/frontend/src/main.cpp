@@ -1029,10 +1029,13 @@ public:
         // (at sea A is the ship's: a short tap where the sight points - below - not the pointer's touch held with A,
         // which the game takes for the view's drag)
         // (A going down: the phone's controller gives A as held only, no press of its own)
+        // (only where the lever is read - USA so far, ph_boat.cpp: elsewhere boat_on cannot tell the chart from the
+        // deck, so A stays the pointer's plain touch - a quick press still fires, held it draws the route on the chart)
+        const bool sea_a = boat_on && boat_rb.valid;
         const bool a_down = (held & ntr::KeyA) != 0;
-        const bool sea_fire = boat_on && ((pressed & ntr::KeyA) || (a_down && !sea_a_held_));
+        const bool sea_fire = sea_a && ((pressed & ntr::KeyA) || (a_down && !sea_a_held_));
         sea_a_held_ = a_down;
-        if (boat_on) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
+        if (sea_a) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
         if (live) {
             if (!choice_.active && !shop_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
             if (!boat_on) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;

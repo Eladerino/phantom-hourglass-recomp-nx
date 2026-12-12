@@ -8,9 +8,9 @@ namespace ph::boat {
 Addresses addresses_for(const std::string& game_code, int revision) {
     (void)revision;
     // USA: the sprite buffer the game fills before it goes to the OAM; the lever's lit half was at 0x02063F9C and
-    // 0x02063FAC in every state measured (the window scanned is wider: the sprites before it vary). Europe: not
-    // measured (no ROM to hand), so nothing is read there and the controls go by the course alone.
-    if (game_code == "AZEE") return {0x02063C00, 0x02064400};
+    // 0x02063FAC in every state measured (the window scanned is wider: the sprites before it vary). Europe: the same
+    // buffer 0x80 on, 0x0206401C and 0x0206402C (two states, Go and Stop), inside the same window.
+    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400};
     return {};
 }
 
@@ -56,6 +56,7 @@ void Boat::reset() {
     want_ = -1;
     attempts_ = settle_ = fire_wait_ = 0;
     looking_ = false;
+    look_frames_ = look_held_ = 0;
 }
 
 void Boat::start(ntr::TouchSeq& seq) {
@@ -120,12 +121,20 @@ void Boat::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq&
     // The view: a touch held at the screen's edge the stick (or the mouse) points to, the stronger way.
     if (!seq.busy()) {
         const float dx = in.cam_dx, dy = in.cam_dy;
-        if (std::max(std::fabs(dx), std::fabs(dy)) > 0.5f) {
-            const int* p = std::fabs(dx) >= std::fabs(dy) ? (dx < 0 ? kLookLeft : kLookRight)
-                                                           : (dy < 0 ? kLookUp : kLookDown);
+        // (a stick resting a little off centre - drift - must not touch the sea: a touch let go at once is the game's
+        // tap, a shot at the screen's edge, and one held turns the view on its own. So the stick must ask a few frames
+        // running, and once down the touch is held long enough to read as the view's drag, never a tap.)
+        const bool ask_look = std::max(std::fabs(dx), std::fabs(dy)) > 0.5f;
+        look_frames_ = ask_look ? std::min(look_frames_ + 1, kLookStart) : 0;
+        if ((ask_look && look_frames_ >= kLookStart) || (looking_ && look_held_ < kLookMinHold)) {
+            const int* p = !ask_look && looking_ ? last_look_
+                           : std::fabs(dx) >= std::fabs(dy) ? (dx < 0 ? kLookLeft : kLookRight)
+                                                            : (dy < 0 ? kLookUp : kLookDown);
             look = {true, p[0], p[1]};
+            last_look_ = p;
         }
     }
+    look_held_ = look.on ? look_held_ + 1 : 0;
     looking_ = look.on;
 }
 

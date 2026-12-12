@@ -31,6 +31,7 @@ constexpr int kLeverX = 237, kLeverGoY = 97, kLeverStopY = 120;  // the lever's 
 constexpr int kJumpX = 128, kJumpY = 183;                        // the jump button
 constexpr int kRouteX = 240, kRouteY = 183;                      // Route: the sea chart
 constexpr int kAheadX = 128, kAheadY = 80;                       // the cannon's shot straight ahead (the Fire button)
+constexpr int kLookStart = 6, kLookMinHold = 12;  // the view: frames asked before it touches, frames it stays down
 constexpr int kLookLeft[2] = {4, 150}, kLookRight[2] = {252, 150}, kLookUp[2] = {128, 4}, kLookDown[2] = {128, 150};
 constexpr int kTapFrames = 3;        // a tap on the game's buttons (two frames is enough for the cannon)
 constexpr int kLeverSettle = 20;     // frames after a tap on the lever before it is read again
@@ -40,7 +41,7 @@ constexpr int kFireGap = 15;         // frames between two shots (the cannon tak
 struct Addresses {
     uint32_t oam_lo = 0, oam_hi = 0;  // main RAM: the range scanned for the lever's sprite
 };
-Addresses addresses_for(const std::string& game_code, int revision);  // "AZEE": USA verified; Europe none yet
+Addresses addresses_for(const std::string& game_code, int revision);  // "AZEE" USA, "AZEP" Europe (two states)
 void set_release(const std::string& game_code, int revision);
 const Addresses& release_addresses();
 
@@ -86,6 +87,9 @@ private:
     int settle_ = 0;      // frames until the lever is read again
     int fire_wait_ = 0;   // frames until the cannon takes another shot
     bool looking_ = false;
+    int look_frames_ = 0;  // frames the stick has asked for the view in a row (a blip is not a touch)
+    const int* last_look_ = kLookLeft;
+    int look_held_ = 0;    // frames the view's touch has been down (released early it reads as a tap: a shot)
 };
 
 }  // namespace ph::boat
