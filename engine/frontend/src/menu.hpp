@@ -56,6 +56,9 @@ public:
     int modal_pick = 0;              // 0 Cancel (the default), 1 the action
     int ach_filter = 0;              // Trophies: 0 All, 1 Unlocked, 2 Locked
     int ach_focus = 0;               // Trophies: the trophy chosen in the list (the last entry is Reset)
+    // The mouse: the row the list stays scrolled to while it points (pointing chooses a row, it doesn't scroll; the
+    // wheel, keys and buttons do). -1: none, the list follows the row chosen. pin_where: the tab and page it is for.
+    int scroll_pin = -1, ach_scroll_pin = -1, pin_where = -1;
     bool pad_hints = false;          // the footer names the gamepad's buttons (else the keyboard's keys)
     std::array<int, 4> pad_face{1, 2, 3, 4};  // the controller last pressed: its face buttons' letters (menu_pad_face)
 
@@ -90,6 +93,9 @@ private:
     struct Geometry;
     Geometry geometry(const MenuState& s, float win_w, float win_h) const;
     void go_tab(int dir, const MenuState& s);
+    int pin_key() const { return tab * 8 + int(page); }
+    void pin(const Geometry& g);  // the mouse points: keep the list where it is (scroll_pin)
+    void unpin() { scroll_pin = ach_scroll_pin = pin_where = -1; }
     void first_focus(const std::vector<MenuRow>& r);
     void move_focus(int dir, const std::vector<MenuRow>& r);
     MenuResult activate(const MenuRow& row, MenuState& s);

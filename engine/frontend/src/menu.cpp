@@ -86,6 +86,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         const ntr::Rect area{g.rows.x + inset, g.rows.y + inset, g.rows.w - 2 * inset, g.rows.h - 2 * inset};
         float y = 0;
         float focus_mid = 0;
+        // (centred on the row chosen, or where the mouse left the list while it points)
+        const int center = scroll_pin >= 0 && pin_where == pin_key() && scroll_pin < int(g.rows_data.size()) ? scroll_pin : g.focus;
         g.boxes.resize(g.rows_data.size());
         for (size_t i = 0; i < g.rows_data.size(); i++) {
             const MenuRow& r = g.rows_data[i];
@@ -139,7 +141,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
                 b.value = {right - w, 6 * u, w, 28 * u};
             }
             b.band = {area.x, y, area.w, h};
-            if (int(i) == g.focus) focus_mid = y + h / 2;
+            if (int(i) == center) focus_mid = y + h / 2;
             y += h + 2 * u;
         }
         // Scrolled so the row chosen stays near the middle (as far as the list allows).
@@ -192,7 +194,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         const int n = int(items.size()) + 1;  // (and Reset)
         const float item_h = 44 * u, step = item_h + 4 * u;
         const int fit = std::max(1, int((list_bottom - list_top + 4 * u) / step));
-        const int first = std::clamp(ach_focus - fit / 2, 0, std::max(0, n - fit));
+        const int anchor = ach_scroll_pin >= 0 && pin_where == pin_key() ? ach_scroll_pin : ach_focus;
+        const int first = std::clamp(anchor - fit / 2, 0, std::max(0, n - fit));
         for (int i = first; i < n && i < first + fit; i++) {
             g.ach_items.push_back({g.ach_summary.x, list_top + float(i - first) * step, g.ach_summary.w, item_h});
             g.ach_index.push_back(i);
@@ -305,7 +308,15 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
 
 // ---- input ----------------------------------------------------------------------------------------------------------------
 
+void Menu::pin(const Geometry& g) {
+    if (pin_where == pin_key()) return;  // (already held)
+    pin_where = pin_key();
+    scroll_pin = g.focus;
+    ach_scroll_pin = ach_focus;
+}
+
 void Menu::reset() {
+    unpin();
     page = MenuPage::Main;
     capture = popup = modal = -1;
     popup_pick = modal_pick = modal_arg = 0;
@@ -529,6 +540,7 @@ MenuResult Menu::trophies_key(SDL_Scancode key, MenuState& s) {
 
 MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
     if (!open) return MenuResult::None;
+    unpin();  // (the keys and buttons: the list follows the row chosen again)
     const bool enter = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE;
     const bool esc = key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_BACKSPACE;
     if (key == SDL_SCANCODE_F1) {  // (Start, F1: back to the game from anywhere)
@@ -626,19 +638,24 @@ void Menu::wheel(float delta_y, const MenuState& s) {
     if (!open || delta_y == 0 || capture >= 0 || modal >= 0) return;
     const int dir = delta_y > 0 ? -1 : 1;
     if (popup >= 0) return;
+    const bool pinned = pin_where == pin_key();
     if (on_tab(MenuTab::Trophies)) {
         const int n = int(filtered(s.achievements, ach_filter).size());
         ach_focus = std::clamp(ach_focus + dir, 0, n);
+        if (pinned && ach_scroll_pin >= 0) ach_scroll_pin = std::clamp(ach_scroll_pin + dir, 0, n);  // (scrolls a row)
         return;
     }
     if (on_tab(MenuTab::States)) return;
     const std::vector<MenuRow> r = rows(s);
-    for (int i = focus + dir; i >= 0 && i < int(r.size()); i += dir)  // (no wrapping)
-        if (r[size_t(i)].focusable()) {
-            focus = i;
-            chip = 0;
-            return;
-        }
+    const auto next = [&](int from) {  // (the next row that can be chosen that way; no wrapping)
+        for (int i = from + dir; i >= 0 && i < int(r.size()); i += dir)
+            if (r[size_t(i)].focusable()) return i;
+        return -1;
+    };
+    if (pinned && scroll_pin >= 0) {  // (pointing: the list scrolls a row, and the row chosen moves with it)
+        if (const int p = next(scroll_pin); p >= 0) scroll_pin = p;
+    }
+    if (const int f = next(focus); f >= 0) focus = f, chip = 0;
 }
 
 void Menu::hover(float x, float y, float win_w, float win_h, float ui, const MenuState& s) {
@@ -657,12 +674,16 @@ void Menu::hover(float x, float y, float win_w, float win_h, float ui, const Men
     }
     if (on_tab(MenuTab::Trophies)) {
         for (size_t i = 0; i < g.ach_items.size(); i++)
-            if (g.ach_items[i].contains(x, y)) ach_focus = g.ach_index[i];
+            if (g.ach_items[i].contains(x, y) && ach_focus != g.ach_index[i]) {
+                pin(g);  // (the list stays where it is)
+                ach_focus = g.ach_index[i];
+            }
         return;
     }
     if (!g.rows.contains(x, y)) return;
     for (size_t i = 0; i < g.boxes.size(); i++)
         if (g.boxes[i].visible && g.rows_data[i].focusable() && g.boxes[i].band.contains(x, y) && focus != int(i)) {
+            pin(g);  // (the list stays where it is)
             focus = int(i);
             chip = 0;
         }
@@ -722,7 +743,7 @@ MenuResult Menu::click(float x, float y, float win_w, float win_h, float ui, Men
     }
     if (on_tab(MenuTab::Trophies)) {
         for (int i = 0; i < 3; i++)
-            if (g.ach_filters[i].contains(x, y)) ach_filter = i, ach_focus = 0;
+            if (g.ach_filters[i].contains(x, y)) ach_filter = i, ach_focus = 0, unpin();
         for (size_t i = 0; i < g.ach_items.size(); i++)
             if (g.ach_items[i].contains(x, y)) {
                 ach_focus = g.ach_index[i];
