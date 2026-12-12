@@ -40,7 +40,8 @@ constexpr int kFireGap = 15;         // frames between two shots (the cannon tak
 // The release's sprite buffer (zero: not verified for the release, nothing is read).
 struct Addresses {
     uint32_t oam_lo = 0, oam_hi = 0;  // main RAM: the range scanned for the lever's sprite
-    uint32_t salvage = 0;             // main RAM: the salvage arm's slider (USA; 0: not measured)
+    uint32_t salvage = 0;             // main RAM: the salvage arm's slider (USA, Europe; 0: not measured)
+    uint32_t chart = 0;               // main RAM: a byte, 1 while the deck's own touch screen is up (USA; 0: not measured)
 };
 Addresses addresses_for(const std::string& game_code, int revision);  // "AZEE" USA, "AZEP" Europe (two states)
 void set_release(const std::string& game_code, int revision);
@@ -66,7 +67,12 @@ void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty);
 
 // What the ship's controls are for this frame, from the course (ph_warp.hpp: 0 the sea) and the lever: the ship
 // (Boat), the stylus's own (Map: the chart, a scene at sea, the Ghost Ship's wheel), or nothing (None).
-ntr::VehicleMode mode(int course, const Readback& rb);
+// `deck`: the deck's own touch screen up (read_deck: 1, 0, -1 not known). Down, the touch screen is the stylus's even
+// with the lever still read (the slate with a route set). The caller also gives 0 with the 3D on the top screen
+// (POWCNT1): the chart opened from Route leaves the deck's flag up (and the lever in the sprite buffer), but takes the
+// 3D up top; the deck and the slate keep it below. Without a route the deck shows no lever, but it is still the ship (the
+// view, the cannon), not the stylus's chart. (The screens do not tell: the chart keeps the 3D where it was.)
+ntr::VehicleMode mode(int course, const Readback& rb, int deck = -1);
 
 // The ship's controls, one frame at a time (pure: tests/test_boat.cpp).
 class Boat {
@@ -102,6 +108,11 @@ struct SalvageRead {
     bool on = false;
     int x = 0, y = 0;  // the handle's offset, DS pixels
 };
+// Not the deck: the touch screen is the stylus's (the chart, the slate, salvage, a scene). USA: the byte at 0x02060D78
+// is 1 while the deck's own screen is up (Menu, Route; the lever with a route), 0 for the chart, the slate, salvage
+// and Linebeck talking (14 states). Europe: 0x02063100, the same (7 states: the deck with and without a route, the chart,
+// the slate with and without one; salvage and talking not measured). Not measured: -1 (as before).
+int read_deck(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);  // 1 up, 0 not, -1 unknown
 SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
 // The stick is the handle: where it points, the handle goes (at rest: back to the middle, then let go). A touch held

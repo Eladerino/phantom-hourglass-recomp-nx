@@ -245,9 +245,13 @@ static void test_mode() {
     CHECK(mode(51, r) == ntr::VehicleMode::Boat);  // (the lever wherever it is shown)
     r.lever = false;
     CHECK(mode(0, r) == ntr::VehicleMode::Map);    // (the chart, a scene, the Ghost Ship's wheel)
+    CHECK(mode(0, r, 1) == ntr::VehicleMode::Boat);  // (no lever, no chart: the deck, no route)
+    CHECK(mode(0, r, 0) == ntr::VehicleMode::Map);     // (the chart open)
     CHECK(mode(11, r) == ntr::VehicleMode::None);
     const Readback none_read;
     CHECK(mode(0, none_read) == ntr::VehicleMode::Boat);
+    CHECK(mode(0, lever(true), 0) == ntr::VehicleMode::Map);   // (the slate over the deck, a route set)
+    CHECK(mode(0, lever(true), -1) == ntr::VehicleMode::Boat);
     CHECK(mode(-1, none_read) == ntr::VehicleMode::None);
 }
 

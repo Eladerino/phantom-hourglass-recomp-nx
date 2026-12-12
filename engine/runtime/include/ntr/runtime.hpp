@@ -210,6 +210,9 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
+
+    // POWCNT1 bit 15: engine A (the 3D) on the top screen this frame. From Host::on_frame.
+    virtual bool screen_swap() const { return false; }
 };
 
 // A save state's marks (Runtime::set_state_flags).

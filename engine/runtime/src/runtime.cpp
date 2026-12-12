@@ -1189,6 +1189,8 @@ void RuntimeImpl::touch(int x, int y) {
 }
 void RuntimeImpl::release_touch() { touch_x_ = touch_y_ = -1; }
 
+bool RuntimeImpl::screen_swap() const { return nds && nds->GPU.ScreenSwap; }
+
 uint32_t RuntimeImpl::peek32(uint32_t a) const {
     const size_t page = a >> 12;
     if (page >= read_pages_.size() || !read_pages_[page]) return 0;
