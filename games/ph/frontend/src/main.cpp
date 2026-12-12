@@ -3321,7 +3321,12 @@ int main(int argc, char** argv) {
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
     bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
-    bool hold_back_start = false;        // the menu closed by Start: the game doesn't get it until it is let go
+    // DS buttons this menu took (its Select + Start chord, or Start closing it): the game doesn't get them until they
+    // are let go.
+    uint32_t menu_hold_back = 0;
+    // When this menu last opened or closed from a gamepad (the chord or Guide). Some pads and drivers also report
+    // Guide for Select + Start (or the chord for Guide), so a second toggle this soon is the same press, not a new one.
+    uint64_t menu_toggled_at = 0;
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
     float finger_x = 0, finger_y = 0;  // window pixels
     std::vector<uint32_t> pixels(size_t(kW) * kH * 2);
@@ -3409,8 +3414,32 @@ int main(int argc, char** argv) {
                     if (combo && !testing) {
                         // (Start first, then Select: Start alone already closed the menu - the chord is the same press)
                         if (!menu.open && SDL_GetTicks() - start_closed_menu_at < 500) break;
+                        if (SDL_GetTicks() - menu_toggled_at < 400) break;
                         menu.open = !menu.open;
-                        if (!menu.open) hold_back_start = true;
+                        menu_toggled_at = SDL_GetTicks();
+                        std::fprintf(stderr, "menu: %s (Select + Start)\n", menu.open ? "opened" : "closed");
+                        // (The chord is this menu's, not the game's: neither button reaches the game until both are let
+                        // go, a press of either still waiting for the game is taken back, and so is the tap on the
+                        // game's Menu button the first Start began. A Start the game took a frame or more before this
+                        // can't be taken back: it opened the game's own menu.)
+                        menu_hold_back |= ntr::KeyStart | ntr::KeySelect;
+                        shared.pressed &= ~(ntr::KeyStart | ntr::KeySelect);
+                        menu_tap = 0;
+                        publish(false);
+                        break;
+                    }
+                    // The Guide button (where the system leaves it to games): opens or closes this menu on its own. No
+                    // DS button can be put on it (button_map.hpp's reserved buttons), so the game never sees it.
+                    if (b == SDL_GAMEPAD_BUTTON_GUIDE && !testing) {
+                        // (Not with Select or Start held, nor right after the chord: then it is the chord's own echo.)
+                        if (held_ds(ntr::kDsSelect) || held_ds(ntr::kDsStart) || SDL_GetTicks() - menu_toggled_at < 400) {
+                            std::fprintf(stderr, "menu: Guide ignored (part of Select + Start)\n");
+                            break;
+                        }
+                        menu.open = !menu.open;
+                        menu_toggled_at = SDL_GetTicks();
+                        std::fprintf(stderr, "menu: %s (Guide)\n", menu.open ? "opened" : "closed");
+                        menu_tap = 0;
                         publish(false);
                         break;
                     }
@@ -3434,7 +3463,7 @@ int main(int argc, char** argv) {
                         if (k != SDL_SCANCODE_UNKNOWN) {
                             ntr::MenuState ms = menu_state();
                             menu_done(ms, menu.key(k, ms));
-                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks(), hold_back_start = true;
+                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks(), menu_hold_back |= ntr::KeyStart;
                         }
                         break;
                     }
@@ -3602,7 +3631,7 @@ int main(int argc, char** argv) {
             }
             shared.boat_buttons = bb;
         }
-        if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
+        menu_hold_back &= pad_held;  // (each button the menu took is the game's again once it is let go)
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
         shared.choice_select = settings.choice_select;
@@ -3614,9 +3643,9 @@ int main(int argc, char** argv) {
         shared.held_buttons =
             (menu_open ? 0u : keyboard_buttons(settings.buttons, boat_binds) | pad_buttons) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
-        if (hold_back_start)
-            shared.held = shared.held & ~ntr::KeyStart, shared.held_buttons &= ~ntr::KeyStart,
-            shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
+        if (menu_hold_back)
+            shared.held = shared.held & ~menu_hold_back, shared.held_buttons &= ~menu_hold_back,
+            shared.pressed &= ~menu_hold_back;  // (on-screen presses)
 #ifndef __ANDROID__
         // (The minimap's edit mode closed by A, B or Start: the game does not see that press until it is let go.)
         map_hold_back &= keyboard_buttons(settings.buttons) | pad_held;
@@ -4015,6 +4044,7 @@ int main(int argc, char** argv) {
             shared.touch_x = tx;
             shared.touch_y = ty;
         }
+        if (menu_open) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
         if (menu_tap > 0 && !menu_open) {  // a gamepad's Start: the stylus on the game's Menu button for a moment
             menu_tap--;
             touching = true;

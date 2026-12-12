@@ -407,7 +407,9 @@ public class NtrGameActivity extends SDLActivity {
             if (down && event.getRepeatCount() == 0 && ((start && selectDown) || (select && startDown))) {
                 if (menu.isOpen()) menu.close();
                 else menu.open();
-                return super.dispatchKeyEvent(event);
+                // (The chord is the menu's: its second button never reaches the game. Its key up, later, does, which
+                // changes nothing there.)
+                return true;
             }
             if (key == KeyEvent.KEYCODE_BUTTON_THUMBL && down && event.getRepeatCount() == 0 && !menu.isOpen() && pad != null)
                 pad.swapScreens();  // L3: the other screen, as on PC

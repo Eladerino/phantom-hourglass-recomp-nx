@@ -65,7 +65,7 @@ bool row_shown(int row, int category, const MenuState& s) {
 // The Game category's list of the gamepad's buttons (beside the left stick's row).
 const char* const kPadHelp[] = {
     "Gamepad: Start = the game's Menu button",
-    "Select + Start = this menu",
+    "Select + Start or Guide = this menu",
     "L3 = swap screens, R3 / M = blow,",
     "L3 + R3 / N = shout",
     "In this menu: D-pad, A choose, B close,",
