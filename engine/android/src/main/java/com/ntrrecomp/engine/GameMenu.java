@@ -1621,6 +1621,8 @@ final class GameMenu {
             NativeInput.unpacedOn = on;
             NativeInput.nativeSetUnpaced(on);
         });
+        toggleRow(list, "info.dev", null, prefs.getBoolean("dev", false),
+                on -> prefs.edit().putBoolean("dev", on).apply());
         note(list, "The game's own code runs natively (recompiled for this phone); melonDS provides the DS hardware. "
                 + "Touch the picture: it is the stylus.");
     }

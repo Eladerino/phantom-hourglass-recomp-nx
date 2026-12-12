@@ -266,6 +266,10 @@ final class MenuRows {
         add("info.unpaced", INFO, MAIN, "TESTING", "Unpaced (testing only)", TOGGLE,
                 "No 60 fps limit and no sound: the game runs as fast as this device can. Gameplay bugs may happen. "
                         + "Not kept: every start is paced again.", false, BOTH_GAMES, "SESSION");
+        add("info.dev", INFO, MAIN, "", "Developer tab", TOGGLE,
+                "Shows the DEV tab: the dev sandbox, story saves, test states, warps and the debug overlay. For "
+                        + "testing only: gameplay bugs may happen there. Kept until you turn it off.", false,
+                BOTH_GAMES, "");
     }
 
     /**

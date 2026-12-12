@@ -81,6 +81,7 @@ ph INFO main info.fps info Frames a second
 ph INFO main info.buttons info Buttons outside this menu
 ph INFO main info.menu info In this menu
 ph INFO main info.unpaced toggle Unpaced (testing only)
+ph INFO main info.dev toggle Developer tab
 st GAME main game.resume action Resume
 st GAME main game.continue action Continue
 st GAME main game.report action Report a bug
@@ -164,3 +165,4 @@ st INFO main info.fps info Frames a second
 st INFO main info.buttons info Buttons outside this menu
 st INFO main info.menu info In this menu
 st INFO main info.unpaced toggle Unpaced (testing only)
+st INFO main info.dev toggle Developer tab

@@ -504,6 +504,9 @@ void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
     r.applies = Applies::Session;
     r.kept = Kept::Session;
     out.push_back(std::move(r));
+    out.push_back(toggle(kRowDevTab, "info.dev", "Developer tab", s.dev_tab,
+                         "Shows the DEV tab: test states, the dev sandbox, warps and the debug overlay. For testing "
+                         "only: gameplay bugs may happen there. Kept until you turn it off."));
 }
 
 }  // namespace
@@ -538,7 +541,7 @@ const char* menu_tab_intro(MenuTab t) {
     }
 }
 
-bool menu_tab_shown(MenuTab t, const MenuState& s) { return t != MenuTab::Dev || s.dev.on; }
+bool menu_tab_shown(MenuTab t, const MenuState& s) { return t != MenuTab::Dev || s.dev.on || s.dev_tab; }
 
 const char* applies_text(Applies a) {
     switch (a) {
@@ -700,6 +703,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowPadReset: s.buttons = ntr::default_button_map(); break;
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
+        case kRowDevTab: s.dev_tab = c == 1; break;
         default: return MenuResult::None;
     }
     return MenuResult::Changed;

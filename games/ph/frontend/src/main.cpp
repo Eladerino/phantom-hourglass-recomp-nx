@@ -2883,7 +2883,7 @@ int main(int argc, char** argv) {
     shared.dev_state_dir = ntr::dev::dev_states_dir(data_dir);
     shared.dev_states = int(ntr::dev::list_dev_states(shared.dev_state_dir).size());
     // Developer: the test state library on the menu (--dev, or dev=1 by hand), and a state to start from.
-    const bool dev = dev_arg || settings.dev;
+    bool dev = dev_arg || settings.dev;  // (INFO's Developer tab can turn it on or off)
     ntr::game::dev_tools()->set_on(dev);
     ntr::dev::Adapter& dev_tools = *ntr::game::dev_tools();
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
@@ -3082,6 +3082,7 @@ int main(int argc, char** argv) {
         ms.item_hold = settings.item_hold;
         ms.rom_patched = rom_patched;
         ms.dev.on = dev;
+        ms.dev_tab = settings.dev;
         if (dev) {
             // (files added while it runs show up)
             if (menu.on_tab(ntr::MenuTab::Dev)) test_states = ntr::dev::list_test_states(data_dir);
@@ -3148,6 +3149,11 @@ int main(int argc, char** argv) {
         settings.interp = ms.interp;
         settings.compute = ms.compute;
         settings.language = ms.language;
+        settings.dev = ms.dev_tab;
+        if (const bool now = dev_arg || settings.dev; now != dev) {  // (INFO: Developer tab)
+            dev = now;
+            ntr::game::dev_tools()->set_on(dev);
+        }
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
