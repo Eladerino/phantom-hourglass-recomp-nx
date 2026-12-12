@@ -199,7 +199,7 @@ static void test_look() {
     CHECK(!look.on);
     // Drift: the stick over the line now and then, never kLookStart frames running - no touch at all.
     for (int i = 0; i < 60; i++) {
-        v.cam_dx = (i % 4 == 0) ? 0.0f : -0.8f;
+        v.cam_dx = (i % kLookStart == 0) ? 0.0f : -0.8f;
         b.step(v, lever(true), seq, look);
         CHECK(!look.on);
     }

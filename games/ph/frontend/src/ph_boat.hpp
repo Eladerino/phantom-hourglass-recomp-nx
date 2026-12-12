@@ -31,7 +31,7 @@ constexpr int kLeverX = 237, kLeverGoY = 97, kLeverStopY = 120;  // the lever's 
 constexpr int kJumpX = 128, kJumpY = 183;                        // the jump button
 constexpr int kRouteX = 240, kRouteY = 183;                      // Route: the sea chart
 constexpr int kAheadX = 128, kAheadY = 80;                       // the cannon's shot straight ahead (the Fire button)
-constexpr int kLookStart = 6, kLookMinHold = 12;  // the view: frames asked before it touches, frames it stays down
+constexpr int kLookStart = 3, kLookMinHold = 12, kLookGap = 4;  // the view: frames asked before it touches, frames it stays down
 constexpr int kLookLeft[2] = {4, 150}, kLookRight[2] = {252, 150}, kLookUp[2] = {128, 4}, kLookDown[2] = {128, 150};
 constexpr int kTapFrames = 3;        // a tap on the game's buttons (two frames is enough for the cannon)
 constexpr int kLeverSettle = 20;     // frames after a tap on the lever before it is read again

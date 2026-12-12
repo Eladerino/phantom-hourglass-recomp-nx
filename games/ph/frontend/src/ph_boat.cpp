@@ -90,7 +90,9 @@ void Boat::reset() {
 }
 
 void Boat::start(ntr::TouchSeq& seq) {
-    if (looking_) seq.release();  // (a tap must start as a new touch, not slide on from the view's)
+    // (a tap must start as a new touch, not slide on from the view's: the stylus up a few frames first, or the game
+    // still takes the new touch for the drag's end and lets the tap go)
+    if (looking_) seq.wait(kLookGap);
     looking_ = false;
 }
 
