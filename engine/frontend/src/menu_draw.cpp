@@ -76,38 +76,60 @@ void arrow(GlPresenter& gl, float cx, float cy, float s, int dir, uint32_t c) { 
 
 // A button's sign in the footer (a gamepad's face button round, the others a key cap). Returns its width.
 float glyph_width(const std::string& k, bool pad, const MenuState& s, float u) {
-    if (k == "UPDOWN" || k == "LEFTRIGHT") return 34 * u;
+    if (k == "UPDOWN" || k == "LEFTRIGHT") return kArrowsW * u;
     const std::string word = key_word(k, pad, s);
     const bool round = pad && word.size() == 1 && std::strchr("ABXY", word[0]);
-    return round ? 24 * u : std::max(24 * u, ui_text_width(12 * u, word) + 14 * u);
+    return round ? kGlyphH * u : std::max(kGlyphH * u, ui_text_width(kGlyphPx * u, word) + 14 * u);
 }
 
 float glyph(GlPresenter& gl, const std::string& k, bool pad, const MenuState& s, float x, float cy, float u) {
-    const float h = 24 * u;
+    const float h = kGlyphH * u;
     if (k == "UPDOWN" || k == "LEFTRIGHT") {
-        const ntr::Rect b{x, cy - h / 2, 34 * u, h};
+        const ntr::Rect b{x, cy - h / 2, kArrowsW * u, h};
         gl.round_rect(b, 6 * u, kChip);
         gl.round_rect(b, 6 * u, kEdge, 1 * u);
-        if (k == "UPDOWN") arrow(gl, b.x + 11 * u, cy, 4.5f * u, 0, kText), arrow(gl, b.x + 23 * u, cy, 4.5f * u, 1, kText);
-        else arrow(gl, b.x + 11 * u, cy, 4.5f * u, 2, kText), arrow(gl, b.x + 23 * u, cy, 4.5f * u, 3, kText);
+        if (k == "UPDOWN") arrow(gl, b.x + 12 * u, cy, 5 * u, 0, kText), arrow(gl, b.x + 26 * u, cy, 5 * u, 1, kText);
+        else arrow(gl, b.x + 12 * u, cy, 5 * u, 2, kText), arrow(gl, b.x + 26 * u, cy, 5 * u, 3, kText);
         return b.w;
     }
     const std::string word = key_word(k, pad, s);
     const bool round = pad && word.size() == 1 && std::strchr("ABXY", word[0]);
-    const float w = round ? h : std::max(h, ui_text_width(12 * u, word) + 14 * u);
+    const float w = round ? h : std::max(h, ui_text_width(kGlyphPx * u, word) + 14 * u);
     const ntr::Rect b{x, cy - h / 2, w, h};
     gl.round_rect(b, round ? h / 2 : 6 * u, kChip);
     gl.round_rect(b, round ? h / 2 : 6 * u, kEdge, 1 * u);
-    gl.ui_text(b.x + w / 2, cy, 12 * u, word, kText, 1);
+    gl.ui_text(b.x + w / 2, cy, kGlyphPx * u, word, kText, 1);
     return w;
 }
 
 void badge(GlPresenter& gl, const std::string& text, float x, float cy, float u) {
     const uint32_t c = text == "RESTART" ? kBrass : text == "TEST" ? kSea : kMuted;
-    const float w = ui_text_width(10 * u, text) + 12 * u;
-    const ntr::Rect b{x, cy - 9 * u, w, 18 * u};
+    const float w = ui_text_width(kBadgePx * u, text) + 14 * u;
+    const ntr::Rect b{x, cy - 10 * u, w, 20 * u};
     gl.round_rect(b, 4 * u, c, 1 * u);
-    gl.ui_text(b.x + w / 2, cy, 10 * u, text, c, 1);
+    gl.ui_text(b.x + w / 2, cy, kBadgePx * u, text, c, 1);
+}
+
+// The row chosen: its band, a brass bar at its left.
+void focus_band(GlPresenter& gl, const ntr::Rect& b, float u) {
+    gl.round_rect(b, 8 * u, kSelection);
+    gl.round_rect(b, 8 * u, dim(kBrass, 0.55f), 1.5f * u);
+    gl.round_rect({b.x, b.y + 7 * u, 3 * u, b.h - 14 * u}, 1.5f * u, kBrass);
+}
+
+constexpr float kGlideMs = 80;         // the focus band, from row to row
+constexpr uint64_t kScrollLitMs = 500;  // the scroll bar stays lit this long after the list moved
+
+// Where the focus band is now, on its way to `to`.
+ntr::Rect glide(MenuMotion* m, const ntr::Rect& to, uint64_t now) {
+    if (!m) return to;
+    const auto at = [&] {
+        const float t = std::clamp(float(now - m->band_at) / kGlideMs, 0.0f, 1.0f), k = 1 - (1 - t) * (1 - t);
+        return ntr::Rect{m->to.x, m->from.y + (m->to.y - m->from.y) * k, m->to.w, m->from.h + (m->to.h - m->from.h) * k};
+    };
+    if (m->to.w <= 0) m->from = m->to = to;  // (the first time here: at once)
+    else if (to.x != m->to.x || to.y != m->to.y || to.w != m->to.w || to.h != m->to.h) m->from = at(), m->to = to, m->band_at = now;
+    return at();
 }
 
 // A switch at the right of `b`, with its word beside it (never told by its colour alone).
@@ -131,13 +153,20 @@ std::string not_available(const std::string& reason) {
 }  // namespace
 
 void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, const MenuArt& a,
-                uint64_t now_ms, const std::function<void(int, const ntr::Rect&)>& thumbnail) const {
+                uint64_t now_ms, const std::function<void(int, const ntr::Rect&)>& thumbnail, MenuMotion* motion) const {
     (void)ui;
     const Geometry g = geometry(s, win_w, win_h);
     const float u = g.u;
     const ntr::Rect& p = g.panel;
     const uint32_t acc = accent(s);
     const MenuTab t = current();
+    if (motion) {
+        const int where = pin_key() * 4 + (t == MenuTab::Trophies ? ach_filter : 0);
+        if (motion->where != where || motion->win_w != win_w || motion->win_h != win_h) {
+            *motion = {};
+            motion->where = where, motion->win_w = win_w, motion->win_h = win_h;
+        }
+    }
 
     // The panel over the game.
     gl.fill({0, 0, win_w, win_h}, kScrim);
@@ -153,7 +182,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     gl.ui_text(title_x, hy - 2 * u, 28 * u, game_title(s), kText);
     {
         const float tw = ui_text_width(28 * u, game_title(s));
-        gl.ui_text(title_x + tw + 14 * u, hy + 1 * u, 13 * u, "MENU", acc);
+        gl.ui_text(title_x + tw + 14 * u, hy + 1 * u, 14 * u, "MENU", acc);
     }
     // (the rail under it: the game's colour, then brass)
     const float rail_y = g.header.y + g.header.h + 2 * u;
@@ -169,7 +198,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         const ntr::Rect& b = g.tabs[i];
         const bool on = g.tab_ids[i] == tab;
         const char* name = menu_tab_name(MenuTab(g.tab_ids[i]));
-        const float px = ui_text_width(14 * u, name) > b.w - 8 * u ? 12 * u : 14 * u;
+        const float px = ui_text_width(15 * u, name) > b.w - 12 * u ? 13 * u : 15 * u;
         if (on) gl.round_rect({b.x + 2 * u, b.y, b.w - 4 * u, b.h}, 8 * u, kBrass);
         gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, px, name, on ? kInk : kMuted, 1);
     }
@@ -193,10 +222,10 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             if (chosen) gl.round_rect(c, 8 * u, kBrass, 2 * u);
             gl.fill(th, when.empty() ? 0xFF0F161D : kTabBg);
             if (!when.empty()) thumbnail(i, th);
-            else gl.ui_text(th.x + th.w / 2, th.y + th.h / 2, 13 * u, "Empty", kDisabled, 1);
-            const float ly = th.y + th.h + 10 * u;
-            gl.ui_text(c.x + 10 * u, ly, 13 * u, "Slot " + std::to_string(i + 1), chosen ? kText : kMuted);
-            if (!when.empty()) gl.ui_text(c.x + 10 * u, ly + 16 * u, 11 * u, ui_fit(11 * u, c.w - 20 * u, when), kMuted);
+            else gl.ui_text(th.x + th.w / 2, th.y + th.h / 2, 14 * u, "Empty", kDisabled, 1);
+            const float ly = th.y + th.h + 12 * u;
+            gl.ui_text(c.x + 10 * u, ly, 15 * u, "Slot " + std::to_string(i + 1), chosen ? kText : kMuted);
+            if (!when.empty()) gl.ui_text(c.x + 10 * u, ly + 18 * u, 13 * u, ui_fit(13 * u, c.w - 20 * u, when), kMuted);
         }
         // The chosen slot, large, with its actions.
         const int i = std::clamp(s.slot, 1, kStateSlots) - 1;
@@ -215,8 +244,8 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             const bool can = k != 2 || !when.empty();
             gl.round_rect(b, 8 * u, kChip);
             gl.round_rect(b, 8 * u, can ? kEdge : dim(kEdge, 0.5f), 1 * u);
-            const float gw = glyph(gl, keys[k], pad_hints, s, b.x + 8 * u, b.y + b.h / 2, u);
-            gl.ui_text(b.x + 8 * u + gw + 8 * u, b.y + b.h / 2, 14 * u, labels[k], can ? kText : kDisabled);
+            const float gw = glyph(gl, keys[k], pad_hints, s, b.x + 6 * u, b.y + b.h / 2, u);
+            gl.ui_text(b.x + gw + 12 * u, b.y + b.h / 2, 14 * u, ui_fit(14 * u, b.w - gw - 16 * u, labels[k]), can ? kText : kDisabled);
         }
         const float ny = g.state_buttons[0].y + 34 * u + 28 * u;
         const auto lines = ui_wrap(14 * u, g.help.w - 40 * u,
@@ -250,18 +279,16 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                 const ntr::Rect& b = g.ach_filters[f];
                 gl.round_rect(b, 8 * u, ach_filter == f ? kTabBg : kChip);
                 if (ach_filter == f) gl.round_rect(b, 8 * u, kBrass, 1.5f * u);
-                gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, 13 * u, names[f], ach_filter == f ? kText : kMuted, 1);
+                gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, 14 * u, names[f], ach_filter == f ? kText : kMuted, 1);
             }
             const auto items = filtered(snap, ach_filter);
             const int n = int(items.size());
+            for (size_t k = 0; k < g.ach_items.size(); k++)  // (the row chosen: under all of them, as it moves)
+                if (g.ach_index[k] == ach_focus) focus_band(gl, glide(motion, g.ach_items[k], now_ms), u);
             for (size_t k = 0; k < g.ach_items.size(); k++) {
                 const ntr::Rect& b = g.ach_items[k];
                 const int idx = g.ach_index[k];
                 const bool on = idx == ach_focus;
-                if (on) {
-                    gl.round_rect(b, 8 * u, kSelection);
-                    gl.round_rect({b.x, b.y + 6 * u, 3 * u, b.h - 12 * u}, 1.5f * u, kBrass);
-                }
                 if (idx == n) {  // Reset
                     const bool can = snap.unlocked_count > 0;
                     gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "Reset trophies", can ? kDanger : kDisabled);
@@ -275,7 +302,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                 if (idx == n + 1) {  // the icons' key
                     gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "RetroAchievements key",
                                s.trophy_icons_ok ? kText : kDisabled);
-                    gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 13 * u, s.trophy_key ? "Saved" : "Paste", s.trophy_key ? kBrass : kMuted, 2);
+                    gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 14 * u, s.trophy_key ? "Saved" : "Paste", s.trophy_key ? kBrass : kMuted, 2);
                     if (on) {
                         help_title = "RetroAchievements key";
                         help_body = "For the trophy icons: copy your Web API key (retroachievements.org, signed in: "
@@ -292,7 +319,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                     else if (s.icons_state == 2) state = "Done";
                     else if (s.icons_state >= 3) state = "Failed";
                     gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "Download trophy icons", can ? kText : kDisabled);
-                    if (!state.empty()) gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 13 * u, state, s.icons_state == 2 ? kBrass : kMuted, 2);
+                    if (!state.empty()) gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 14 * u, state, s.icons_state == 2 ? kBrass : kMuted, 2);
                     if (on) {
                         help_title = "Download trophy icons";
                         help_body = "Downloads each trophy's badge from RetroAchievements with your key, once, into the "
@@ -327,10 +354,10 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                     gl.ui_text(m.x + is / 2, m.y + is / 2, 11 * u, std::to_string(av.number), av.unlocked ? kInk : kMuted, 1);
                 }
                 const std::string pts = std::to_string(av.points) + " pts";
-                const float pw = ui_text_width(13 * u, pts);
+                const float pw = ui_text_width(14 * u, pts);
                 gl.ui_text(b.x + 34 * u, b.y + b.h / 2 - (av.progress_max > 0 ? 5 : 0) * u, 16 * u,
                            ui_fit(16 * u, b.w - 34 * u - pw - 24 * u, av.title), av.unlocked ? kText : kHelpText);
-                gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 13 * u, pts, av.unlocked ? kBrass : kMuted, 2);
+                gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 14 * u, pts, av.unlocked ? kBrass : kMuted, 2);
                 if (av.progress_max > 0) {
                     const ntr::Rect bar{b.x + 34 * u, b.y + b.h - 11 * u, b.w - 34 * u - pw - 24 * u, 4 * u};
                     gl.round_rect(bar, 2 * u, kChip);
@@ -354,6 +381,13 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     } else {
         // ---- the setting tabs' rows
         gl.clip(&g.rows);
+        if (g.focus >= 0 && g.boxes[size_t(g.focus)].visible) {  // (the row chosen: under all of them, as it moves)
+            const ntr::Rect band = glide(motion, g.boxes[size_t(g.focus)].band, now_ms);
+            focus_band(gl, band, u);
+            const ntr::Rect mark{band.x + 5 * u, band.y + (kRowH / 2 - 12) * u, 34 * u, 24 * u};
+            if (a.has(kArtCursor)) art(gl, a, kArtCursor, mark);
+            else drawn_cursor(gl, mark, u);
+        }
         for (size_t i = 0; i < g.boxes.size(); i++) {
             const Geometry::Box& b = g.boxes[i];
             const MenuRow& r = g.rows_data[i];
@@ -364,27 +398,20 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                         art(gl, a, kArtSection0 + k, {sx, b.section_y - 12 * u, 24 * u, 24 * u});
                         sx += 30 * u;
                     }
-                gl.ui_text(sx, b.section_y, 14 * u, r.section, acc);
+                gl.ui_text(sx, b.section_y, kHeadPx * u, r.section, acc);
                 // (the rule after it: a brass tick, then the edge's colour)
-                const float rx = sx + ui_text_width(14 * u, r.section) + 12 * u, rw = b.band.x + b.band.w - 12 * u - rx;
+                const float rx = sx + ui_text_width(kHeadPx * u, r.section) + 12 * u, rw = b.band.x + b.band.w - 12 * u - rx;
                 gl.fill({rx, b.section_y, rw, 1 * u}, kEdge);
                 gl.fill({rx, b.section_y, std::min(40 * u, rw), 1 * u}, kBrass);
             }
             if (!b.visible) continue;
             const bool on = int(i) == g.focus && popup < 0;
             const bool usable = r.usable();
-            const float cy = b.band.y + 20 * u;
-            if (on || (int(i) == g.focus && popup >= 0)) {
-                gl.round_rect(b.band, 8 * u, kSelection);
-                gl.round_rect({b.band.x, b.band.y + 7 * u, 3 * u, b.band.h - 14 * u}, 1.5f * u, kBrass);
-                const ntr::Rect mark{b.band.x + 5 * u, cy - 12 * u, 34 * u, 24 * u};
-                if (a.has(kArtCursor)) art(gl, a, kArtCursor, mark);
-                else drawn_cursor(gl, mark, u);
-            }
-            const uint32_t label_c = !usable ? kDisabled : r.kind == RowKind::Info ? kMuted : kText;
+            const float cy = b.band.y + kRowH / 2 * u;
+            const uint32_t label_c = !usable ? (on ? kMuted : kDisabled) : r.kind == RowKind::Info ? kMuted : kText;
             const float lx = b.band.x + kLabelInset * u;
-            gl.ui_text(lx, cy, 17 * u, r.label, r.danger && usable ? (on ? kDanger : kText) : label_c);
-            if (!r.badge.empty()) badge(gl, r.badge, lx + ui_text_width(17 * u, r.label) + 10 * u, cy, u);
+            gl.ui_text(lx, cy, kLabelPx * u, r.label, r.danger && usable ? (on ? kDanger : kText) : label_c);
+            if (!r.badge.empty()) badge(gl, r.badge, lx + ui_text_width(kLabelPx * u, r.label) + 10 * u, cy, u);
             switch (r.kind) {
                 case RowKind::Toggle: toggle(gl, b.value, r.chosen == 1, usable, acc, u); break;
                 case RowKind::Choice:
@@ -425,7 +452,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                         gl.ui_text(b.band.x + b.band.w - 12 * u, cy, 15 * u, r.value, kText, 2);
                     } else {
                         for (size_t l = 0; l < b.lines.size(); l++)
-                            gl.ui_text(lx, b.band.y + 40 * u + float(l) * 22 * u + 4 * u, 15 * u, b.lines[l], kHelpText);
+                            gl.ui_text(lx, b.band.y + (kRowH + 4) * u + float(l) * 22 * u, 15 * u, b.lines[l], kHelpText);
                     }
                     break;
                 default: {  // Action, Page, Capture
@@ -470,6 +497,19 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         if (g.more_below) arrow(gl, g.rows.x + g.rows.w - 16 * u, g.rows.y + g.rows.h - 6 * u, 5 * u, 1, kMuted);
     }
 
+    if (t != MenuTab::States && (g.more_above || g.more_below)) {  // the scroll bar, at the pane's right edge
+        const ntr::Rect track{g.rows.x + g.rows.w - 6 * u, g.rows.y + 10 * u, 4 * u, g.rows.h - 20 * u};
+        const float h = std::max(24 * u, track.h * std::min(1.0f, g.scroll_view / g.scroll_total));
+        const float y = track.y + (track.h - h) * std::clamp(g.scroll_at / (g.scroll_total - g.scroll_view), 0.0f, 1.0f);
+        if (motion && motion->scroll != g.scroll_at) {
+            if (motion->scroll >= 0) motion->scroll_at = now_ms;
+            motion->scroll = g.scroll_at;
+        }
+        const bool lit = motion && motion->scroll_at && now_ms - motion->scroll_at < kScrollLitMs;
+        gl.round_rect(track, 2 * u, kHelpBg);
+        gl.round_rect({track.x, y, track.w, h}, 2 * u, lit ? kMuted : kEdge);
+    }
+
     // ---- the help pane: what the chosen row does
     if (t != MenuTab::States) {
         const float hx = g.help.x + 20 * u, hw = g.help.w - 40 * u;
@@ -507,14 +547,14 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         if (help_applies != Applies::Nothing && capture < 0) {
             const float ky = fy - 54 * u;
             gl.fill({hx, ky - 14 * u, hw, 1 * u}, kEdge);
-            gl.ui_text(hx, ky + 4 * u, 13 * u, "APPLIES", kMuted);
-            gl.ui_text(hx + 80 * u, ky + 4 * u, 13 * u, applies_text(help_applies), kHelpText);
+            gl.ui_text(hx, ky + 4 * u, 14 * u, "APPLIES", kMuted);
+            gl.ui_text(hx + 80 * u, ky + 4 * u, 14 * u, applies_text(help_applies), kHelpText);
             if (help_kept != Kept::Nothing) {
-                gl.ui_text(hx, ky + 24 * u, 13 * u, "KEPT", kMuted);
-                gl.ui_text(hx + 80 * u, ky + 24 * u, 13 * u, kept_text(help_kept), kHelpText);
+                gl.ui_text(hx, ky + 24 * u, 14 * u, "KEPT", kMuted);
+                gl.ui_text(hx + 80 * u, ky + 24 * u, 14 * u, kept_text(help_kept), kHelpText);
             }
         }
-        gl.ui_text(hx, fy, 12 * u, ui_fit(12 * u, hw, menu_tab_intro(t)), dim(kMuted, 0.8f));
+        gl.ui_text(hx, fy, 14 * u, ui_fit(14 * u, hw, menu_tab_intro(t)), kMuted);
     }
 
     // ---- the footer
@@ -524,7 +564,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         float x = g.hint_rects[i].x;
         const float cy = g.hint_rects[i].y + g.hint_rects[i].h / 2;
         for (const std::string& k : h.keys) x += glyph(gl, k, pad_hints, s, x, cy, u) + 4 * u;
-        gl.ui_text(x + 4 * u, cy, 14 * u, h.label, h.keys.empty() ? kBrass : kMuted);
+        gl.ui_text(x + 4 * u, cy, kHintPx * u, h.label, h.keys.empty() ? kBrass : kMuted);
     }
 
     // ---- a list open
@@ -535,10 +575,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         gl.round_rect(g.popup, 10 * u, kEdge, 1 * u);
         for (size_t i = 0; i < e.size() && i < g.popup_items.size(); i++) {
             const ntr::Rect& b = g.popup_items[i];
-            if (int(i) == popup_pick) {
-                gl.round_rect(b, 6 * u, kSelection);
-                gl.round_rect({b.x, b.y + 6 * u, 3 * u, b.h - 12 * u}, 1.5f * u, kBrass);
-            }
+            if (int(i) == popup_pick) focus_band(gl, b, u);
             if (e[i].chosen) gl.round_rect({b.x + 12 * u, b.y + b.h / 2 - 4 * u, 8 * u, 8 * u}, 4 * u, acc);
             gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 15 * u, e[i].label, e[i].enabled ? kText : kDisabled);
         }

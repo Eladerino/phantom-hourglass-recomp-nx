@@ -1776,7 +1776,9 @@ private:
             ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
             menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
-                      [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); });
+                      [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
+        } else {
+            menu_motion_ = {};
         }
 #else
         (void)menu_open;
@@ -2001,6 +2003,7 @@ private:
     bool menu_art_ready_ = false;  // the menu's pictures given to gl_
     int trophy_icons_gen_ = -1;    // ...and the trophy icons read (g_trophy_icons_gen)
     ntr::MenuArt menu_art_;
+    ntr::MenuMotion menu_motion_;  // what moves in the menu, from frame to frame
     int thumbs_version_ = -1;  // the slot pictures in gl_ (states_version)
     std::array<std::string, kSlots> times_{};
     std::string resume_time_;  // when the resume state was written ("" none)

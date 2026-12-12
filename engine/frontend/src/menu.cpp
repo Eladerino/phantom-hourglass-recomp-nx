@@ -49,7 +49,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
     g.header = {p.x + pad, p.y + 12 * u, p.w - 2 * pad, 54 * u};
     g.emblem = {g.header.x, g.header.y + 3 * u, 48 * u, 48 * u};
     g.tabs_bar = {p.x + pad, g.header.y + g.header.h + 8 * u, p.w - 2 * pad, 36 * u};
-    g.footer = {p.x, p.y + p.h - 44 * u, p.w, 44 * u};
+    g.footer = {p.x, p.y + p.h - kFooterH * u, p.w, kFooterH * u};
     const float body_top = g.tabs_bar.y + g.tabs_bar.h + 12 * u, body_bottom = g.footer.y - 10 * u;
     if (g.narrow) {
         const float help_h = std::max(110 * u, (body_bottom - body_top) * 0.3f);
@@ -66,8 +66,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
     {
         // (wide enough for the buttons L and R are on: "LB", or "D-Left" when the player put them there)
         float gw = 44 * u;
-        for (const char* k : {"L", "R"}) gw = std::max(gw, ui_text_width(12 * u, key_word(k, pad_hints, s)) + 14 * u);
-        g.tab_l = {g.tabs_bar.x, g.tabs_bar.y + 6 * u, gw, g.tabs_bar.h - 12 * u};
+        for (const char* k : {"L", "R"}) gw = std::max(gw, ui_text_width(kGlyphPx * u, key_word(k, pad_hints, s)) + 14 * u);
+        g.tab_l = {g.tabs_bar.x, g.tabs_bar.y + 4 * u, gw, g.tabs_bar.h - 8 * u};
         g.tab_r = {g.tabs_bar.x + g.tabs_bar.w - gw, g.tab_l.y, gw, g.tab_l.h};
         const float x0 = g.tab_l.x + gw + 8 * u, x1 = g.tab_r.x - 8 * u;
         const float tw = (x1 - x0) / float(std::max<size_t>(g.tab_ids.size(), 1));
@@ -82,7 +82,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         g.focus = focus >= 0 && focus < int(g.rows_data.size()) && g.rows_data[size_t(focus)].focusable() ? focus : -1;
         for (size_t i = 0; g.focus < 0 && i < g.rows_data.size(); i++)
             if (g.rows_data[i].focusable()) g.focus = int(i);
-        const float inset = 8 * u, row_h = 40 * u, head_h = 30 * u;
+        const float inset = 8 * u, row_h = kRowH * u, head_h = kHeadH * u;
+        const float chip_y = (kRowH - 28) / 2 * u;  // (a value, 28 high, in the row's middle)
         const ntr::Rect area{g.rows.x + inset, g.rows.y + inset, g.rows.w - 2 * inset, g.rows.h - 2 * inset};
         float y = 0;
         float focus_mid = 0;
@@ -97,7 +98,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
                 b.section_y = y + head_h / 2;
                 y += head_h;
             }
-            const float label_w = ui_text_width(17 * u, r.label) + (r.badge.empty() ? 0 : ui_text_width(10 * u, r.badge) + 22 * u);
+            const float label_w = ui_text_width(kLabelPx * u, r.label) + (r.badge.empty() ? 0 : ui_text_width(kBadgePx * u, r.badge) + 24 * u);
             float h = row_h;
             const float right = area.x + area.w - 12 * u;
             const float room = area.w - kLabelInset * u - label_w - 36 * u;  // (beside the label)
@@ -116,29 +117,29 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
                 const bool below = total > room;
                 if (below) h = row_h + 36 * u;
                 float x = below ? area.x + kLabelInset * u : right - total;
-                const float cy = below ? row_h - 2 * u : 6 * u;
+                const float cy = below ? row_h - 2 * u : chip_y;
                 for (float w : widths) b.chips.push_back({x, cy, w, 28 * u}), x += w + 8 * u;
             } else if (r.kind == RowKind::Toggle) {
-                b.value = {right - 84 * u, 8 * u, 84 * u, 24 * u};  // ("OFF", then the switch, 44 wide)
+                b.value = {right - 84 * u, (kRowH - 24) / 2 * u, 84 * u, 24 * u};  // ("OFF", then the switch, 44 wide)
             } else if (r.kind == RowKind::Choice) {
                 const std::string v = r.chosen >= 0 && r.chosen < int(r.choices.size()) ? r.choices[size_t(r.chosen)] : "-";
                 const float w = std::clamp(ui_text_width(15 * u, v) + 28 * u, 120 * u, std::max(120 * u, room - 40 * u));
-                b.value = {right - 20 * u - w, 6 * u, w, 28 * u};
-                b.left = {b.value.x - 22 * u, 6 * u, 20 * u, 28 * u};
-                b.right = {b.value.x + w + 2 * u, 6 * u, 20 * u, 28 * u};
+                b.value = {right - 20 * u - w, chip_y, w, 28 * u};
+                b.left = {b.value.x - 22 * u, chip_y, 20 * u, 28 * u};
+                b.right = {b.value.x + w + 2 * u, chip_y, 20 * u, 28 * u};
             } else if (r.kind == RowKind::Stepper) {
                 const float vw = r.verb.empty() ? 0 : ui_text_width(15 * u, r.verb) + 28 * u;
-                if (vw > 0) b.verb = {right - vw, 6 * u, vw, 28 * u};
+                if (vw > 0) b.verb = {right - vw, chip_y, vw, 28 * u};
                 const float avail = std::max(100 * u, room - vw - 50 * u);
                 const float w = std::clamp(ui_text_width(15 * u, r.value) + 28 * u, 120 * u, avail);
                 const float rx = vw > 0 ? b.verb.x - 8 * u : right;
-                b.value = {rx - 20 * u - w, 6 * u, w, 28 * u};
-                b.left = {b.value.x - 22 * u, 6 * u, 20 * u, 28 * u};
-                b.right = {b.value.x + w + 2 * u, 6 * u, 20 * u, 28 * u};
+                b.value = {rx - 20 * u - w, chip_y, w, 28 * u};
+                b.left = {b.value.x - 22 * u, chip_y, 20 * u, 28 * u};
+                b.right = {b.value.x + w + 2 * u, chip_y, 20 * u, 28 * u};
             } else {  // Action, Page, Capture
                 const std::string v = r.kind == RowKind::Capture ? r.value : r.verb;
                 const float w = std::min(std::max(ui_text_width(15 * u, v) + 30 * u, 96 * u), std::max(96 * u, room));
-                b.value = {right - w, 6 * u, w, 28 * u};
+                b.value = {right - w, chip_y, w, 28 * u};
             }
             b.band = {area.x, y, area.w, h};
             if (int(i) == center) focus_mid = y + h / 2;
@@ -147,6 +148,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         // Scrolled so the row chosen stays near the middle (as far as the list allows).
         const float offset = std::clamp(focus_mid - area.h / 2, 0.0f, std::max(0.0f, y - area.h));
         g.more_above = offset > 0.5f, g.more_below = y - offset > area.h + 0.5f;
+        g.scroll_total = y, g.scroll_view = area.h, g.scroll_at = offset;
         for (size_t i = 0; i < g.boxes.size(); i++) {
             Geometry::Box& b = g.boxes[i];
             const float top = area.y + b.band.y - offset;
@@ -166,7 +168,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         const int cols = g.narrow && g.rows.w < 520 * u ? 3 : 4, lines = (kStateSlots + cols - 1) / cols;
         const float gap = 10 * u, inset = 12 * u;
         const float cw_w = (g.rows.w - 2 * inset - gap * float(cols - 1)) / float(cols);
-        const float cap = 38 * u;
+        const float cap = 42 * u;  // (its name and time, under the picture)
         const float cw_h = (g.rows.h - 2 * inset - gap * float(lines - 1)) / float(lines);
         const float th = std::min(cw_w * 0.75f, cw_h - cap);
         const float tw = th / 0.75f;
@@ -201,6 +203,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
             g.ach_index.push_back(i);
         }
         g.more_above = first > 0, g.more_below = first + fit < n;
+        g.scroll_total = float(n), g.scroll_view = float(fit), g.scroll_at = float(first);
     }
 
     // ---- a list open: beside the row's value, under it if there is room
@@ -288,18 +291,28 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
             if (page == MenuPage::Main && !(row && std::string_view(row->key) == "game.resume"))
                 h.push_back({{"START"}, "Resume", SDL_SCANCODE_F1});
         }
-        float x = g.footer.x + pad;
-        const float cy = g.footer.y + g.footer.h / 2;
+        std::vector<float> widths;
+        float total = 0;
         for (const Hint& hint : h) {
             float w = 0;
             for (const std::string& k : hint.keys) {
                 const std::string word = key_word(k, pad_hints, s);
                 const bool arrows = k == "UPDOWN" || k == "LEFTRIGHT";
-                w += (arrows ? 34 * u : std::max(24 * u, ui_text_width(12 * u, word) + 14 * u)) + 4 * u;
+                w += (arrows ? kArrowsW * u : std::max(kGlyphH * u, ui_text_width(kGlyphPx * u, word) + 14 * u)) + 4 * u;
             }
-            w += ui_text_width(14 * u, hint.label) + 6 * u;
-            g.hint_rects.push_back({x, cy - 13 * u, w, 26 * u});
-            x += w + 22 * u;
+            widths.push_back(w + ui_text_width(kHintPx * u, hint.label) + 6 * u);
+            total += widths.back();
+        }
+        // (a small window: closer together, then without the last ones, which other buttons do too)
+        const float room = p.w - 2 * pad;
+        float gap = 22 * u;
+        if (total + gap * float(h.size() - 1) > room) gap = 12 * u;
+        while (h.size() > 1 && total + gap * float(h.size() - 1) > room) total -= widths.back(), widths.pop_back(), h.pop_back();
+        float x = g.footer.x + pad;
+        const float cy = g.footer.y + g.footer.h / 2;
+        for (float w : widths) {
+            g.hint_rects.push_back({x, cy - 15 * u, w, 30 * u});
+            x += w + gap;
         }
     }
     return g;

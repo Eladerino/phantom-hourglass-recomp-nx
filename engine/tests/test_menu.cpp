@@ -20,6 +20,7 @@
 #include "hd_text.hpp"
 #include "menu.hpp"
 #include "menu_detail.hpp"
+#include "ui_text.hpp"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -602,6 +603,65 @@ void mouse() {
     }
 }
 
+}  // namespace
+
+// Where everything is, at window sizes from a small one to 21:9, with the gamepad's words and the keyboard's: nothing
+// over another thing, nothing out of its pane. (Menu's own geometry: its friend.)
+namespace ntr {
+struct MenuLayoutTest {
+    static bool inside(const Rect& a, const Rect& b) {
+        return a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1;
+    }
+    static void one(Menu& m, const MenuState& s, float w, float h) {
+        using namespace menu_detail;
+        const Menu::Geometry g = m.geometry(s, w, h);
+        const int before = failures;
+        for (const Rect& r : g.hint_rects) CHECK(inside(r, g.footer));
+        for (size_t i = 1; i < g.hint_rects.size(); i++) CHECK(g.hint_rects[i].x >= g.hint_rects[i - 1].x + g.hint_rects[i - 1].w);
+        CHECK(g.hint_rects.size() == g.hints.size() && !g.hints.empty());
+        CHECK(g.rows.h > 0 && g.rows.y + g.rows.h <= g.footer.y && g.help.y + g.help.h <= g.footer.y);
+        for (size_t i = 0; i < g.boxes.size(); i++) {
+            const auto& b = g.boxes[i];
+            const MenuRow& r = g.rows_data[i];
+            const float end = b.band.x + kLabelInset * g.u + ui_text_width(kLabelPx * g.u, r.label) +
+                              (r.badge.empty() ? 0 : ui_text_width(kBadgePx * g.u, r.badge) + 24 * g.u);
+            const float value = b.left.w > 0 ? b.left.x : b.value.x;
+            if (b.value.w > 0 && b.lines.empty()) CHECK(end <= value + 1 && inside(b.value, b.band));
+            for (const Rect& c : b.chips) CHECK(inside(c, b.band));
+            if (int(i) == g.focus) CHECK(b.visible);
+        }
+        if (g.more_above || g.more_below) CHECK(g.scroll_total > g.scroll_view && g.scroll_at <= g.scroll_total - g.scroll_view + 1);
+        if (m.popup >= 0) CHECK(inside(g.popup, g.panel));
+        if (m.modal >= 0) CHECK(inside(g.modal, g.panel));
+        if (failures != before)
+            std::fprintf(stderr, "  (tab %s page %d focus %d, %.0f x %.0f, %s)\n", menu_tab_name(m.current()), int(m.page), m.focus, w, h,
+                         m.pad_hints ? "gamepad" : "keyboard");
+    }
+    static void run() {
+        const float sizes[][2] = {{1280, 720}, {1920, 1080}, {2560, 1080}, {800, 1280}, {960, 540}, {3840, 2160}, {1024, 768}};
+        for (const auto& wh : sizes)
+            for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks})
+                for (bool pad : {true, false}) {
+                    MenuState s = full_state(game);
+                    Menu m;
+                    m.open = true, m.pad_hints = pad;
+                    for (int t = 0; t < kMenuTabs; t++)
+                        for (MenuPage page : kPages) {
+                            if (page != MenuPage::Main && MenuTab(t) != MenuTab::Controls) continue;
+                            m.tab = t;
+                            m.reset();
+                            m.page = page;
+                            const int n = std::max(1, int(m.rows(s).size()));
+                            for (m.focus = 0; m.focus < n; m.focus++) one(m, s, wh[0], wh[1]);
+                            m.focus = 0;
+                        }
+                }
+    }
+};
+}  // namespace ntr
+
+namespace {
+
 // Random input on every tab and window: the menu stays whole (its focus a row that can be chosen, at most one of a
 // list, a question and a binding open at once).
 void fuzz() {
@@ -704,6 +764,7 @@ int main(int argc, char** argv) {
     input();
     repeat();
     mouse();
+    MenuLayoutTest::run();
     fuzz();
     button_words();
     if (failures) {

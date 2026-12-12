@@ -18,14 +18,19 @@ namespace menu_detail {
 // Ink navy panels, a brass accent, and the game's own colour: the sea for Phantom Hourglass, a signal's green for
 // Spirit Tracks.
 constexpr uint32_t kScrim = 0x8C000000, kPanel = 0xF6121A22, kRowsBg = 0xFF0B1219, kHelpBg = 0xFF16222E,
-                   kSelection = 0xFF1E3446, kTabBg = 0xFF1B2836, kChip = 0xFF070D13, kEdge = 0xFF2E4356,
+                   kSelection = 0xFF24405A, kTabBg = 0xFF1B2836, kChip = 0xFF070D13, kEdge = 0xFF2E4356,
                    kText = 0xFFEDF2F5, kMuted = 0xFFA9B8C4, kHelpText = 0xFFC7D3DD, kBrass = 0xFFE8B84B,
                    kInk = 0xFF161106, kSea = 0xFF5BC8D6, kSignal = 0xFF8FD07A, kDisabled = 0xFF5F7080,
                    kDanger = 0xFFFF8A7A, kModalScrim = 0x73000000;
 // A switch that is off: its track and its knob (on: the game's colour and kText).
 constexpr uint32_t kSwitchOff = 0xFF24323F, kSwitchOffKnob = 0xFF6D7C88;
 
+// Sizes, in the design's unit (unit_for). Nothing the player has to read is under 14, but for words that repeat what
+// is beside them (a badge, a switch's ON, a slot's time).
 constexpr float kLabelInset = 44;  // (a row's label: after the pointer's room)
+constexpr float kRowH = 44, kHeadH = 32, kFooterH = 56;
+constexpr float kLabelPx = 18, kBadgePx = 12, kHeadPx = 14;
+constexpr float kGlyphH = 28, kGlyphPx = 14, kArrowsW = 38, kHintPx = 16;  // (the footer's buttons and words)
 
 inline uint32_t accent(const MenuState& s) { return s.game == MenuGame::SpiritTracks ? kSignal : kSea; }
 inline uint32_t dim(uint32_t argb, float a) { return (uint32_t(float(argb >> 24) * a) << 24) | (argb & 0xFFFFFF); }
@@ -173,6 +178,7 @@ struct Menu::Geometry {
     int focus = -1;  // the row chosen, as shown (Menu::focus, or the first that can be chosen; -1: none)
     std::vector<Box> boxes;
     bool more_above = false, more_below = false;
+    float scroll_total = 0, scroll_view = 0, scroll_at = 0;  // the list's length, how much shows, from where (one unit)
     // States
     std::array<ntr::Rect, kStateSlots> cards{}, thumbs{};
     ntr::Rect preview, state_buttons[3];  // the chosen slot's picture; Options, Save, Load

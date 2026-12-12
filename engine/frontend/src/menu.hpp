@@ -41,6 +41,18 @@ inline std::array<int, 4> menu_pad_face(SDL_Gamepad* pad) {
     return face;
 }
 
+// What the menu's drawing keeps from one frame to the next (the focus band on its way to the row chosen, the scroll
+// bar lit while the list moves). Whoever draws the menu owns it: the menu it draws is a fresh copy every time.
+// `{}`: the menu just opened.
+struct MenuMotion {
+    int where = -1;             // the tab and page it is for, and the window: another one, and everything is at once in place
+    float win_w = 0, win_h = 0;
+    ntr::Rect from, to;         // the focus band: where it set off, where it goes
+    uint64_t band_at = 0;       // ...and when (ms)
+    float scroll = -1;          // the list's place, and when it last moved (0: not since it was shown)
+    uint64_t scroll_at = 0;
+};
+
 class Menu {
 public:
     bool open = false;
@@ -83,14 +95,16 @@ public:
     void hover(float x, float y, float win_w, float win_h, float ui, const MenuState& s);
     // Mouse wheel (positive y = up): the row chosen moves, the rows scroll with it.
     void wheel(float delta_y, const MenuState& s);
-    // `now_ms`: the clock (the emblem's frames). `thumbnail(slot, where)` draws a slot's picture (slot 0-11).
+    // `now_ms`: the clock (the emblem's frames, what moves). `thumbnail(slot, where)` draws a slot's picture (slot
+    // 0-11). `motion`: kept by the caller between frames (null: nothing moves).
     void draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, const MenuArt& art, uint64_t now_ms,
-              const std::function<void(int, const ntr::Rect&)>& thumbnail) const;
+              const std::function<void(int, const ntr::Rect&)>& thumbnail, MenuMotion* motion = nullptr) const;
 
     // The rows of the tab and page shown (the tests, and the main thread's checks).
     std::vector<MenuRow> rows(const MenuState& s) const { return build_rows(s, current(), page, capture); }
 
 private:
+    friend struct MenuLayoutTest;  // (engine/tests/test_menu.cpp: nothing overlaps, at every window size)
     struct Geometry;
     Geometry geometry(const MenuState& s, float win_w, float win_h) const;
     void go_tab(int dir, const MenuState& s);
