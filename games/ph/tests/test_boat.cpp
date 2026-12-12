@@ -268,6 +268,33 @@ static void test_sight_tap() {
     CHECK(x == 255 - kSightEdge && y < 125 && y > 100);
 }
 
+
+// The salvage slider: read only with its list pointer in place; the stick takes the handle from where it is.
+static void test_salvage() {
+    Addresses a = addresses_for("AZEE", 0);
+    CHECK(a.salvage);
+    CHECK(!addresses_for("AZEP", 0).salvage);
+    std::map<uint32_t, uint32_t> mem;
+    const auto peek = [&](uint32_t p) { auto it = mem.find(p); return it == mem.end() ? 0u : it->second; };
+    CHECK(!read_salvage(a, peek).on);
+    mem[a.salvage - 0x10] = a.salvage + 0x760, mem[a.salvage + 4] = uint32_t(-50), mem[a.salvage + 8] = 0;
+    SalvageRead rd = read_salvage(a, peek);
+    CHECK(rd.on && rd.x == -50 && rd.y == 0);
+    mem[a.salvage + 4] = 400;  // (not the slider: off)
+    CHECK(!read_salvage(a, peek).on);
+    Salvage s;
+    CHECK(!s.step(rd, 0, 0).on);                 // (at rest: no touch)
+    ntr::TouchPoint t = s.step(rd, 1.0f, 0);       // picked up at the handle, slid right
+    CHECK(t.on && t.x == kSlideX - 50 + 6 && t.y == kSlideY);
+    for (int i = 0; i < 30; i++) t = s.step(rd, 1.0f, 1.0f);
+    CHECK(t.on && t.x == kSlideX + kSlideW && t.y == kSlideY + kSlideH);
+    for (int i = 0; i < 30 && t.on; i++) t = s.step(rd, 0, 0);  // let go: back to the middle, then up
+    CHECK(!t.on && !s.down());
+    SalvageRead off;
+    s.step(rd, 1.0f, 0);
+    CHECK(!s.step(off, 1.0f, 0).on);
+}
+
 int main() {
     test_lever();
     test_lever_gives_up();
@@ -277,6 +304,7 @@ int main() {
     test_fire();
     test_look();
     test_read();
+    test_salvage();
     test_mode();
     test_sight_tap();
     if (failures) {

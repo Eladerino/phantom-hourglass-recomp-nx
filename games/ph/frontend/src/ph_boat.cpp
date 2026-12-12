@@ -10,7 +10,7 @@ Addresses addresses_for(const std::string& game_code, int revision) {
     // USA: the sprite buffer the game fills before it goes to the OAM; the lever's lit half was at 0x02063F9C and
     // 0x02063FAC in every state measured (the window scanned is wider: the sprites before it vary). Europe: the same
     // buffer 0x80 on, 0x0206401C and 0x0206402C (two states, Go and Stop), inside the same window.
-    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400};
+    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400, game_code == "AZEE" ? 0x021F56E0u : 0u};
     return {};
 }
 
@@ -37,6 +37,36 @@ Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek)
         break;
     }
     return r;
+}
+
+SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
+    SalvageRead r;
+    if (!a.salvage || !peek) return r;
+    if (peek(a.salvage - 0x10) != a.salvage + 0x760) return r;
+    const int x = int32_t(peek(a.salvage + 4)), y = int32_t(peek(a.salvage + 8));
+    if (x < -kSlideW - 2 || x > kSlideW + 2 || y < -kSlideH - 2 || y > kSlideH + 2) return r;
+    r.on = true, r.x = x, r.y = y;
+    return r;
+}
+
+ntr::TouchPoint Salvage::step(const SalvageRead& rd, float stick_x, float stick_y) {
+    if (!rd.on) {
+        down_ = false;
+        return {};
+    }
+    constexpr float kRest = 0.2f, kSpeed = 6.0f;
+    const bool pushed = std::hypot(stick_x, stick_y) > kRest;
+    if (!down_ && !pushed) return {};
+    if (!down_) down_ = true, x_ = float(rd.x), y_ = float(rd.y);  // (picked up where the handle is)
+    const float tx = pushed ? std::clamp(stick_x, -1.0f, 1.0f) * kSlideW : 0.0f;
+    const float ty = pushed ? std::clamp(stick_y, -1.0f, 1.0f) * kSlideH : 0.0f;
+    const auto toward = [](float v, float t, float step) { return v < t ? std::min(t, v + step) : std::max(t, v - step); };
+    x_ = toward(x_, tx, kSpeed), y_ = toward(y_, ty, kSpeed);
+    if (!pushed && std::fabs(x_) < 0.5f && std::fabs(y_) < 0.5f) {  // (back in the middle: let go)
+        down_ = false;
+        return {};
+    }
+    return {true, kSlideX + int(std::lround(x_)), kSlideY + int(std::lround(y_))};
 }
 
 void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty) {
