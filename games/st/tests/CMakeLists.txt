@@ -53,6 +53,20 @@ add_executable(test_dev_menu ${NTR_ENGINE_DIR}/tests/test_dev_menu.cpp ${NTR_ENG
 target_include_directories(test_dev_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME dev_menu COMMAND test_dev_menu)
 
+# The PC menu both games share (frontend/src/menu.hpp, menu_model.hpp): its rows against tests/menu_manifest.txt,
+# every row of the menu before its tabs, the choices, and the keys, gamepad buttons and mouse (no window needed).
+if(TARGET SDL3::Headers)
+add_executable(test_menu ${NTR_ENGINE_DIR}/tests/test_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/menu.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/menu_model.cpp ${NTR_ENGINE_DIR}/frontend/src/ui_text.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
+target_include_directories(test_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include
+                           ${NTR_ENGINE_DIR}/third_party/stb)
+target_compile_definitions(test_menu PRIVATE "MENU_MANIFEST=\"${NTR_ENGINE_DIR}/tests/menu_manifest.txt\""
+                           "MENU_TEST_FONT=\"${NTR_ENGINE_DIR}/frontend/res/fonts/Inter-Bold.ttf\"")
+target_link_libraries(test_menu PRIVATE SDL3::Headers)
+add_test(NAME menu COMMAND test_menu)
+endif()
+
 # Where the game's saves are written (frontend/src/save_sink.cpp): the player's file or the dev sandbox's; the
 # sandbox never writes the player's file (no SDL needed).
 add_executable(test_save_sink ${NTR_ENGINE_DIR}/tests/test_save_sink.cpp ${NTR_ENGINE_DIR}/frontend/src/save_sink.cpp)

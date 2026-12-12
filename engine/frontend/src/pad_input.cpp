@@ -37,6 +37,8 @@ std::atomic<int> vehicle_flags{1};
 std::atomic<int> pad_mode{-1};
 std::atomic<int> aim_mode{-1};
 std::atomic<int> aim_speed{-1};
+std::atomic<int> pointer_speed{-1};
+std::atomic<int> choice_select{-1};
 std::atomic<int> item_hold{-1};
 std::mutex pad_map_mutex;
 std::string pad_map_text;

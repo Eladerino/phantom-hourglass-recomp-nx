@@ -65,6 +65,10 @@ public final class NativeInput {
     public static native void nativeSetAimMode(int v);
     /** Aim speed: 0..4 (the item-aware aiming's stick speed). */
     public static native void nativeSetAimSpeed(int v);
+    public static native void nativeSetPointerSpeed(int v);  // 0 Slow, 1 Normal, 2 Fast
+    public static native void nativeSetChoiceSelect(boolean on);
+    /** The menu's picture in `slot` from the player's ROM (rom_art.hpp): {w, h, argb...}, or null. */
+    public static native int[] nativeMenuPicture(int slot);
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
 

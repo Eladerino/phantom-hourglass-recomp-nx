@@ -208,6 +208,9 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetAimMode(prefs.getInt("aim_mode", 0));
         NativeInput.nativeSetAimSpeed(prefs.getInt("aim_speed", 2));
         NativeInput.nativeSetItemHold(prefs.getInt("item_hold", 0));
+        NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
+        NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
+        if (c.trainControls) NativeInput.nativeSetFluteAutoDuet(pad.autoDuet());
         final InputManager inputs = (InputManager) getSystemService(INPUT_SERVICE);
         if (inputs != null) inputs.registerInputDeviceListener(new InputManager.InputDeviceListener() {
             @Override public void onInputDeviceAdded(int id) { }
@@ -392,7 +395,8 @@ public class NtrGameActivity extends SDLActivity {
     /* A gamepad or keyboard drives the game through SDL; the touch controls step aside until the screen is touched.
      * Select + Start (either first) opens or closes the menu, as on PC; while it is open the controller drives it. */
     private boolean startDown, selectDown;
-    private int menuStickDirection;  // the stick's or hat's last direction in the menu (-1, 0, +1)
+    private int menuStickDirection;  // the stick's or hat's last direction in the menu (dx * 3 + dy)
+    private boolean startAlone;      // Start went down in the menu without Select: its release closes the menu
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
@@ -405,6 +409,7 @@ public class NtrGameActivity extends SDLActivity {
             if (start) startDown = down;
             if (select) selectDown = down;
             if (down && event.getRepeatCount() == 0 && ((start && selectDown) || (select && startDown))) {
+                startAlone = false;
                 if (menu.isOpen()) menu.close();
                 else menu.open();
                 // (The chord is the menu's: its second button never reaches the game. Its key up, later, does, which
@@ -416,7 +421,18 @@ public class NtrGameActivity extends SDLActivity {
             if (menu.isOpen()) {
                 // (key ups still reach the game too, so a button held when the menu opened is let go there)
                 if (!down) super.dispatchKeyEvent(event);
-                if (start || select) return true;
+                if (start) {  // Start alone closes the menu (as on PC); the chord's Start does not
+                    if (down && event.getRepeatCount() == 0) startAlone = !selectDown;
+                    else if (!down && startAlone) {
+                        startAlone = false;
+                        menu.close();
+                    }
+                    return true;
+                }
+                if (select) {
+                    if (down) startAlone = false;
+                    return true;
+                }
                 return menu.onControllerKey(event);
             }
         }
@@ -431,11 +447,14 @@ public class NtrGameActivity extends SDLActivity {
                     ? event.getAxisValue(MotionEvent.AXIS_HAT_Y) : event.getAxisValue(MotionEvent.AXIS_Y);
             final float x = Math.abs(event.getAxisValue(MotionEvent.AXIS_HAT_X)) > 0.5f
                     ? event.getAxisValue(MotionEvent.AXIS_HAT_X) : event.getAxisValue(MotionEvent.AXIS_X);
-            final float v = Math.abs(y) >= Math.abs(x) ? y : x;
-            final int direction = v > 0.5f ? 1 : v < -0.5f ? -1 : 0;
+            // One way at a time (the stronger): up and down move between the rows, left and right change a value.
+            int dx = 0, dy = 0;
+            if (Math.abs(y) >= Math.abs(x)) dy = y > 0.5f ? 1 : y < -0.5f ? -1 : 0;
+            else dx = x > 0.5f ? 1 : x < -0.5f ? -1 : 0;
+            final int direction = dx * 3 + dy;
             if (direction != menuStickDirection) {
                 menuStickDirection = direction;
-                menu.onControllerMove(direction);
+                menu.onControllerMove(dx, dy);
             }
             return true;
         }
@@ -443,7 +462,7 @@ public class NtrGameActivity extends SDLActivity {
     }
 
     /** A gamepad or joystick is connected (a handheld's own controls count). */
-    private static boolean controllerConnected() {
+    static boolean controllerConnected() {
         for (int id : InputDevice.getDeviceIds()) {
             final InputDevice d = InputDevice.getDevice(id);
             if (d == null || d.isVirtual()) continue;
@@ -493,8 +512,8 @@ public class NtrGameActivity extends SDLActivity {
     /** Back asks first: a stray swipe must not end the game. The save is on disk already (the game writes it). */
     @Override
     public void onBackPressed() {
-        if (menu != null && menu.isOpen()) {  // Back closes the menu first
-            menu.close();
+        if (menu != null && menu.isOpen()) {  // Back closes the menu first (a page of it: back to its tab)
+            menu.back();
             return;
         }
         if (pad != null && pad.isEditing()) {  // and the layout editor (keeping what was moved)

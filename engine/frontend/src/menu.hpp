@@ -1,90 +1,61 @@
-// The PC's side menu (F1 or Esc): a panel over the right part of the window, the game still running beside it
-// (laid out like the Android app's menu). Three pages: Settings (screen, renderer and resolution (1x-8x with the GPU
-// renderer), picture, FPS counter, fullscreen, continue from where you quit, report a bug, quit), Save states (12 slots
-// with a picture of each, save and load) and Trophies (the game's achievements; "Coming soon" in a game without them).
-// The main thread handles its input; the game thread draws it (both from the same geometry).
+// The PC's menu (F1 or Esc, Select + Start or Guide on a gamepad), shared by both games: a panel in the middle of the
+// window over the game, with the game's name and emblem on top, its tabs (L / R), the chosen tab's rows on the left,
+// what the chosen row does on the right, and the buttons that work now along the bottom. The rows are data
+// (menu_model.hpp): this lays them out, draws them, and turns keys, gamepad buttons and the mouse into their choices.
+//
+// The main thread handles its input; the game thread draws it from a copy of this object (both from the same
+// geometry).
 #pragma once
 
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
-#include "achievement_view.hpp"
-#include "button_map.hpp"
-#include "dev_menu.hpp"
-#include "layout.hpp"
+#include "menu_model.hpp"
 
 namespace ntr {
 
 class GlPresenter;
 
-constexpr int kStateSlots = 12;
-
-// What the menu shows and changes.
-struct MenuState {
-    ntr::Layout layout = ntr::Layout::Bottom;
-    bool gpu = false;          // the GPU (OpenGL) renderer, else the software one
-    int scale = 4;             // the GPU renderer's internal resolution: 2, 4, 6 or 8
-    bool smooth = false;       // smooth instead of sharp pixels
-    bool fps = false;          // FPS counter
-    bool fullscreen = false;
-    bool gpu_failed = false;   // the GPU renderer could not start (the game is on the software one)
-    int slot = 1;              // the save state slot chosen (1-12)
-    std::array<std::string, kStateSlots> slot_time{};  // when each slot was saved ("" = empty)
-    int fps_corner = 1;        // the FPS counter's corner of the picture (0 top left .. 3 bottom right)
-    std::string resume_time;   // when the resume state (Continue) was written ("" = none)
-    bool stick = false;        // a gamepad's left stick moves Link as an analog stick (else it is the D-pad)
-    bool wide = false;         // widescreen (GPU and Compute renderers)
-    int wide_mode = 1;         // with wide: 1 16:9, 2 21:9, 3 16:10
-    int textures = 0;          // the 3D's textures (GPU renderer): 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR
-    int fixes = 0;             // 3D fixes, bits: 1 fewer seams (GPU renderer), 2 stable textures
-    bool interp = false;       // 3D at 60 fps by blending the game's 30 fps 3D (a test)
-    bool compute = false;      // with gpu: the compute-shader renderer (texture filtering is unavailable)
-    int language = -1;         // DS firmware language: -1 auto (system locale), 1 EN, 2 FR, 3 DE, 4 IT, 5 ES
-    bool europe = false;       // a Europe ROM (AZEP, BKIP): also carries German and Italian
-    bool hd_text = false;      // HD vector dialogue text (Inter Bold TrueType font)
-    bool unpaced = false;      // developer option (testing only): no frame limit; not saved
-    bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
-    bool minimap = true;       // the screen not shown, small in a corner (minimap.hpp); its row also opens its edit mode
-    ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (Buttons category)
-    int pad_mode = 0;          // the controls: 0 Auto (a controller in use: the pointer, no on-screen buttons), 1 Controller, 2 Touch
-    int pointer_speed = 1;     // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
-    bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
-    bool pad_play = true;      // Button actions: the game's actions on the buttons (<game>_actions.hpp)
-    int train = 7;             // Spirit Tracks: the train's controls (st_train.hpp), bits: 1 on, 2 reverse detent, 4 queued switches
-    bool auto_duet = false;    // Spirit Tracks: the Spirit Flute plays the player's part of a Lokomo duet (st_hooks.hpp)
-    int flute_song = 0;        // Spirit Tracks: the song the "play a song" row plays (FluteSong: while the flute is out)
-    int boat = 1;              // Phantom Hourglass: the ship's controls (ph_boat.hpp), bits: 1 on
-    int aim_mode = 0;  // Item aiming: 0 Item-aware (item_aim.hpp), 1 the Classic pointer for items too
-    int aim_speed = 2;  // Aim speed: 0..4 (the stick drawing a path or moving the reticle; item_aim.hpp)
-    int item_hold = 0;  // Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next)
-    bool rom_patched = false;  // a patched ROM whose own code plays Link (Button actions off; not one they take over from)
-    AchievementsSnapshot achievements{};  // the Trophies page (empty: the game has none yet, "Coming soon")
-    // Developer only (--dev or dev=1 in settings.ini; never shown to players): the Dev category's shared rows (the test
-    // state library, the debug rows, the warp; dev_menu.hpp). A choice there gives MenuResult::Dev, with dev.action.
-    ntr::dev::State dev;
+// Held-direction repeat for the menu: the first step at once, then after a pause, steps while it is held (the D-pad,
+// the left stick, a held arrow key).
+struct MenuRepeat {
+    int dir = 0;        // 0 none, 1 up, 2 down, 3 left, 4 right
+    uint64_t next = 0;  // when the next repeat is due (ms)
+    // `want`: the direction held now (0 none). Returns the key for this moment (SDL_SCANCODE_UNKNOWN: none).
+    SDL_Scancode step(int want, uint64_t now_ms);
 };
-
-enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,
-                        MinimapEdit, FluteSong,  // (MinimapEdit: "Move and resize minimap", the menu closes into that mode)
-                        PulseLid };   // (PulseLid: "DS lid: Close and open", the menu closes and the lid is tapped)
 
 class Menu {
 public:
     bool open = false;
-    int page = 0;  // 0 Settings, 1 Save states, 2 Trophies (achievements)
-    int selected = 0;
-    int category = 0;    // Settings: Display, Graphics, Game, Buttons, (Keyboard,) Dev (only that category's rows are shown)
-    int capture = -1;    // Buttons: the DS button waiting for its new gamepad button or key (-1: none)
-    int bind_focus = 0;  // Buttons: the DS button the keyboard / gamepad has chosen (0-11)
-    int ach_filter = 0;  // 0 All, 1 Unlocked, 2 Locked
-    int ach_scroll = 0;
-    bool ach_reset_confirm = false;
+    int tab = 0;                     // the tab shown (MenuTab)
+    MenuPage page = MenuPage::Main;  // the Controls tab's binding pages
+    int focus = 0;                   // the row chosen (an index into the tab's rows); States: unused (the slot is s.slot)
+    int capture = -1;                // a binding waiting for its button or key: 0-11 the DS's buttons, 12 Blow, 13 Lid
+    int chip = 0;                    // a row of buttons (developer rows): the one chosen
+    int popup = -1;                  // a list open over the rows: the row's id, or kPopupSlot (-1: none)
+    int popup_pick = 0;              // the entry chosen in it
+    int modal = -1;                  // a question open: the row's id, or kAsk* (-1: none)
+    int modal_arg = 0;               // ...the choice it asks about (a developer row's)
+    int modal_pick = 0;              // 0 Cancel (the default), 1 the action
+    int ach_filter = 0;              // Trophies: 0 All, 1 Unlocked, 2 Locked
+    int ach_focus = 0;               // Trophies: the trophy chosen in the list (the last entry is Reset)
+    bool pad_hints = false;          // the footer names the gamepad's buttons (else the keyboard's keys)
 
-    // The Settings page's Dev category (its index differs by game: Phantom Hourglass also has Keyboard).
-    static int dev_category();
+    static constexpr int kPopupSlot = 1 << 20;        // States: a slot's Load / Save here
+    static constexpr int kAskOverwrite = 1 << 21;     // States: save over a slot that has a state
+    static constexpr int kAskResetTrophies = (1 << 21) + 1;
+    static constexpr int kAskDevChoice = (1 << 21) + 2;  // a developer row's choice that loses something (modal_arg)
+
+    MenuTab current() const { return MenuTab(tab); }
+    bool on_tab(MenuTab t) const { return tab == int(t); }
+    // Opened (or closed): back to the first level, nothing waiting (the tab stays).
+    void reset();
 
     MenuResult key(SDL_Scancode key, MenuState& s);
     // While `capture` waits: the gamepad button (or -1) or key (or 0) pressed. Esc cancels; a reserved pad button
@@ -92,52 +63,31 @@ public:
     MenuResult bind_input(int pad, int scancode, MenuState& s);
     // A click at window pixel (x, y); a click beside the panel closes it.
     MenuResult click(float x, float y, float win_w, float win_h, float ui, MenuState& s);
-    // Mouse wheel scroll (positive y = scroll up): the Trophies list, or the Settings rows (the row chosen moves, and
-    // the rows scroll with it when they do not all fit the window).
+    // The mouse moved to (x, y): the row under it is chosen.
+    void hover(float x, float y, float win_w, float win_h, float ui, const MenuState& s);
+    // Mouse wheel (positive y = up): the row chosen moves, the rows scroll with it.
     void wheel(float delta_y, const MenuState& s);
-    // `thumbnail(slot, where)` draws a slot's picture (slot 0-11).
-    template <class Thumb>
-    void draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, float fps, Thumb thumbnail) const {
-        draw_panel(gl, s, win_w, win_h, ui, fps);
-        if (page == 1) {
-            const Geometry g = geometry(s, win_w, win_h, ui, category, selected);
-            for (int i = 0; i < kStateSlots; i++)
-                if (!s.slot_time[size_t(i)].empty()) thumbnail(i, g.thumbs[size_t(i)]);
-        }
-    }
+    // `now_ms`: the clock (the emblem's frames). `thumbnail(slot, where)` draws a slot's picture (slot 0-11).
+    void draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, const MenuArt& art, uint64_t now_ms,
+              const std::function<void(int, const ntr::Rect&)>& thumbnail) const;
+
+    // The rows of the tab and page shown (the tests, and the main thread's checks).
+    std::vector<MenuRow> rows(const MenuState& s) const { return build_rows(s, current(), page, capture); }
 
 private:
-    struct Row {
-        std::string label;
-        std::vector<std::string> choices;  // one choice: a button
-        int chosen = 0;
-        std::vector<bool> enabled;
-        ntr::Rect label_at;
-        std::vector<ntr::Rect> chips;
-    };
-    struct Geometry {
-        ntr::Rect panel;
-        std::array<ntr::Rect, 3> tabs;
-        std::vector<Row> rows;                  // Settings (only the chosen category's rows have chips)
-        float help_y = 0;                       // Settings, Game category: where the gamepad's buttons are listed
-        float rows_top = 0, rows_bottom = 0;          // Settings: the room the rows (under the categories) have,
-        bool more_above = false, more_below = false;  // and whether rows are scrolled out of it
-        std::array<ntr::Rect, kStateSlots> cards{};  // Save states: each slot's card, its picture, the save/load buttons
-        std::array<ntr::Rect, kStateSlots> thumbs{};
-        std::array<ntr::Rect, 2> buttons{};
-        // Achievements page: filter chips (All/Unlocked/Locked), scroll buttons (Prev/Next), Reset button
-        std::array<ntr::Rect, 3> ach_filters{};
-        std::array<ntr::Rect, 3> ach_buttons{};      // 0 Prev, 1 Next, 2 Reset
-        ntr::Rect ach_list{};
-    };
-    // `selected`: the row chosen. When a category's rows do not fit the window, they scroll so it is shown (rows
-    // scrolled out of the panel get no chips: they are neither drawn nor clicked).
-    static Geometry geometry(const MenuState& s, float win_w, float win_h, float ui, int category, int selected,
-                             int capture = -1, int focus = -1);
-    static ntr::Rect panel(float win_w, float win_h, float ui);
-    int bind_focus_shown() const;  // the pad editor's chosen DS button, while its row is the one chosen (else -1)
-    static MenuResult choose(int row, int choice, MenuState& s);
-    void draw_panel(GlPresenter& gl, const MenuState& s, float win_w, float win_h, float ui, float fps) const;
+    struct Geometry;
+    Geometry geometry(const MenuState& s, float win_w, float win_h) const;
+    void go_tab(int dir, const MenuState& s);
+    void first_focus(const std::vector<MenuRow>& r);
+    void move_focus(int dir, const std::vector<MenuRow>& r);
+    MenuResult activate(const MenuRow& row, MenuState& s);
+    MenuResult step(const MenuRow& row, int dir, MenuState& s);
+    MenuResult pick_popup(int entry, MenuState& s);
+    MenuResult answer_modal(MenuState& s);
+    MenuResult back();
+    MenuResult states_key(SDL_Scancode key, MenuState& s);
+    MenuResult trophies_key(SDL_Scancode key, MenuState& s);
+    MenuResult result(MenuResult r);  // (Close: closes)
 };
 
 }  // namespace ntr

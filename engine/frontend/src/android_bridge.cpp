@@ -11,6 +11,7 @@
 #include "game_info.hpp"
 #include "ntr/runtime.hpp"
 #include "pad_input.hpp"
+#include "rom_art.hpp"
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtons)(JNIEnv*, jclass, jint held) {
     const uint32_t was = ntr::pad::held.exchange(uint32_t(held));
@@ -93,6 +94,27 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimMode)(JNI
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimSpeed)(JNIEnv*, jclass, jint v) {
     ntr::pad::aim_speed.store(v >= 0 && v <= 4 ? v : 2);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPointerSpeed)(JNIEnv*, jclass, jint v) {
+    ntr::pad::pointer_speed.store(v >= 0 && v <= 2 ? v : 1);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetChoiceSelect)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::choice_select.store(on ? 1 : 0);
+}
+
+// The menu's picture in `slot` (rom_art.hpp, from the player's ROM as the game started): {w, h, argb...}, or null.
+extern "C" JNIEXPORT jintArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuPicture)(JNIEnv* env, jclass, jint slot) {
+    const ntr::RomPicture p = ntr::published_menu_picture(slot);
+    if (p.empty() || p.argb.size() != size_t(p.w) * size_t(p.h)) return nullptr;
+    const jsize n = jsize(2 + p.argb.size());
+    jintArray out = env->NewIntArray(n);
+    if (!out) return nullptr;
+    const jint size[2] = {p.w, p.h};
+    env->SetIntArrayRegion(out, 0, 2, size);
+    env->SetIntArrayRegion(out, 2, jsize(p.argb.size()), reinterpret_cast<const jint*>(p.argb.data()));
+    return out;
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetItemHold)(JNIEnv*, jclass, jint v) {

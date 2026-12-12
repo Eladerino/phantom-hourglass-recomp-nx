@@ -140,6 +140,7 @@ public final class DsPad extends View {
         setHapticFeedbackEnabled(true);
         for (int i = 0; i < toolRects.length; i++) toolRects[i] = new RectF();
         stickMode = prefs.getBoolean("stick", false);
+        autoDuet = prefs.getBoolean("auto_duet", false);
     }
 
     boolean stickMode() { return stickMode; }
@@ -188,6 +189,29 @@ public final class DsPad extends View {
 
     void cycleOpacity() {
         prefs.edit().putInt("opacity", (prefs.getInt("opacity", 1) + 1) % OPACITY.length).apply();
+        sendVehicleOverlay();
+        invalidate();
+    }
+
+    /** The opacity's and size's steps by number (the menu's choices). */
+    int opacityIndex() { return Math.max(0, Math.min(OPACITY.length - 1, prefs.getInt("opacity", 1))); }
+
+    String[] opacityNames() {
+        final String[] out = new String[OPACITY.length];
+        for (int i = 0; i < OPACITY.length; i++) out[i] = Math.round(OPACITY[i] * 100) + "%";
+        return out;
+    }
+
+    void setOpacityIndex(int i) {
+        prefs.edit().putInt("opacity", Math.max(0, Math.min(OPACITY.length - 1, i))).apply();
+        sendVehicleOverlay();
+        invalidate();
+    }
+
+    int sizeIndex() { return Math.max(0, Math.min(SIZE.length - 1, prefs.getInt("size", 1))); }
+
+    void setSizeIndex(int i) {
+        prefs.edit().putInt("size", Math.max(0, Math.min(SIZE.length - 1, i))).apply();
         sendVehicleOverlay();
         invalidate();
     }
@@ -393,7 +417,17 @@ public final class DsPad extends View {
                         | (prefs.getBoolean("throttle_left", false) ? 4 : 0));
     }
 
-    private static final String[] SONG_LABELS = {"Awakening", "Healing", "Birds", "Light", "Discovery"};
+    static final String[] SONG_LABELS = {"Awakening", "Healing", "Birds", "Light", "Discovery"};
+
+    /** Auto Duet (the drawer's switch and the menu's row: one setting, kept as "auto_duet"). */
+    boolean autoDuet() { return autoDuet; }
+
+    void setAutoDuet(boolean on) {
+        autoDuet = on;
+        prefs.edit().putBoolean("auto_duet", on).apply();
+        NativeInput.nativeSetFluteAutoDuet(on);
+        invalidate();
+    }
 
     // The minimap as drawn now: its place, slid up above a text box.
     private RectF mapShownRect(Control c) {
@@ -667,8 +701,7 @@ public final class DsPad extends View {
                 }
             }
             if (fluteAutoDuetBtn.contains(x, y)) {
-                autoDuet = !autoDuet;
-                NativeInput.nativeSetFluteAutoDuet(autoDuet);
+                setAutoDuet(!autoDuet);
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 invalidate();
                 return true;

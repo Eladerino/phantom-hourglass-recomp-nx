@@ -1,0 +1,166 @@
+# The PC menu's rows, both games (engine/tests/test_menu.cpp): <game> <tab> <page> <key> <kind> <label>.
+# A row added, moved or renamed: write this again with `test_menu --write <this file>`, and say why in the change.
+ph GAME main game.resume action Resume
+ph GAME main game.continue action Continue
+ph GAME main game.report action Report a bug
+ph GAME main game.quit action Quit the game
+ph GAME main game.language choice Language
+ph GAME main game.lid action Close and open the DS lid
+ph GAME main ship.controls toggle Ship controller controls
+ph DISPLAY main display.screen choice Screen
+ph DISPLAY main display.fullscreen toggle Fullscreen
+ph DISPLAY main display.picture choice Picture
+ph DISPLAY main display.hd_text toggle HD text
+ph DISPLAY main display.subtitles toggle Top text on touch
+ph DISPLAY main display.minimap toggle Minimap
+ph DISPLAY main display.minimap_edit action Move and resize minimap
+ph DISPLAY main display.fps choice FPS counter
+ph GRAPHICS main graphics.renderer choice Renderer
+ph GRAPHICS main graphics.resolution choice Resolution
+ph GRAPHICS main graphics.textures choice 3D textures
+ph GRAPHICS main graphics.fixes choice 3D fixes
+ph GRAPHICS main graphics.frame_rate choice 3D frame rate
+ph GRAPHICS main graphics.wide choice Widescreen
+ph CONTROLS main controls.mode choice Controls
+ph CONTROLS main controls.pad_play toggle Button actions
+ph CONTROLS main controls.stick choice Left stick
+ph CONTROLS main controls.pointer_speed choice Pointer speed
+ph CONTROLS main controls.choice_select toggle Choices with D-pad
+ph CONTROLS main controls.aim_mode choice Item aiming
+ph CONTROLS main controls.aim_speed choice Aim speed
+ph CONTROLS main controls.item_hold choice Item hold
+ph CONTROLS main controls.pad_layout choice Gamepad layout
+ph CONTROLS main controls.pad_page page Gamepad buttons
+ph CONTROLS main controls.key_layout choice Keyboard layout
+ph CONTROLS main controls.key_page page Keyboard keys
+ph CONTROLS main controls.reset action Reset all buttons and keys
+ph CONTROLS pad bind.pad.a capture DS A
+ph CONTROLS pad bind.pad.b capture DS B
+ph CONTROLS pad bind.pad.x capture DS X
+ph CONTROLS pad bind.pad.y capture DS Y
+ph CONTROLS pad bind.pad.l capture DS L
+ph CONTROLS pad bind.pad.r capture DS R
+ph CONTROLS pad bind.pad.start capture DS Start
+ph CONTROLS pad bind.pad.select capture DS Select
+ph CONTROLS pad bind.pad.up capture DS Up
+ph CONTROLS pad bind.pad.down capture DS Down
+ph CONTROLS pad bind.pad.left capture DS Left
+ph CONTROLS pad bind.pad.right capture DS Right
+ph CONTROLS pad bind.pad_reset action Reset all buttons and keys
+ph CONTROLS keys bind.key.a capture DS A
+ph CONTROLS keys bind.key.b capture DS B
+ph CONTROLS keys bind.key.x capture DS X
+ph CONTROLS keys bind.key.y capture DS Y
+ph CONTROLS keys bind.key.l capture DS L
+ph CONTROLS keys bind.key.r capture DS R
+ph CONTROLS keys bind.key.start capture DS Start
+ph CONTROLS keys bind.key.select capture DS Select
+ph CONTROLS keys bind.key.up capture DS Up
+ph CONTROLS keys bind.key.down capture DS Down
+ph CONTROLS keys bind.key.left capture DS Left
+ph CONTROLS keys bind.key.right capture DS Right
+ph CONTROLS keys bind.blow capture Blow (microphone)
+ph CONTROLS keys bind.lid capture Close the lid
+ph CONTROLS keys bind.key_reset action Reset keyboard keys
+ph DEV main dev.sandbox buttons Dev sandbox (a 100% save)
+ph DEV main dev.sandbox_saves stepper Story saves
+ph DEV main dev.sandbox_file1 info File 1
+ph DEV main dev.sandbox_file2 info File 2
+ph DEV main dev.states buttons Dev states (2 in dev_states/)
+ph DEV main dev.state_list stepper Dev state
+ph DEV main dev.jump stepper Jump to (test states)
+ph DEV main dev.overlay toggle Debug overlay
+ph DEV main dev.speed choice Game speed
+ph DEV main dev.actions buttons Debug
+ph DEV main dev.flag_diff buttons Flag diff (snapshot, play, compare; see the log)
+ph DEV main dev.warp stepper Warp to (at the next exit)
+ph DEV main dev.warp_place buttons Warp: map and entrance
+ph INFO main info.build info Version
+ph INFO main info.rom info Game
+ph INFO main info.fps info Frames a second
+ph INFO main info.buttons info Buttons outside this menu
+ph INFO main info.menu info In this menu
+ph INFO main info.unpaced toggle Unpaced (testing only)
+st GAME main game.resume action Resume
+st GAME main game.continue action Continue
+st GAME main game.report action Report a bug
+st GAME main game.quit action Quit the game
+st GAME main game.language choice Language
+st GAME main game.lid action Close and open the DS lid
+st GAME main train.controls toggle Train button controls
+st GAME main train.detent toggle Stop before reverse
+st GAME main train.queue toggle Choose switch ahead
+st GAME main flute.duet toggle Auto Duet
+st GAME main flute.song stepper Play a song
+st DISPLAY main display.screen choice Screen
+st DISPLAY main display.fullscreen toggle Fullscreen
+st DISPLAY main display.picture choice Picture
+st DISPLAY main display.hd_text toggle HD text
+st DISPLAY main display.subtitles toggle Top text on touch
+st DISPLAY main display.minimap toggle Minimap
+st DISPLAY main display.minimap_edit action Move and resize minimap
+st DISPLAY main display.fps choice FPS counter
+st GRAPHICS main graphics.renderer choice Renderer
+st GRAPHICS main graphics.resolution choice Resolution
+st GRAPHICS main graphics.textures choice 3D textures
+st GRAPHICS main graphics.fixes choice 3D fixes
+st GRAPHICS main graphics.frame_rate choice 3D frame rate
+st GRAPHICS main graphics.wide choice Widescreen
+st CONTROLS main controls.mode choice Controls
+st CONTROLS main controls.pad_play toggle Button actions
+st CONTROLS main controls.stick choice Left stick
+st CONTROLS main controls.pointer_speed choice Pointer speed
+st CONTROLS main controls.choice_select toggle Choices with D-pad
+st CONTROLS main controls.aim_mode choice Item aiming
+st CONTROLS main controls.aim_speed choice Aim speed
+st CONTROLS main controls.item_hold choice Item hold
+st CONTROLS main controls.pad_layout choice Gamepad layout
+st CONTROLS main controls.pad_page page Gamepad buttons
+st CONTROLS main controls.key_layout choice Keyboard layout
+st CONTROLS main controls.key_page page Keyboard keys
+st CONTROLS main controls.reset action Reset all buttons and keys
+st CONTROLS pad bind.pad.a capture DS A
+st CONTROLS pad bind.pad.b capture DS B
+st CONTROLS pad bind.pad.x capture DS X
+st CONTROLS pad bind.pad.y capture DS Y
+st CONTROLS pad bind.pad.l capture DS L
+st CONTROLS pad bind.pad.r capture DS R
+st CONTROLS pad bind.pad.start capture DS Start
+st CONTROLS pad bind.pad.select capture DS Select
+st CONTROLS pad bind.pad.up capture DS Up
+st CONTROLS pad bind.pad.down capture DS Down
+st CONTROLS pad bind.pad.left capture DS Left
+st CONTROLS pad bind.pad.right capture DS Right
+st CONTROLS pad bind.pad_reset action Reset all buttons and keys
+st CONTROLS keys bind.key.a capture DS A
+st CONTROLS keys bind.key.b capture DS B
+st CONTROLS keys bind.key.x capture DS X
+st CONTROLS keys bind.key.y capture DS Y
+st CONTROLS keys bind.key.l capture DS L
+st CONTROLS keys bind.key.r capture DS R
+st CONTROLS keys bind.key.start capture DS Start
+st CONTROLS keys bind.key.select capture DS Select
+st CONTROLS keys bind.key.up capture DS Up
+st CONTROLS keys bind.key.down capture DS Down
+st CONTROLS keys bind.key.left capture DS Left
+st CONTROLS keys bind.key.right capture DS Right
+st CONTROLS keys bind.blow capture Blow (microphone)
+st CONTROLS keys bind.lid capture Close the lid
+st CONTROLS keys bind.key_reset action Reset keyboard keys
+st DEV main dev.sandbox buttons Dev sandbox (a 100% save)
+st DEV main dev.sandbox_saves stepper Story saves
+st DEV main dev.sandbox_file1 info File 1
+st DEV main dev.sandbox_file2 info File 2
+st DEV main dev.states buttons Dev states (2 in dev_states/)
+st DEV main dev.state_list stepper Dev state
+st DEV main dev.jump stepper Jump to (test states)
+st DEV main dev.overlay toggle Debug overlay
+st DEV main dev.speed choice Game speed
+st DEV main dev.actions buttons Debug
+st DEV main dev.flag_diff buttons Flag diff (snapshot, play, compare; see the log)
+st INFO main info.build info Version
+st INFO main info.rom info Game
+st INFO main info.fps info Frames a second
+st INFO main info.buttons info Buttons outside this menu
+st INFO main info.menu info In this menu
+st INFO main info.unpaced toggle Unpaced (testing only)
