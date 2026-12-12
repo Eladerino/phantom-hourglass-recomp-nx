@@ -832,6 +832,10 @@ public:
             (s_.boat.load() & 1) && ph::warp::current_course() == 0
                 ? ph::boat::read_salvage(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); })
                 : ph::boat::SalvageRead{};
+        if (int(boat_mode) != last_boat_mode_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: ship mode %d -> %d (answers %d, frame %llu)\n", last_boat_mode_, int(boat_mode),
+                         int(boat_answers_), (unsigned long long)f);
+        last_boat_mode_ = int(boat_mode);
         if (salvage_rd.on != salvage_on_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: salvage slider %s (frame %llu)\n", salvage_rd.on ? "on" : "off", (unsigned long long)f);
         salvage_on_ = salvage_rd.on;
@@ -1056,8 +1060,9 @@ public:
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && ph::padhooks::debug())
-            std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
-                         pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
+            std::fprintf(stderr, "pad: pointer %s%s (link_free %d needed %d ship mode %d lever %d/%d, frame %llu)\n",
+                         pointing ? "on" : "off", pointer_.summoned() ? " (right stick)" : "", int(link_free),
+                         int(pin.needed), int(boat_mode), int(boat_rb.valid), int(boat_rb.lever), (unsigned long long)f);
         ph::padhooks::set_active(pad_play && !pointing);
         ph::padhooks::set_clean_keys(pad_play);  // (Layout below gives the game its buttons: a patch's own checks aside)
         // (aiming: Link walks while the pen is up, stands while it is down; A and B are the item's, not his)
@@ -1124,6 +1129,18 @@ public:
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
             ntr::TouchPoint look;
             boat_.step(in, boat_rb, seq_, look);
+            // (debug: the right stick pushed at sea and the view not turning - why, once a second while it lasts)
+            if (ph::padhooks::debug() && std::hypot(vraw_.rx, vraw_.ry) > 0.5f && !(look.on && !touching)) {
+                if (look_miss_++ % 60 == 0)
+                    std::fprintf(stderr,
+                                 "pad: view stuck: cam %.2f,%.2f look %d touching %d (%d,%d) seq %d pointing %d "
+                                 "answers %d lever %d/%d (frame %llu)\n",
+                                 in.cam_dx, in.cam_dy, int(look.on), int(touching), tx, ty, int(seq_.busy()),
+                                 int(pointing), int(boat_answers_), int(boat_rb.valid), int(boat_rb.lever),
+                                 (unsigned long long)f);
+            } else {
+                look_miss_ = 0;
+            }
             if (look.on && !touching) touching = true, tx = look.x, ty = look.y;
             if ((boat_rb.going != boat_going_ || !on_boat_) && ph::padhooks::debug())
                 std::fprintf(stderr, "pad: ship %s, lever %s (frame %llu)\n", boat_rb.valid ? "read back" : "not read",
@@ -1851,6 +1868,8 @@ private:
     bool sea_a_held_ = false;  // A held last frame (at sea A fires at the sight on going down)
     ph::boat::Salvage salvage_;     // the salvage arm's slider, on the stick
     bool salvage_on_ = false;
+    int look_miss_ = 0;
+    int last_boat_mode_ = 0;        // (debug: the ship's mode changes logged)             // frames the right stick asked for the view in vain (debug)
     bool boat_answers_ = false;     // a conversation's answers were up last frame (the ship's buttons give way)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
