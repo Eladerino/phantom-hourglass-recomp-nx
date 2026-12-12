@@ -524,8 +524,14 @@ void input() {
     m.ach_focus = 0;
     keys(m, s, {SDL_SCANCODE_RIGHT});
     CHECK(m.ach_filter == 1);
-    keys(m, s, {SDL_SCANCODE_LEFT, SDL_SCANCODE_END});
-    CHECK(m.ach_filter == 0 && m.ach_focus == 3);
+    keys(m, s, {SDL_SCANCODE_LEFT, SDL_SCANCODE_END});  // (the last: the icons' download, after Reset and the key)
+    CHECK(m.ach_filter == 0 && m.ach_focus == 3 + 2);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None);  // (no key saved)
+    s.trophy_icons_ok = s.trophy_key = true;
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::TrophyIcons);
+    CHECK(keys(m, s, {SDL_SCANCODE_UP, SDL_SCANCODE_RETURN}) == MenuResult::TrophyKey);
+    keys(m, s, {SDL_SCANCODE_UP});
+    CHECK(m.ach_focus == 3);
     keys(m, s, {SDL_SCANCODE_RETURN});
     CHECK(m.modal == Menu::kAskResetTrophies);
     CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None);  // (Cancel)

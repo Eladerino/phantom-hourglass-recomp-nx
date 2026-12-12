@@ -53,6 +53,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -143,6 +144,16 @@ namespace fs = std::filesystem;
 using ntr::Layout;
 
 namespace {
+
+#ifndef __ANDROID__
+// The trophy icons' download (trophy_icons.hpp; the Trophies tab): its progress, a count that goes up each time new
+// icons are saved (the game thread reads them again), and whether a key is saved. The key itself is kept in its own
+// file in the data folder (not settings.ini, which bug reports include).
+constexpr int kRaGame = 14323;  // (the RetroAchievements set the trophies follow)
+ntr::TrophyDownload g_trophy_dl;
+std::atomic<int> g_trophy_icons_gen{0};
+std::atomic<bool> g_trophy_key{false};
+#endif
 
 #ifdef PH_BUILD_LABEL
 constexpr char kTitle[] = "The Legend of Zelda: Phantom Hourglass - " PH_BUILD_LABEL;
@@ -1702,7 +1713,11 @@ private:
                     menu_art_.w[size_t(i)] = pic.w, menu_art_.h[size_t(i)] = pic.h;
                 }
                 menu_art_.section = s_.menu_pictures.section;
-                // (and the player's trophy icons, if they put some in the data folder: trophy_icons.hpp)
+            }
+            // The player's trophy icons, if they put some in the data folder (trophy_icons.hpp): at first, and again
+            // after a download.
+            if (trophy_icons_gen_ != g_trophy_icons_gen.load()) {
+                trophy_icons_gen_ = g_trophy_icons_gen.load();
                 const ntr::TrophyIcons icons =
                     ntr::load_trophy_icons(s_.state_dir.parent_path() / "trophy-icons", s_.achievements.snapshot().total_count);
                 if (!icons.empty()) {
@@ -1736,6 +1751,9 @@ private:
             ms.minimap = view.minimap;
             ms.buttons = view.buttons;
             ms.pad_face = menu.pad_face;
+            ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
+            ms.icons_state = g_trophy_dl.state.load(), ms.icons_done = g_trophy_dl.done.load();
+            ms.icons_total = g_trophy_dl.total.load(), ms.icons_missing = g_trophy_dl.missing.load();
             ms.pad_play = view.pad_play;
             ms.boat = view.boat;
             ms.pad_mode = view.pad_mode;
@@ -1981,6 +1999,7 @@ private:
     }
 #ifndef __ANDROID__
     bool menu_art_ready_ = false;  // the menu's pictures given to gl_
+    int trophy_icons_gen_ = -1;    // ...and the trophy icons read (g_trophy_icons_gen)
     ntr::MenuArt menu_art_;
     int thumbs_version_ = -1;  // the slot pictures in gl_ (states_version)
     std::array<std::string, kSlots> times_{};
@@ -2796,6 +2815,15 @@ int main(int argc, char** argv) {
     }
     const fs::path settings_path = data_dir / "settings.ini";
     ph::temple::set_dir(data_dir);
+#ifndef __ANDROID__
+    const fs::path ra_key_path = data_dir / "retroachievements-key.txt";  // (Trophies: the icons' download)
+    std::string ra_key;
+    {
+        std::ifstream f(ra_key_path);
+        std::getline(f, ra_key);
+        g_trophy_key = ntr::trophy_key_valid(ra_key);
+    }
+#endif
 
     // ---- the ROM and the recompiled game ----
     std::vector<uint8_t> rom = read_file(rom_path);
@@ -3109,6 +3137,9 @@ int main(int argc, char** argv) {
         ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
         ms.pad_face = menu.pad_face;
+        ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
+        ms.icons_state = g_trophy_dl.state.load(), ms.icons_done = g_trophy_dl.done.load();
+        ms.icons_total = g_trophy_dl.total.load(), ms.icons_missing = g_trophy_dl.missing.load();
         ms.pad_play = settings.pad_play;
         ms.boat = settings.boat;
         ms.pad_mode = settings.pad_mode;
@@ -3324,6 +3355,31 @@ int main(int argc, char** argv) {
         if (r == ntr::MenuResult::ResetAchievements) {
             shared.achievements.reset_all();
             shared.say("Achievements reset");
+        }
+        if (r == ntr::MenuResult::TrophyKey) {  // the RetroAchievements key, from the clipboard (never logged)
+            std::string key;
+            if (char* c = SDL_GetClipboardText()) key = c, SDL_free(c);
+            while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back()))) key.pop_back();
+            while (!key.empty() && std::isspace(static_cast<unsigned char>(key.front()))) key.erase(key.begin());
+            if (ntr::trophy_key_valid(key)) {
+                ra_key = key;
+                std::ofstream(ra_key_path, std::ios::trunc) << ra_key << "\n";
+                g_trophy_key = true;
+                shared.say("RetroAchievements key saved");
+            } else {
+                shared.say("No key on the clipboard: copy your Web API key first");
+            }
+        }
+        if (r == ntr::MenuResult::TrophyIcons && g_trophy_dl.state.load() != ntr::TrophyDownload::Running) {
+            std::vector<std::pair<int, std::string>> ours;
+            for (const ntr::AchievementView& v : shared.achievements.snapshot().items) ours.emplace_back(v.number, v.title);
+            g_trophy_dl.state = ntr::TrophyDownload::Running;
+            std::thread([key = ra_key, ours = std::move(ours), dir = data_dir / "trophy-icons"] {
+                ntr::download_trophy_icons(kRaGame, key, ours, dir, g_trophy_dl);
+                std::fprintf(stderr, "trophies: icons download finished (state %d, %d without a badge)\n",
+                             g_trophy_dl.state.load(), g_trophy_dl.missing.load());
+                g_trophy_icons_gen++;
+            }).detach();
         }
         if (r == ntr::MenuResult::ReportBug) {
             // The report file in the data folder, then the folder and GitHub's new-issue page (the browser over a

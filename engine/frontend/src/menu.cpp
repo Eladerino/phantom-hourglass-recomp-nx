@@ -191,7 +191,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         for (int i = 0; i < 3; i++) g.ach_filters[i] = {g.ach_summary.x + float(i) * (fw + 8 * u), fy, fw, 30 * u};
         const float list_top = fy + 42 * u, list_bottom = g.rows.y + g.rows.h - inset;
         const auto items = filtered(s.achievements, ach_filter);
-        const int n = int(items.size()) + 1;  // (and Reset)
+        const int n = int(items.size()) + kTrophyExtras;  // (and Reset, the key, the download)
         const float item_h = 44 * u, step = item_h + 4 * u;
         const int fit = std::max(1, int((list_bottom - list_top + 4 * u) / step));
         const int anchor = ach_scroll_pin >= 0 && pin_where == pin_key() ? ach_scroll_pin : ach_focus;
@@ -317,6 +317,7 @@ void Menu::pin(const Geometry& g) {
 
 void Menu::reset() {
     unpin();
+    if (page != MenuPage::Main) focus = 0;  // (the page's row chosen means nothing on the tab's main rows)
     page = MenuPage::Main;
     capture = popup = modal = -1;
     popup_pick = modal_pick = modal_arg = 0;
@@ -522,11 +523,16 @@ MenuResult Menu::states_key(SDL_Scancode key, MenuState& s) {
 
 MenuResult Menu::trophies_key(SDL_Scancode key, MenuState& s) {
     if (s.achievements.total_count == 0) return MenuResult::None;  // ("Coming soon")
-    const int n = int(filtered(s.achievements, ach_filter).size());
+    const int n = int(filtered(s.achievements, ach_filter).size());  // (Reset; then the key, the download)
+    const int last = n + kTrophyExtras - 1;
+    const bool enter = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE;
+    if (enter && ach_focus == n + 1) return s.trophy_icons_ok ? MenuResult::TrophyKey : MenuResult::None;
+    if (enter && ach_focus == n + 2)
+        return s.trophy_icons_ok && s.trophy_key && s.icons_state != 1 ? MenuResult::TrophyIcons : MenuResult::None;
     if (key == SDL_SCANCODE_UP) ach_focus = std::max(0, ach_focus - 1);
-    else if (key == SDL_SCANCODE_DOWN) ach_focus = std::min(n, ach_focus + 1);
+    else if (key == SDL_SCANCODE_DOWN) ach_focus = std::min(last, ach_focus + 1);
     else if (key == SDL_SCANCODE_HOME) ach_focus = 0;
-    else if (key == SDL_SCANCODE_END) ach_focus = n;
+    else if (key == SDL_SCANCODE_END) ach_focus = last;
     else if (key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) {
         ach_filter = (ach_filter + (key == SDL_SCANCODE_LEFT ? 2 : 1)) % 3;
         ach_focus = 0;
@@ -534,7 +540,7 @@ MenuResult Menu::trophies_key(SDL_Scancode key, MenuState& s) {
                s.achievements.unlocked_count > 0) {
         modal = kAskResetTrophies, modal_pick = 0;
     }
-    ach_focus = std::clamp(ach_focus, 0, n);
+    ach_focus = std::clamp(ach_focus, 0, last);
     return MenuResult::None;
 }
 
@@ -640,9 +646,9 @@ void Menu::wheel(float delta_y, const MenuState& s) {
     if (popup >= 0) return;
     const bool pinned = pin_where == pin_key();
     if (on_tab(MenuTab::Trophies)) {
-        const int n = int(filtered(s.achievements, ach_filter).size());
-        ach_focus = std::clamp(ach_focus + dir, 0, n);
-        if (pinned && ach_scroll_pin >= 0) ach_scroll_pin = std::clamp(ach_scroll_pin + dir, 0, n);  // (scrolls a row)
+        const int last = int(filtered(s.achievements, ach_filter).size()) + kTrophyExtras - 1;
+        ach_focus = std::clamp(ach_focus + dir, 0, last);
+        if (pinned && ach_scroll_pin >= 0) ach_scroll_pin = std::clamp(ach_scroll_pin + dir, 0, last);  // (scrolls a row)
         return;
     }
     if (on_tab(MenuTab::States)) return;
@@ -690,6 +696,16 @@ void Menu::hover(float x, float y, float win_w, float win_h, float ui, const Men
 }
 
 MenuResult Menu::click(float x, float y, float win_w, float win_h, float ui, MenuState& s) {
+    const MenuPage was = page;
+    const MenuResult r = click_at(x, y, win_w, win_h, ui, s);
+    if (open && page != was) {  // (a click that changed the page: the row chosen one the new page has)
+        const std::vector<MenuRow> now = rows(s);
+        if (focus < 0 || focus >= int(now.size()) || !now[size_t(focus)].focusable()) first_focus(now);
+    }
+    return r;
+}
+
+MenuResult Menu::click_at(float x, float y, float win_w, float win_h, float ui, MenuState& s) {
     (void)ui;
     if (!open) return MenuResult::None;
     const Geometry g = geometry(s, win_w, win_h);

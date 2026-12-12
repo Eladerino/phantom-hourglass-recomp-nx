@@ -55,6 +55,10 @@ struct MenuState {
     // The controller in use: its face buttons' own letters (bottom, right, left, top; SDL_GamepadButtonLabel: 1 A, 2 B,
     // 3 X, 4 Y, 5 Cross, 6 Circle, 7 Square, 8 Triangle, 0 unknown). The footer and the bindings name the buttons so.
     std::array<int, 4> pad_face{1, 2, 3, 4};
+    // Trophies: the icons' download (trophy_icons.hpp). A RetroAchievements Web API key saved; the download's state
+    // (TrophyDownload::State), how far it is, and the trophies it found no badge for. trophy_icons_ok: it can run here.
+    bool trophy_key = false, trophy_icons_ok = false;
+    int icons_state = 0, icons_done = 0, icons_total = 0, icons_missing = 0;
     int pad_mode = 0;          // the controls: 0 Auto (a controller in use: the pointer, no on-screen buttons), 1 Controller, 2 Touch
     int pointer_speed = 1;     // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
@@ -100,7 +104,7 @@ struct MenuArt {
 };
 
 enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,
-                        MinimapEdit, FluteSong, Close,  // (MinimapEdit: the menu closes into the minimap's edit mode)
+                        MinimapEdit, FluteSong, Close, TrophyKey, TrophyIcons,  // (MinimapEdit: the menu closes into the minimap's edit mode)
                         PulseLid };  // (PulseLid: the menu closes and the DS's lid is shut for a moment)
 
 // The tabs, in the order shown (L / R). Dev only with the developer flag.

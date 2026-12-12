@@ -62,6 +62,7 @@ public:
     bool pad_hints = false;          // the footer names the gamepad's buttons (else the keyboard's keys)
     std::array<int, 4> pad_face{1, 2, 3, 4};  // the controller last pressed: its face buttons' letters (menu_pad_face)
 
+    static constexpr int kTrophyExtras = 3;  // Trophies: after the list, Reset, the icons' key, their download
     static constexpr int kPopupSlot = 1 << 20;        // States: a slot's Load / Save here
     static constexpr int kAskOverwrite = 1 << 21;     // States: save over a slot that has a state
     static constexpr int kAskResetTrophies = (1 << 21) + 1;
@@ -93,6 +94,7 @@ private:
     struct Geometry;
     Geometry geometry(const MenuState& s, float win_w, float win_h) const;
     void go_tab(int dir, const MenuState& s);
+    MenuResult click_at(float x, float y, float win_w, float win_h, float ui, MenuState& s);
     int pin_key() const { return tab * 8 + int(page); }
     void pin(const Geometry& g);  // the mouse points: keep the list where it is (scroll_pin)
     void unpin() { scroll_pin = ach_scroll_pin = pin_where = -1; }

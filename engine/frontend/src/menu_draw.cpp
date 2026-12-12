@@ -257,6 +257,44 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                     }
                     continue;
                 }
+                if (idx == n + 1) {  // the icons' key
+                    gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "RetroAchievements key",
+                               s.trophy_icons_ok ? kText : kDisabled);
+                    gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 13 * u, s.trophy_key ? "Saved" : "Paste", s.trophy_key ? kBrass : kMuted, 2);
+                    if (on) {
+                        help_title = "RetroAchievements key";
+                        help_body = "For the trophy icons: copy your Web API key (retroachievements.org, signed in: "
+                                    "Settings, Keys), then choose this to paste it. It stays in this computer's settings "
+                                    "file and is only sent to RetroAchievements.";
+                        if (!s.trophy_icons_ok) help_reason = "Not on this system yet.";
+                    }
+                    continue;
+                }
+                if (idx == n + 2) {  // the icons' download
+                    const bool can = s.trophy_icons_ok && s.trophy_key && s.icons_state != 1;
+                    std::string state;
+                    if (s.icons_state == 1) state = std::to_string(s.icons_done) + " / " + std::to_string(s.icons_total);
+                    else if (s.icons_state == 2) state = "Done";
+                    else if (s.icons_state >= 3) state = "Failed";
+                    gl.ui_text(b.x + 30 * u, b.y + b.h / 2, 16 * u, "Download trophy icons", can ? kText : kDisabled);
+                    if (!state.empty()) gl.ui_text(b.x + b.w - 12 * u, b.y + b.h / 2, 13 * u, state, s.icons_state == 2 ? kBrass : kMuted, 2);
+                    if (on) {
+                        help_title = "Download trophy icons";
+                        help_body = "Downloads each trophy's badge from RetroAchievements with your key, once, into the "
+                                    "trophy-icons folder in this game's data folder. The badges belong to their makers and "
+                                    "stay on this computer. Without them the list shows plain icons.";
+                        if (s.icons_state == 2)
+                            help_body += "\n\nDone" + (s.icons_missing ? " (" + std::to_string(s.icons_missing) +
+                                                                            " without a badge)" : std::string()) +
+                                         ". Shown the next time the game starts.";
+                        else if (s.icons_state == 3) help_body += "\n\nNo key saved, or it isn't a key.";
+                        else if (s.icons_state == 4) help_body += "\n\nRetroAchievements refused the key.";
+                        else if (s.icons_state == 5) help_body += "\n\nCould not reach RetroAchievements.";
+                        if (!s.trophy_icons_ok) help_reason = "Not on this system yet.";
+                        else if (!s.trophy_key) help_reason = "Paste your RetroAchievements key first (above).";
+                    }
+                    continue;
+                }
                 const AchievementView& av = *items[size_t(idx)];
                 // (the player's icon, when there is one: its locked look, or faded; else a dot)
                 const int lock_cell = av.unlocked ? -1 : a.trophy_icon(av.number, true);
@@ -266,9 +304,12 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                     const float cx = float(cell % a.trophy_cols), cy = float(cell / a.trophy_cols);
                     gl.ui_image_part(MenuArt::kArtTrophyIcons, {b.x + 3 * u, b.y + (b.h - is) / 2, is, is}, cx * cu,
                                      cy * cv, (cx + 1) * cu, (cy + 1) * cv, av.unlocked || lock_cell >= 0 ? 1.0f : 0.35f);
-                } else {
-                    gl.round_rect({b.x + 10 * u, b.y + b.h / 2 - 7 * u, 14 * u, 14 * u}, 7 * u, av.unlocked ? kBrass : kChip);
-                    if (!av.unlocked) gl.round_rect({b.x + 10 * u, b.y + b.h / 2 - 7 * u, 14 * u, 14 * u}, 7 * u, kEdge, 1.5f * u);
+                } else {  // (a plain medal of our own, with its number)
+                    const float is = 24 * u;
+                    const ntr::Rect m{b.x + 5 * u, b.y + (b.h - is) / 2, is, is};
+                    gl.round_rect(m, is / 2, av.unlocked ? kBrass : kChip);
+                    gl.round_rect(m, is / 2, av.unlocked ? kText : kEdge, 1.5f * u);
+                    gl.ui_text(m.x + is / 2, m.y + is / 2, 11 * u, std::to_string(av.number), av.unlocked ? kInk : kMuted, 1);
                 }
                 const std::string pts = std::to_string(av.points) + " pts";
                 const float pw = ui_text_width(13 * u, pts);

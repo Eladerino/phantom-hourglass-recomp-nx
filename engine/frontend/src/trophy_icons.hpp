@@ -10,11 +10,17 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
+
+#include "http_get.hpp"
 
 namespace ntr {
 
@@ -82,6 +88,108 @@ inline TrophyIcons load_trophy_icons(const std::filesystem::path& dir, int count
         (pics[i].lock ? t.lock_cell : t.cell)[size_t(pics[i].number)] = int(i);
     }
     return t;
+}
+
+// ---- the opt-in download: the player's own RetroAchievements Web API key fetches the set's badge list, then each badge
+// (and its locked look) is saved into the icons folder. Run on a thread of its own; `progress` says how it goes.
+
+struct TrophyDownload {
+    enum State { Idle, Running, Done, NoKey, KeyRefused, NoNetwork, Unsupported };
+    std::atomic<int> state{Idle};
+    std::atomic<int> done{0}, total{0}, missing{0};
+};
+
+// A key as RetroAchievements gives it: letters and digits only (anything else is refused, so it can't change the URL).
+inline bool trophy_key_valid(const std::string& key) {
+    if (key.size() < 16 || key.size() > 64) return false;
+    for (char c : key)
+        if (!std::isalnum(static_cast<unsigned char>(c))) return false;
+    return true;
+}
+
+namespace trophy_detail {
+// The JSON string starting at body[at] (at its opening quote); simple escapes, \uXXXX past ASCII as '?'.
+inline std::string json_string(const std::string& body, size_t at) {
+    std::string out;
+    if (at >= body.size() || body[at] != '"') return out;
+    for (size_t i = at + 1; i < body.size() && body[i] != '"'; i++) {
+        if (body[i] != '\\' || i + 1 >= body.size()) {
+            out += body[i];
+            continue;
+        }
+        const char e = body[++i];
+        if (e == 'u' && i + 4 < body.size()) {
+            const unsigned v = unsigned(std::stoul(body.substr(i + 1, 4), nullptr, 16));
+            out += v < 0x80 ? char(v) : '?';
+            i += 4;
+        } else {
+            out += e == 'n' ? '\n' : e == 't' ? '\t' : e;
+        }
+    }
+    return out;
+}
+// The string value of "name" inside body[from, to), or "".
+inline std::string json_field(const std::string& body, size_t from, size_t to, const char* name) {
+    const size_t k = body.find(std::string("\"") + name + "\"", from);
+    if (k == std::string::npos || k >= to) return {};
+    size_t v = body.find(':', k);
+    if (v == std::string::npos || v >= to) return {};
+    v = body.find_first_not_of(" \t\r\n", v + 1);
+    return v != std::string::npos && v < to ? json_string(body, v) : std::string{};
+}
+inline std::string title_key(const std::string& t) {
+    std::string k;
+    for (char c : t)
+        if (std::isalnum(static_cast<unsigned char>(c))) k += char(std::tolower(static_cast<unsigned char>(c)));
+    return k;
+}
+}  // namespace trophy_detail
+
+// `ours`: each trophy's number and title, matched to the set's by title. `dir`: the icons folder.
+inline void download_trophy_icons(int ra_game, const std::string& key, const std::vector<std::pair<int, std::string>>& ours,
+                                  const std::filesystem::path& dir, TrophyDownload& progress) {
+    using namespace trophy_detail;
+    progress.done = 0, progress.missing = 0, progress.total = int(ours.size());
+    if (!http_available()) return void(progress.state = TrophyDownload::Unsupported);
+    if (!trophy_key_valid(key)) return void(progress.state = TrophyDownload::NoKey);
+    progress.state = TrophyDownload::Running;
+    std::string body;
+    const int status = http_get("https://retroachievements.org/API/API_GetGameExtended.php?i=" + std::to_string(ra_game) +
+                                    "&y=" + key,
+                                body);
+    if (status == 0) return void(progress.state = TrophyDownload::NoNetwork);
+    if (status != 200 || body.find("\"Achievements\"") == std::string::npos)
+        return void(progress.state = TrophyDownload::KeyRefused);
+    // (each achievement is a flat object holding its BadgeName)
+    std::vector<std::pair<std::string, std::string>> badges;  // (title key, badge name)
+    for (size_t at = body.find("\"BadgeName\""); at != std::string::npos; at = body.find("\"BadgeName\"", at + 1)) {
+        const size_t open = body.rfind('{', at), close = body.find('}', at);
+        if (open == std::string::npos || close == std::string::npos) continue;
+        const std::string badge = json_field(body, open, close, "BadgeName");
+        bool digits = !badge.empty();
+        for (char c : badge) digits = digits && std::isdigit(static_cast<unsigned char>(c));
+        if (digits) badges.emplace_back(title_key(json_field(body, open, close, "Title")), badge);
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    for (const auto& [number, title] : ours) {
+        const std::string want = title_key(title);
+        const auto it = std::find_if(badges.begin(), badges.end(), [&](const auto& b) { return b.first == want; });
+        bool saved = false;
+        if (it != badges.end())
+            for (const char* suffix : {"", "_lock"}) {
+                std::string png;
+                if (http_get("https://media.retroachievements.org/Badge/" + it->second + suffix + ".png", png) != 200 ||
+                    png.size() < 8 || png.compare(1, 3, "PNG") != 0)
+                    continue;
+                std::ofstream f(dir / (std::to_string(number) + suffix + ".png"), std::ios::binary);
+                f.write(png.data(), std::streamsize(png.size()));
+                saved = saved || (f.good() && *suffix == 0);
+            }
+        if (!saved) progress.missing++;
+        progress.done++;
+    }
+    progress.state = TrophyDownload::Done;
 }
 
 }  // namespace ntr
