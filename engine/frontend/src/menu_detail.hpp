@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -116,8 +117,24 @@ struct Hint {
     SDL_Scancode send = SDL_SCANCODE_UNKNOWN;
 };
 
-inline std::string key_word(const std::string& k, bool pad) {
-    if (pad) return k;
+// A hint's button as the player knows it. The gamepad drives this menu by the bindings (the DS's A chooses wherever
+// it is), so a DS button is named as the button it is on now, by this controller's own letters; the keyboard's keys are
+// fixed.
+inline std::string key_word(const std::string& k, bool pad, const MenuState& s) {
+    if (k == "UPDOWN" || k == "LEFTRIGHT" || k == "Esc") return k;
+    if (pad) {
+        for (int ds = 0; ds < kDsButtons; ds++) {
+            std::string name = kDsButtonNames[ds];
+            for (char& c : name) c = char(std::toupper(static_cast<unsigned char>(c)));
+            if (name != k) continue;
+            const int p = s.buttons.pad[size_t(ds)];
+            if (p < 0) return k;  // (on no button)
+            if (p == kPadStart) return "START";
+            if (p == kPadBack) return "SELECT";
+            return pad_label(s.pad_face, p);
+        }
+        return k;
+    }
     if (k == "A") return "Enter";
     if (k == "B") return "Esc";
     if (k == "X") return "S";

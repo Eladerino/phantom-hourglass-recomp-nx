@@ -52,6 +52,9 @@ struct MenuState {
     bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
     bool minimap = true;       // the screen not shown, small in a corner (minimap.hpp); its row also opens its edit mode
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (Controls: Gamepad buttons, Keyboard keys)
+    // The controller in use: its face buttons' own letters (bottom, right, left, top; SDL_GamepadButtonLabel: 1 A, 2 B,
+    // 3 X, 4 Y, 5 Cross, 6 Circle, 7 Square, 8 Triangle, 0 unknown). The footer and the bindings name the buttons so.
+    std::array<int, 4> pad_face{1, 2, 3, 4};
     int pad_mode = 0;          // the controls: 0 Auto (a controller in use: the pointer, no on-screen buttons), 1 Controller, 2 Touch
     int pointer_speed = 1;     // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
@@ -157,6 +160,10 @@ struct MenuRow {
 
 // The rows of a tab (or a page of it), in order, the ones this game and this device have. `capture`: the binding waiting
 // for its button (-1: none). States and Trophies have no rows (their own layouts).
+// A gamepad button (kPad*) as the controller in use names it: a face button by its letter ("A", "Cross"; else
+// "Bottom"...), the others as pad_short ("LB", "Start", "D-Up").
+std::string pad_label(const std::array<int, 4>& face, int pad);
+
 std::vector<MenuRow> build_rows(const MenuState& s, MenuTab tab, MenuPage page, int capture = -1);
 // A row's choice: changes `s`, and says what the program must do. Choice rows take a choice index; Toggle 0 / 1;
 // Action, Page and Capture ignore it (Page and Capture are the menu's own: None); Buttons and Stepper take the chip's

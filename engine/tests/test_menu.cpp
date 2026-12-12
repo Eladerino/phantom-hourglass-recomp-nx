@@ -19,6 +19,7 @@
 
 #include "hd_text.hpp"
 #include "menu.hpp"
+#include "menu_detail.hpp"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -642,6 +643,40 @@ void fuzz() {
     }
 }
 
+// The buttons the menu names: the footer's for a DS button follow the bindings and the controller's own letters, and
+// so do the Gamepad buttons page's values.
+void button_words() {
+    using menu_detail::key_word;
+    MenuState s = full_state(MenuGame::PhantomHourglass);
+    const auto pad_value = [&](const char* key) {
+        for (const MenuRow& r : build_rows(s, MenuTab::Controls, MenuPage::PadButtons))
+            if (std::string(r.key) == key) return r.value;
+        return std::string("(no row)");
+    };
+    // (an Xbox controller, the Xbox layout)
+    CHECK(key_word("A", true, s) == "A" && key_word("B", true, s) == "B" && key_word("L", true, s) == "LB");
+    CHECK(key_word("START", true, s) == "START" && key_word("A", false, s) == "Enter");
+    CHECK(pad_value("bind.pad.a") == "A (bottom)" && pad_value("bind.pad.l") == "LB");
+    // (the Nintendo layout on it: the DS's A is the right button, B there)
+    s.buttons = ntr::nintendo_button_map();
+    CHECK(key_word("A", true, s) == "B" && key_word("B", true, s) == "A");
+    CHECK(pad_value("bind.pad.a") == "B (right)");
+    // (a Nintendo controller, the Nintendo layout: A where it says A)
+    s.pad_face = {2, 1, 4, 3};
+    CHECK(key_word("A", true, s) == "A" && key_word("X", true, s) == "X");
+    CHECK(pad_value("bind.pad.a") == "A (right)");
+    // (a PlayStation controller; a button moved; one on nothing)
+    s.buttons = ntr::default_button_map(), s.pad_face = {5, 6, 7, 8};
+    CHECK(key_word("A", true, s) == "Cross" && pad_value("bind.pad.y") == "Triangle (top)");
+    s.buttons.pad[size_t(ntr::kDsL)] = ntr::kPadLeft;
+    CHECK(key_word("L", true, s) == "D-Left" && pad_value("bind.pad.l") == "D-Left");
+    s.buttons.pad[size_t(ntr::kDsR)] = -1;
+    CHECK(key_word("R", true, s) == "R");
+    // (a controller whose letters are unknown: where the buttons are)
+    s.pad_face = {0, 0, 0, 0};
+    CHECK(key_word("A", true, s) == "Bottom" && pad_value("bind.pad.a") == "Bottom");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -664,6 +699,7 @@ int main(int argc, char** argv) {
     repeat();
     mouse();
     fuzz();
+    button_words();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

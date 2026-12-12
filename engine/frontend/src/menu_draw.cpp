@@ -74,7 +74,14 @@ void arrow(GlPresenter& gl, float cx, float cy, float s, int dir, uint32_t c) { 
 }
 
 // A button's sign in the footer (a gamepad's face button round, the others a key cap). Returns its width.
-float glyph(GlPresenter& gl, const std::string& k, bool pad, float x, float cy, float u) {
+float glyph_width(const std::string& k, bool pad, const MenuState& s, float u) {
+    if (k == "UPDOWN" || k == "LEFTRIGHT") return 34 * u;
+    const std::string word = key_word(k, pad, s);
+    const bool round = pad && word.size() == 1 && std::strchr("ABXY", word[0]);
+    return round ? 24 * u : std::max(24 * u, ui_text_width(12 * u, word) + 14 * u);
+}
+
+float glyph(GlPresenter& gl, const std::string& k, bool pad, const MenuState& s, float x, float cy, float u) {
     const float h = 24 * u;
     if (k == "UPDOWN" || k == "LEFTRIGHT") {
         const ntr::Rect b{x, cy - h / 2, 34 * u, h};
@@ -84,7 +91,7 @@ float glyph(GlPresenter& gl, const std::string& k, bool pad, float x, float cy, 
         else arrow(gl, b.x + 11 * u, cy, 4.5f * u, 2, kText), arrow(gl, b.x + 23 * u, cy, 4.5f * u, 3, kText);
         return b.w;
     }
-    const std::string word = k == "Esc" ? k : key_word(k, pad);
+    const std::string word = key_word(k, pad, s);
     const bool round = pad && word.size() == 1 && std::strchr("ABXY", word[0]);
     const float w = round ? h : std::max(h, ui_text_width(12 * u, word) + 14 * u);
     const ntr::Rect b{x, cy - h / 2, w, h};
@@ -136,9 +143,9 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     gl.fill({g.header.x + g.header.w * 0.28f, rail_y, g.header.w * 0.72f, 1 * u}, kEdge);
 
     // The tabs.
-    glyph(gl, "L", pad_hints, g.tab_l.x + (g.tab_l.w - (pad_hints ? 24 * u : ui_text_width(12 * u, "PgUp") + 14 * u)) / 2,
+    glyph(gl, "L", pad_hints, s, g.tab_l.x + (g.tab_l.w - glyph_width("L", pad_hints, s, u)) / 2,
           g.tab_l.y + g.tab_l.h / 2, u);
-    glyph(gl, "R", pad_hints, g.tab_r.x + (g.tab_r.w - (pad_hints ? 24 * u : ui_text_width(12 * u, "PgDn") + 14 * u)) / 2,
+    glyph(gl, "R", pad_hints, s, g.tab_r.x + (g.tab_r.w - glyph_width("R", pad_hints, s, u)) / 2,
           g.tab_r.y + g.tab_r.h / 2, u);
     for (size_t i = 0; i < g.tabs.size(); i++) {
         const ntr::Rect& b = g.tabs[i];
@@ -193,7 +200,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             const bool can = k != 2 || !when.empty();
             gl.round_rect(b, 8 * u, kChip);
             gl.round_rect(b, 8 * u, can ? kEdge : dim(kEdge, 0.5f), 1 * u);
-            const float gw = glyph(gl, keys[k], pad_hints, b.x + 8 * u, b.y + b.h / 2, u);
+            const float gw = glyph(gl, keys[k], pad_hints, s, b.x + 8 * u, b.y + b.h / 2, u);
             gl.ui_text(b.x + 8 * u + gw + 8 * u, b.y + b.h / 2, 14 * u, labels[k], can ? kText : kDisabled);
         }
         const float ny = g.state_buttons[0].y + 34 * u + 28 * u;
@@ -456,7 +463,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         const Hint& h = g.hints[i];
         float x = g.hint_rects[i].x;
         const float cy = g.hint_rects[i].y + g.hint_rects[i].h / 2;
-        for (const std::string& k : h.keys) x += glyph(gl, k, pad_hints, x, cy, u) + 4 * u;
+        for (const std::string& k : h.keys) x += glyph(gl, k, pad_hints, s, x, cy, u) + 4 * u;
         gl.ui_text(x + 4 * u, cy, 14 * u, h.label, h.keys.empty() ? kBrass : kMuted);
     }
 

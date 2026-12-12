@@ -30,6 +30,17 @@ struct MenuRepeat {
     SDL_Scancode step(int want, uint64_t now_ms);
 };
 
+// A controller's face buttons' own letters, bottom, right, left, top (SDL_GamepadButtonLabel; MenuState::pad_face):
+// A B X Y on most, B A Y X on a Nintendo controller, Cross Circle Square Triangle on a PlayStation one.
+// (Inline: the menu's tests link no SDL.)
+inline std::array<int, 4> menu_pad_face(SDL_Gamepad* pad) {
+    std::array<int, 4> face{1, 2, 3, 4};  // (no controller: the Xbox letters, as the bindings start)
+    if (!pad) return face;
+    for (int i = 0; i < 4; i++)
+        face[size_t(i)] = int(SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton(SDL_GAMEPAD_BUTTON_SOUTH + i)));
+    return face;
+}
+
 class Menu {
 public:
     bool open = false;
@@ -46,6 +57,7 @@ public:
     int ach_filter = 0;              // Trophies: 0 All, 1 Unlocked, 2 Locked
     int ach_focus = 0;               // Trophies: the trophy chosen in the list (the last entry is Reset)
     bool pad_hints = false;          // the footer names the gamepad's buttons (else the keyboard's keys)
+    std::array<int, 4> pad_face{1, 2, 3, 4};  // the controller last pressed: its face buttons' letters (menu_pad_face)
 
     static constexpr int kPopupSlot = 1 << 20;        // States: a slot's Load / Save here
     static constexpr int kAskOverwrite = 1 << 21;     // States: save over a slot that has a state

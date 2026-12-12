@@ -64,7 +64,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
     // The tabs: L, the tabs spread between, R.
     g.tab_ids = shown_tabs(s);
     {
-        const float gw = 44 * u;
+        // (wide enough for the buttons L and R are on: "LB", or "D-Left" when the player put them there)
+        float gw = 44 * u;
+        for (const char* k : {"L", "R"}) gw = std::max(gw, ui_text_width(12 * u, key_word(k, pad_hints, s)) + 14 * u);
         g.tab_l = {g.tabs_bar.x, g.tabs_bar.y + 6 * u, gw, g.tabs_bar.h - 12 * u};
         g.tab_r = {g.tabs_bar.x + g.tabs_bar.w - gw, g.tab_l.y, gw, g.tab_l.h};
         const float x0 = g.tab_l.x + gw + 8 * u, x1 = g.tab_r.x - 8 * u;
@@ -288,7 +290,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         for (const Hint& hint : h) {
             float w = 0;
             for (const std::string& k : hint.keys) {
-                const std::string word = k == "Esc" ? k : key_word(k, pad_hints);
+                const std::string word = key_word(k, pad_hints, s);
                 const bool arrows = k == "UPDOWN" || k == "LEFTRIGHT";
                 w += (arrows ? 34 * u : std::max(24 * u, ui_text_width(12 * u, word) + 14 * u)) + 4 * u;
             }

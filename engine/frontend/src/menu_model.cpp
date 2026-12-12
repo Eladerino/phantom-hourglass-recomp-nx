@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <string>
 
 namespace ntr {
@@ -74,8 +75,18 @@ MenuRow info(int id, const char* key, std::string label, std::string value) {
     return r;
 }
 
-std::string binding_text(const ButtonMap& m, int ds, bool keys) {
-    if (!keys) return pad_short(m.pad[size_t(ds)]);
+std::string binding_text(const ButtonMap& m, int ds, bool keys, const std::array<int, 4>& face) {
+    if (!keys) {
+        // (a face button: its letter on this controller, and where it is, as the letters move between controllers)
+        const int p = m.pad[size_t(ds)];
+        const std::string word = pad_label(face, p);
+        if (p >= kPadSouth && p <= kPadNorth && word != pad_short(p)) {
+            std::string where = pad_short(p);
+            where[0] = char(where[0] - 'A' + 'a');
+            return word + " (" + where + ")";
+        }
+        return word;
+    }
     std::string t = menu_key_name(m.key[size_t(ds)]);
     if (ds == kDsSelect && m.select_key2) t += ", " + menu_key_name(m.select_key2);
     return t;
@@ -365,7 +376,7 @@ void pad_page_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         r.key = kPadBindKeys[ds];
         r.label = std::string("DS ") + kDsButtonNames[ds];
         r.kind = RowKind::Capture;
-        r.value = capture == ds ? "Press a button..." : binding_text(s.buttons, ds, false);
+        r.value = capture == ds ? "Press a button..." : binding_text(s.buttons, ds, false, s.pad_face);
         r.verb = "Change";
         r.choices = {"Change"};
         r.enabled = {true};
@@ -390,7 +401,7 @@ void key_page_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         r.key = kKeyBindKeys[ds];
         r.label = std::string("DS ") + kDsButtonNames[ds];
         r.kind = RowKind::Capture;
-        r.value = capture == ds ? "Press a key..." : binding_text(s.buttons, ds, true);
+        r.value = capture == ds ? "Press a key..." : binding_text(s.buttons, ds, true, s.pad_face);
         r.verb = "Change";
         r.choices = {"Change"};
         r.enabled = {true};
@@ -513,6 +524,15 @@ void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
 }
 
 }  // namespace
+
+std::string pad_label(const std::array<int, 4>& face, int pad) {
+    static const char* const kFace[] = {"", "A", "B", "X", "Y", "Cross", "Circle", "Square", "Triangle"};
+    if (pad >= kPadSouth && pad <= kPadNorth) {
+        const int l = face[size_t(pad)];
+        if (l > 0 && l < int(std::size(kFace))) return kFace[l];
+    }
+    return pad_short(pad);
+}
 
 std::string (*menu_key_name)(int scancode) = default_key_name;
 

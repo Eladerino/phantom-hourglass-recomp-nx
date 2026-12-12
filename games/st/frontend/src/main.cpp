@@ -1688,6 +1688,7 @@ private:
             ms.subtitles = view.subtitles;
             ms.minimap = view.minimap;
             ms.buttons = view.buttons;
+            ms.pad_face = menu.pad_face;
             ms.pad_play = view.pad_play;
             ms.train = view.train;
             ms.pad_mode = view.pad_mode;
@@ -1702,6 +1703,7 @@ private:
             ms.unpaced = ntr::pad::unpaced.load();
             ms.language = view.language;
             ms.menu_pause = view.menu_pause;
+            ms.dev_tab = view.dev;
             ms.europe = s_.europe;
             {
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
@@ -3033,6 +3035,7 @@ int main(int argc, char** argv) {
         ms.subtitles = settings.subtitles;
         ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
+        ms.pad_face = menu.pad_face;
         ms.pad_play = settings.pad_play;
         ms.train = settings.train;
         ms.auto_duet = settings.auto_duet;
@@ -3080,9 +3083,10 @@ int main(int argc, char** argv) {
 #endif
         ms.rom_name = shared.rom_name;
         ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
-        if (dev) {  // (for the game thread, which draws the menu)
+        {  // (for the game thread, which draws the menu; off too, so it drops the DEV tab)
             std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);
-            shared.dev_menu = ms;
+            if (dev) shared.dev_menu = ms;
+            else shared.dev_menu.dev.on = false;
         }
         return ms;
     };
@@ -3370,6 +3374,7 @@ int main(int argc, char** argv) {
                     const int b = e.gbutton.button;
                     SDL_Gamepad* event_pad = SDL_GetGamepadFromID(e.gbutton.which);
 #ifndef __ANDROID__
+                    if (event_pad) menu.pad_face = ntr::menu_pad_face(event_pad);  // (the menu names its buttons)
                     if (map_edit) {  // the minimap's edit mode (its sticks, D-pad and L / R are read below)
                         const int ds = ntr::ds_of_pad(settings.buttons, b);
                         if (ds == ntr::kDsA) map_edit_end(true);
