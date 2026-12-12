@@ -665,7 +665,7 @@ struct MenuLayoutTest {
                          m.pad_hints ? "gamepad" : "keyboard");
     }
     static void run() {
-        const float sizes[][2] = {{1280, 720}, {1920, 1080}, {2560, 1080}, {800, 1280}, {960, 540}, {3840, 2160}, {1024, 768}};
+        const float sizes[][2] = {{1280, 720}, {1920, 1080}, {2560, 1080}, {800, 1280}, {960, 540}, {3840, 2160}, {1024, 768}, {700, 600}};
         for (const auto& wh : sizes)
             for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks})
                 for (bool pad : {true, false}) {

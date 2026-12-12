@@ -215,6 +215,18 @@ std::string resume_time(const fs::path& dir) {
     return t;
 }
 
+// The slot saved last, by its file's time (1-12; 0: none).
+[[maybe_unused]] int latest_slot(const fs::path& dir) {  // (the PC menu)
+    int latest = 0;
+    fs::file_time_type best{};
+    for (int i = 1; i <= kSlots; i++) {
+        std::error_code ec;
+        const fs::file_time_type at = fs::last_write_time(slot_file(dir, i, "state"), ec);
+        if (!ec && (!latest || at > best)) latest = i, best = at;
+    }
+    return latest;
+}
+
 std::vector<uint8_t> read_file(const fs::path& p) {
     // One sized read in large chunks. (The old istreambuf_iterator copy went byte by byte through the
     // stream's small buffer and grew the vector as it went: on Switch that made the ~64 MB ROM read
@@ -1694,6 +1706,7 @@ private:
             if (const int version = s_.states_version.load(); version != thumbs_version_) {
                 thumbs_version_ = version;
                 times_ = slot_times(s_.state_dir);
+                latest_slot_ = latest_slot(s_.state_dir);
                 resume_time_ = resume_time(s_.state_dir);
                 for (int i = 0; i < kSlots; i++) {
                     std::vector<uint32_t> px;
@@ -1734,6 +1747,7 @@ private:
                              view.slot, times_};
             ms.fps_corner = view.fps_corner;
             ms.resume_time = resume_time_;
+            ms.latest_slot = latest_slot_;
             ms.stick = view.stick;
             ms.wide = view.wide;
             ms.wide_mode = view.wide_mode;
@@ -2003,6 +2017,7 @@ private:
     bool menu_art_ready_ = false;  // the menu's pictures given to gl_
     int trophy_icons_gen_ = -1;    // ...and the trophy icons read (g_trophy_icons_gen)
     ntr::MenuArt menu_art_;
+    int latest_slot_ = 0;          // the slot saved last (with times_)
     ntr::MenuMotion menu_motion_;  // what moves in the menu, from frame to frame
     int thumbs_version_ = -1;  // the slot pictures in gl_ (states_version)
     std::array<std::string, kSlots> times_{};

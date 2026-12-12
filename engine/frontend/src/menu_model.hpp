@@ -80,6 +80,7 @@ struct MenuState {
     std::string build;         // the build's label ("v0.4.2 (abc1234)"; "" unknown)
     std::string rom_name;      // the ROM in use ("USA (AZEE)")
     float fps_now = 0;         // the game's frames a second now
+    int latest_slot = 0;       // States: the slot saved last, by its file (1-12, 0: none; slot_time has no year)
 };
 
 // The pictures the menu can show from the player's own ROM (rom_art.hpp), as the presenter's UI images (slot = the

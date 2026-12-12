@@ -103,7 +103,7 @@ float glyph(GlPresenter& gl, const std::string& k, bool pad, const MenuState& s,
 }
 
 void badge(GlPresenter& gl, const std::string& text, float x, float cy, float u) {
-    const uint32_t c = text == "RESTART" ? kBrass : text == "TEST" ? kSea : kMuted;
+    const uint32_t c = text == "RESTART" || text == "LATEST" ? kBrass : text == "TEST" ? kSea : kMuted;
     const float w = ui_text_width(kBadgePx * u, text) + 14 * u;
     const ntr::Rect b{x, cy - 10 * u, w, 20 * u};
     gl.round_rect(b, 4 * u, c, 1 * u);
@@ -287,19 +287,36 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             const std::string& when = s.slot_time[size_t(i)];
             gl.round_rect(c, 8 * u, chosen ? kSelection : kChip);
             if (chosen) gl.round_rect(c, 8 * u, kBrass, 2 * u);
-            gl.fill(th, when.empty() ? 0xFF0F161D : kTabBg);
-            if (!when.empty()) thumbnail(i, th);
-            else gl.ui_text(th.x + th.w / 2, th.y + th.h / 2, 14 * u, "Empty", kDisabled, 1);
+            if (!when.empty()) gl.fill(th, kTabBg), thumbnail(i, th);
+            else gl.round_rect(th, std::min(6 * u, th.h / 4), chosen ? kMuted : kEdge, 1.5f * u);
+            if (when.empty() && th.h >= 28 * u && th.w >= ui_text_width(14 * u, "Empty") + 12 * u) {
+                gl.ui_text(th.x + th.w / 2, th.y + th.h / 2, 14 * u, "Empty", chosen ? kMuted : kDisabled, 1);
+            }
             const float ly = th.y + th.h + 12 * u;
             gl.ui_text(c.x + 10 * u, ly, 15 * u, "Slot " + std::to_string(i + 1), chosen ? kText : kMuted);
+            if (i + 1 == s.latest_slot && !when.empty()) {  // (beside its name, on the picture's corner, or a dot)
+                const float bw = ui_text_width(kBadgePx * u, "LATEST") + 14 * u, bx = c.x + c.w - 8 * u - bw;
+                const float name_end = c.x + 16 * u + ui_text_width(15 * u, "Slot " + std::to_string(i + 1));
+                if (bx > name_end) {
+                    badge(gl, "LATEST", bx, ly, u);
+                } else if (th.h < 48 * u) {
+                    gl.round_rect({name_end, ly - 4 * u, 8 * u, 8 * u}, 4 * u, kBrass);
+                } else {
+                    gl.round_rect({th.x + th.w - bw - 3 * u, th.y + 3 * u, bw, 20 * u}, 4 * u, kChip);
+                    badge(gl, "LATEST", th.x + th.w - bw - 3 * u, th.y + 13 * u, u);
+                }
+            }
             if (!when.empty()) gl.ui_text(c.x + 10 * u, ly + 18 * u, 13 * u, ui_fit(13 * u, c.w - 20 * u, when), kMuted);
         }
         // The chosen slot, large, with its actions.
         const int i = std::clamp(s.slot, 1, kStateSlots) - 1;
         const std::string& when = s.slot_time[size_t(i)];
-        gl.fill(g.preview, when.empty() ? 0xFF0F161D : kTabBg);
-        if (!when.empty()) thumbnail(i, g.preview);
-        else gl.ui_text(g.preview.x + g.preview.w / 2, g.preview.y + g.preview.h / 2, 15 * u, "Nothing saved here yet", kDisabled, 1);
+        if (!when.empty()) gl.fill(g.preview, kTabBg), thumbnail(i, g.preview);
+        else gl.round_rect(g.preview, 8 * u, kEdge, 1.5f * u);
+        if (when.empty()) {
+            gl.ui_text(g.preview.x + g.preview.w / 2, g.preview.y + g.preview.h / 2, 15 * u,
+                       ui_fit(15 * u, g.preview.w - 12 * u, "Nothing saved here yet"), kDisabled, 1);
+        }
         float y = g.preview.y + g.preview.h + 26 * u;
         gl.ui_text(g.help.x + 20 * u, y, 19 * u, "Slot " + std::to_string(i + 1), kText);
         y += 26 * u;
@@ -312,9 +329,10 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             gl.round_rect(b, 8 * u, kChip);
             gl.round_rect(b, 8 * u, can ? kEdge : dim(kEdge, 0.5f), 1 * u);
             const float gw = glyph(gl, keys[k], pad_hints, s, b.x + 6 * u, b.y + b.h / 2, u);
-            gl.ui_text(b.x + gw + 12 * u, b.y + b.h / 2, 14 * u, ui_fit(14 * u, b.w - gw - 16 * u, labels[k]), can ? kText : kDisabled);
+            if (ui_text_width(14 * u, labels[k]) > b.w - gw - 16 * u) continue;  // (no room: the footer says what it does)
+            gl.ui_text(b.x + gw + 12 * u, b.y + b.h / 2, 14 * u, labels[k], can ? kText : kDisabled);
         }
-        const float ny = g.state_buttons[0].y + 34 * u + 28 * u;
+        const float ny = g.state_buttons[2].y + 34 * u + 28 * u;
         const auto lines = ui_wrap(14 * u, g.help.w - 40 * u,
                                    "Twelve states of your own, apart from the game's saves. While you play, F5 saves to "
                                    "the chosen slot and F8 loads it.");

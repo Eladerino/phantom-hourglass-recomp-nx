@@ -57,7 +57,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         g.help = {p.x + pad, g.rows.y + g.rows.h + 10 * u, p.w - 2 * pad, help_h};
     } else {
         const float inner = p.w - 2 * pad, gap = 16 * u;
-        g.rows = {p.x + pad, body_top, std::round((inner - gap) * 0.6f), body_bottom - body_top};
+        // (little room - a small window, a handheld's larger text: more of it for the rows, the help is mostly a sentence)
+        const float split = win_w / u < 1120.0f ? 0.64f : 0.6f;
+        g.rows = {p.x + pad, body_top, std::round((inner - gap) * split), body_bottom - body_top};
         g.help = {g.rows.x + g.rows.w + gap, body_top, inner - g.rows.w - gap, body_bottom - body_top};
     }
 
@@ -178,10 +180,13 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
             g.thumbs[size_t(i)] = {cx + (cw_w - tw) / 2, cy + 4 * u, tw, th - 4 * u};
         }
         const float pw = g.help.w - 40 * u;
-        const float ph = std::min(pw * 0.75f, g.help.h * 0.45f);
+        const bool stacked = (pw - 16 * u) / 3 < 100 * u && g.help.h >= 360 * u;  // (a narrow pane: one under the other)
+        const float ph = std::max(0.0f, std::min({pw * 0.75f, g.help.h * 0.45f, g.help.h - (stacked ? 232 : 152) * u}));
         g.preview = {g.help.x + (g.help.w - ph / 0.75f) / 2, g.help.y + 20 * u, ph / 0.75f, ph};
-        const float by = g.preview.y + ph + 86 * u, bw = (g.help.w - 40 * u - 16 * u) / 3;
-        for (int i = 0; i < 3; i++) g.state_buttons[i] = {g.help.x + 20 * u + float(i) * (bw + 8 * u), by, bw, 34 * u};
+        const float by = g.preview.y + ph + 86 * u, bw = stacked ? pw : (pw - 16 * u) / 3;
+        for (int i = 0; i < 3; i++)
+            g.state_buttons[i] = {g.help.x + 20 * u + (stacked ? 0 : float(i) * (bw + 8 * u)), by + (stacked ? float(i) * 40 * u : 0),
+                                  bw, 34 * u};
     }
 
     // ---- Trophies: the totals and the filters (side by side, or one under the other), the list
